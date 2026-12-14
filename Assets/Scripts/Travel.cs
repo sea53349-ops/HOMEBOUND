@@ -69,7 +69,7 @@ public partial class GameManager
             bool refineLost = state.RefineMultiplier > 1.0001;
             double got = state.BankCargoRaw();
             state.Save();
-            ShowFeedback("출발 전 화물 자동 보관 +" + Balance.Format(got) + (refineLost ? " (정제 없음. 기지에서 F로 내면 정제 적용)" : " (창고)"));
+            ShowFeedback("출발 전 화물 자동 보관 +" + Balance.Format(got) + (refineLost ? " (정제 없음. 기지에서 " + KeyWith(KeyInteract, "F", "로", "로") + " 내면 정제 적용)" : " (창고)"));
         }
         bool finished = false;
         var inner = TravelSequence(p, label, planetOverride);

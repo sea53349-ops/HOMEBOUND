@@ -33,7 +33,8 @@ public partial class GameManager
         ApplyVolume();
         ApplyQuality();
         // 화면 모드는 저장된 값이 있을 때만 건드린다 (처음 실행은 Unity가 정한 화면 그대로)
-        if (PlayerPrefs.HasKey(PrefWindowed)) ApplyScreenMode();
+        // 새 UI: 화면 모드와 해상도는 키트 설정 화면이 바꾸고 Unity가 스스로 기억한다. 여기서 1600×900으로 되돌리지 않는다
+        if (!UseNewUi && PlayerPrefs.HasKey(PrefWindowed)) ApplyScreenMode();
     }
 
     void ApplyVolume() => AudioListener.volume = optVolume / (float)VolumeSteps;
@@ -118,6 +119,7 @@ public partial class GameManager
 
     void OpenSettingsPanel()
     {
+        if (UseNewUi) { HbSettingsOpen(); return; }   // 새 UI: 설정 화면은 키트 것 하나만 쓴다 (HbMenus.cs)
         if (settingsPanel == null) return;
         settingsOpen = true;
         RefreshSettingsTexts();
@@ -130,6 +132,7 @@ public partial class GameManager
 
     void CloseSettingsPanel()
     {
+        if (UseNewUi) { HbSettingsClose(); return; }
         if (settingsPanel == null || !settingsOpen) return;
         settingsOpen = false;
         settingsPanel.SetActive(false);

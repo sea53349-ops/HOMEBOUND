@@ -37,6 +37,13 @@ namespace HbUiKit
         public static Action<float> ApplyVolume;
         /// <summary>false 면 화면 모드와 해상도를 실제로 바꾸지 않습니다(테스트용).</summary>
         public static bool ApplyScreen = true;
+        /// <summary>
+        /// 게임 전용 설정 한 줄(예: 그래픽 품질). CustomLabel 을 넣으면 "채굴 타이밍" 줄 자리에 이 줄을 대신 보여 줍니다
+        /// (채굴 타이밍 고리를 쓰지 않는 게임용). CustomValue 는 지금 값의 글자, CustomAdjust 는 값을 줄이거나(-1) 늘리는(+1) 함수입니다.
+        /// </summary>
+        public static string CustomLabel;
+        public static Func<string> CustomValue;
+        public static Action<int> CustomAdjust;
         /// <summary>값이 하나라도 바뀌면 불립니다.</summary>
         public static event Action Changed;
 
@@ -189,7 +196,7 @@ namespace HbUiKit
             var title = HbUI.Label("title", panel.rt, Title, 38, HbTheme.Text, TextAnchor.MiddleCenter, true);
             HbUI.Place(title.rectTransform, HbUI.TC, HbUI.TC, new Vector2(0f, -24f), new Vector2(PanelW - 80f, 48f));
 
-            string[] labels = { LabelVolume, LabelSensitivity, LabelScreen, LabelResolution, LabelShake, LabelTiming, LabelShapes, LabelKeys, LabelClose };
+            string[] labels = { LabelVolume, LabelSensitivity, LabelScreen, LabelResolution, LabelShake, CustomLabel ?? LabelTiming, LabelShapes, LabelKeys, LabelClose };
             for (int i = 0; i < RowCount; i++)
             {
                 var r = new Row();
@@ -297,7 +304,15 @@ namespace HbUiKit
                     Notify();
                     break;
                 case 4: SetShake(!shake); break;
-                case 5: SetTiming(!timing); break;
+                case 5:
+                    if (CustomLabel == null) SetTiming(!timing);
+                    else
+                    {
+                        try { if (CustomAdjust != null) CustomAdjust(dir); }
+                        catch (Exception e) { Debug.LogException(e); }
+                        Notify();
+                    }
+                    break;
                 case 6: SetOreShapes(!shapes); break;
                 default:
                     return;
@@ -334,7 +349,7 @@ namespace HbUiKit
             Vector2Int s = sizes.Count > 0 ? sizes[Mathf.Clamp(sizeIndex, 0, sizes.Count - 1)] : new Vector2Int(Screen.width, Screen.height);
             rows[3].value.text = s.x + " × " + s.y;
             rows[4].value.text = shake ? TextOn : TextOff;
-            rows[5].value.text = timing ? TextOn : TextOff;
+            rows[5].value.text = CustomLabel != null ? (CustomValue != null ? CustomValue() : "") : (timing ? TextOn : TextOff);
             rows[6].value.text = shapes ? TextOn : TextOff;
         }
 
@@ -410,6 +425,7 @@ namespace HbUiKit
             volume = 0.8f; sensitivity = 1f; fullscreen = true;
             shake = true; timing = true; shapes = false;
             ApplyVolume = null; ApplyScreen = true; Changed = null;
+            CustomLabel = null; CustomValue = null; CustomAdjust = null;
         }
     }
 }

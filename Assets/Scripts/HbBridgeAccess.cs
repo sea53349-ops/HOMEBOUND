@@ -63,6 +63,7 @@ public partial class GameManager
         if (hbTitleVerGo != null) hbTitleVerGo.SetActive(false);
 
         HomeboundUiBridge.Create();
+        HbMenusInit();   // 일시정지·설정·강화 창 (HbMenus.cs)
     }
 
     static void HbOff(Component c)
@@ -86,7 +87,7 @@ public partial class GameManager
     {
         if (!UseNewUi) return;
         bool want = inTitle && worldReady && (loadingPanel == null || !loadingPanel.activeSelf)
-                    && slotMode == SlotMode.None && !settingsOpen;
+                    && slotMode == SlotMode.None && !settingsOpen && !HbSettings.IsVisible;
         if (want == HbTitleMenu.IsVisible) return;
         if (!want) { HbTitleMenu.Hide(0.12f); return; }
 
@@ -191,7 +192,7 @@ public partial class GameManager
     // 지금 탐사 화면(조작 가능한 상태)인가. 원본이 hud를 켜고 끄는 것을 그대로 따른다
     internal bool HbExploring => !inTitle && worldReady && hud != null && hud.activeSelf && !paused
                                  && !traveling && !endingFlight && !expeditionOpen && !rewardOpen && !openingPlaying
-                                 && !settingsOpen && slotMode == SlotMode.None;
+                                 && !settingsOpen && !HbSettings.IsVisible && slotMode == SlotMode.None;
 
     internal bool HbInTitle => inTitle;
     internal int HbRun => state.Data.expedition;
@@ -294,7 +295,7 @@ public partial class GameManager
                         // 1단계는 첫 기지 건설까지가 목표다
                         if (state.IsBaseBuilt(0)) rows.Add(HbGoalOf("탐사기지 건설", 1, 1, "완료"));
                         else if (planetIndex == 0) { rows.Add(HbBaseHintRow("탐사기지 건설")); baseHintMerged = true; }
-                        else rows.Add(HbGoalOf("탐사기지 건설", 0, 1, Balance.Planets[0].name + "에서 B"));
+                        else rows.Add(HbGoalOf("탐사기지 건설", 0, 1, Balance.Planets[0].name + "에서 " + KeyLabel(KeyBuild, "B")));
                     }
                 }
                 else
@@ -317,7 +318,7 @@ public partial class GameManager
         double have = state.Data.cargo[ore];
         int cost = Balance.BaseBuildCost;
         bool ready = have >= cost;
-        string text = ready ? "착륙 지점에서 B" : "화물 " + Balance.Format(have) + " / " + cost;
+        string text = ready ? "착륙 지점에서 " + KeyLabel(KeyBuild, "B") : "화물 " + Balance.Format(have) + " / " + cost;
         return new HbGoal(label + " · " + Balance.OreName[ore], ready ? cost : HbLong(have), cost + 1, text);
     }
 }

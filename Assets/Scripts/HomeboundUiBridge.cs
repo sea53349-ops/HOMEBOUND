@@ -11,8 +11,9 @@ using UnityEngine;
 // 1단계(새 UI 연결)에서 연결한 것:
 //   HUD(목표·연료·광물·화물·행성 바·키 안내), 알림 카드, NOVA 말풍선, 타이틀 메뉴, 이동 띠, 도착 배너, 글꼴과 효과음.
 // 이 단계에서 일부러 연결하지 않은 것 (원본 창을 그대로 씁니다):
-//   강화 창(HbUpgradePanel), 일시정지(HbPause, Esc), 설정(HbSettings), 조작 키 바꾸기(HbKeys), 보상 고르기(HbChoice),
-//   튜토리얼(HbTutorial), 3D 이동 장면(HbTravelScene), 채굴 타격 연출(HbStage.MineHit → HitStop), 이동 속도 표시(HbFieldStatus).
+//   보상 고르기(HbChoice), 튜토리얼(HbTutorial), 3D 이동 장면(HbTravelScene), 채굴 타격 연출(HbStage.MineHit → HitStop), 이동 속도 표시(HbFieldStatus).
+// 3·4단계에서 연결한 것 (GameManager 쪽 HbMenus.cs, HbInput.cs):
+//   강화 창(HbUpgradePanel), 일시정지(HbPause), 설정(HbSettings), 조작 키 바꾸기(HbKeys).
 //   원본은 Time.timeScale 을 쓰지 않으므로, 시간을 멈추는 기능(FreezeTime, HitStop)은 이 다리에서 부르지 않습니다.
 // ─────────────────────────────────────────────────────────────
 
@@ -74,9 +75,8 @@ namespace HbUiKit
             HbPause.FreezeTime = false;
             HbChoice.FreezeTime = false;
 
-            // 연결하지 않은 것: HbSettings.Load() 와 HbKeys.Load().
-            // 소리 크기와 마우스 감도는 원본 설정 창(Settings.cs)이 맡고 있고, 원본 조작 키는 고정이라
-            // 키트 값을 읽어 적용하면 원본 설정과 어긋납니다. 키 이름은 아래에 원본 조작 그대로 적었습니다.
+            // HbSettings.Load() 와 HbKeys.Load() 는 GameManager.HbMenusInit(HbMenus.cs)이 부릅니다:
+            // 예전 설정 창의 저장값을 처음 한 번 넘겨받고, 원본 조작에 맞는 키 목록을 먼저 등록해야 하기 때문입니다.
         }
 
         static void PlayKitSfx(string id)
@@ -162,6 +162,7 @@ namespace HbUiKit
                 hudState = want;
                 HbHud.SetVisible(exploring, first ? 0f : 0.25f);
             }
+            g.HbUpgradeSync();   // 강화 창: 기지에서 F로 연 동안만 띄우고, 탐사 화면이 아니면 내립니다
             if (!exploring) return;
 
             FlushFeedback();
@@ -257,21 +258,41 @@ namespace HbUiKit
             HbHud.SetPlanets(planets, cur);
         }
 
-        // 키 이름은 원본의 실제 조작 그대로입니다 (원본은 키를 바꿀 수 없습니다).
+        // 키 이름은 설정의 '조작 키 바꾸기'에서 정한 키를 따릅니다 (GameManager.KeyLabel, 기본은 원본 조작 그대로).
         static readonly HbKeyHint[] PromptNone = new HbKeyHint[0];
-        static readonly HbKeyHint[] PromptMine = { new HbKeyHint("좌클릭", "길게 눌러 채굴") };
-        static readonly HbKeyHint[] PromptBuild = { new HbKeyHint("B", "기지 건설") };
-        static readonly HbKeyHint[] PromptBuildGo = { new HbKeyHint("B", "착륙 지점에서 기지 건설") };
-        static readonly HbKeyHint[] PromptScan = { new HbKeyHint("E", "스캔") };
-        static readonly HbKeyHint[] Legend =
+        static HbKeyHint[] PromptMine, PromptBuild, PromptBuildGo, PromptScan, Legend;
+        static bool keyTextsDirty = true;
+
+        /// <summary>조작 키가 바뀌었을 때(시작할 때도 한 번) GameManager 가 부릅니다. 다음 갱신 때 키 안내를 새 이름으로 다시 만듭니다.</summary>
+        public static void OnKeysChanged() { keyTextsDirty = true; }
+
+        static void BuildKeyTexts()
         {
-            new HbKeyHint("좌클릭", "채굴"), new HbKeyHint("E", "스캔"), new HbKeyHint("F", "기지·탐사선"),
-            new HbKeyHint("B", "기지 건설"), new HbKeyHint("I", "인벤토리"), new HbKeyHint("Esc", "메뉴")
-        };
+            string mine = GameManager.KeyLabel(GameManager.KeyMine, "좌클릭");
+            string scan = GameManager.KeyLabel(GameManager.KeyScan, "E");
+            string build = GameManager.KeyLabel(GameManager.KeyBuild, "B");
+            PromptMine = new[] { new HbKeyHint(mine, "길게 눌러 채굴") };
+            PromptBuild = new[] { new HbKeyHint(build, "기지 건설") };
+            PromptBuildGo = new[] { new HbKeyHint(build, "착륙 지점에서 기지 건설") };
+            PromptScan = new[] { new HbKeyHint(scan, "스캔") };
+            Legend = new[]
+            {
+                new HbKeyHint(mine, "채굴"), new HbKeyHint(scan, "스캔"),
+                new HbKeyHint(GameManager.KeyLabel(GameManager.KeyInteract, "F"), "기지·탐사선"),
+                new HbKeyHint(build, "기지 건설"),
+                new HbKeyHint(GameManager.KeyLabel(GameManager.KeyInv, "I"), "인벤토리"), new HbKeyHint("Esc", "메뉴")
+            };
+        }
 
         // 지금 할 수 있는 행동 하나만 크게 보여 줍니다. 조건은 원본의 판정을 그대로 씁니다.
         void PushPrompts(GameManager g)
         {
+            if (keyTextsDirty || Legend == null)
+            {
+                keyTextsDirty = false;
+                BuildKeyTexts();
+                promptShown = -1; legendSet = false;   // 같은 안내라도 새 키 이름으로 다시 그립니다
+            }
             int which = 0;
             if (g.HbPanelOpen) which = 0;                                  // 강화 창·이동 목록이 열려 있으면 그 창의 안내만
             else if (g.HbHasBuildOre && g.HbAtBuildSpot) which = 3;        // 기지를 세울 수 있다

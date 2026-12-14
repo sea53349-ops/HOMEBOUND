@@ -116,7 +116,7 @@ public partial class GameManager
         rewardPanel.SetActive(false);
         if (!inTitle && !paused) hud.SetActive(true);
         // 강화 창이 열린 채라면 커서를 그대로 둔다 (잠그고 숨기면 강화 창을 보이지 않는 마우스로 눌러야 했다). 아니면 FPS 시점으로 돌아간다
-        bool keepCursor = upPanelOpen && AtBase();
+        bool keepCursor = !UseNewUi && upPanelOpen && AtBase();   // 새 UI의 강화 창은 커서를 쓰지 않는다
         Cursor.lockState = keepCursor ? CursorLockMode.None : CursorLockMode.Locked;
         Cursor.visible = keepCursor;
     }

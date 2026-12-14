@@ -101,11 +101,13 @@ public partial class GameManager
         kt.text = "F";
         kt.color = new Color(0.12f, 0.14f, 0.18f);
         kt.fontStyle = FontStyle.Bold;
+        kt.horizontalOverflow = HorizontalWrapMode.Overflow;
         var ktr = kt.rectTransform;
         ktr.anchorMin = Vector2.zero;
         ktr.anchorMax = Vector2.one;
         ktr.offsetMin = new Vector2(0f, 3f);   // 키 윗면 (아래 3px은 옆면)
         ktr.offsetMax = Vector2.zero;
+        interactKeyText = kt; interactKeyRt = krt;   // 새 UI: 바꾼 키 이름으로 다시 적는다 (HbInput.cs HbInteractKeycap)
 
         interactLabel = MakeText(interactRoot.transform, 22, TextAnchor.MiddleLeft);
         interactLabel.supportRichText = true;
@@ -192,7 +194,7 @@ public partial class GameManager
         if (kind != interactKind)
         {
             interactKind = kind;
-            interactLabel.text = kind == 0 ? BasePromptText : ShipPromptText;
+            interactLabel.text = kind == 0 ? HbBasePromptText() : ShipPromptText;
         }
         Vector3 m = Cursor.lockState == CursorLockMode.Locked
             ? new Vector3(Screen.width * 0.5f, Screen.height * 0.5f, 0f) : Input.mousePosition;
@@ -217,22 +219,22 @@ public partial class GameManager
         if (!d.hopHintShown && d.expedition == 1 && state.IsPlanetUnlocked(1))
         {
             d.hopHintShown = true;
-            NovaEnqueue("다른 행성이 열렸어요. 이 행성 광석만으론 지구까지 연료가 모자라요. 탐사선 앞에서 F를 누르고 1, 2, 3, 4 키로 가요.");
+            NovaEnqueue("다른 행성이 열렸어요. 이 행성 광석만으론 지구까지 연료가 모자라요. 탐사선 앞에서 " + KeyWith(KeyInteract, "F", "를", "를") + " 누르고 1, 2, 3, 4 키로 가요.");
             ShowBigNotice("<size=40><b>다른 행성으로 가려면</b></size>\n"
-                + "<size=38>탐사선 앞에서 <color=#ffd76a><b>F</b></color>, 그다음 <color=#ffd76a><b>1 2 3 4</b></color></size>\n<size=26><color=#ffd76a>다른 행성에 남은 연료를 모으러 가세요</color></size>\n"
+                + "<size=38>탐사선 앞에서 " + KeyBold(KeyInteract, "F", "", "", "<color=#ffd76a><b>", "</b></color>") + ", 그다음 <color=#ffd76a><b>1 2 3 4</b></color></size>\n<size=26><color=#ffd76a>다른 행성에 남은 연료를 모으러 가세요</color></size>\n"
                 + "<size=24><color=#9fb4c8>행성 목록에서 열린 행성을 고르면 바로 이동합니다</color></size>", 9f);
         }
         else if (!d.droneHintShown && state.HasDrone)
         {
             d.droneHintShown = true;
             ShowBigNotice("<size=40><b>드론 구매</b></size>\n"
-                + "<size=30>기지 밖에서 <color=#ffd76a><b>F</b></color>를 누르면 드론이 화물을 기지 창고로 날라 줍니다</size>", 12f);
+                + "<size=30>기지 밖에서 " + KeyBold(KeyInteract, "F", "를", "를", "<color=#ffd76a><b>", "</b></color>") + " 누르면 드론이 화물을 기지 창고로 날라 줍니다</size>", 12f);
         }
         else if (!d.areaHintShown && state.Level(Balance.Up.Signal) >= 1)
         {
             d.areaHintShown = true;
             ShowBigNotice("<size=40><b>광역 채굴 구매</b></size>\n"
-                + "<size=30><color=#ffd76a><b>R</b></color>을 누르면 일정 시간 주변 광물을 한꺼번에 캡니다</size>\n"
+                + "<size=30>" + KeyBold(KeyArea, "R", "을", "를", "<color=#ffd76a><b>", "</b></color>") + " 누르면 일정 시간 주변 광물을 한꺼번에 캡니다</size>\n"
                 + "<size=24><color=#9fb4c8>범위와 시간은 강화할수록 커지고, 쓴 뒤 30초 충전</color></size>", 12f);
         }
     }
@@ -250,7 +252,7 @@ public partial class GameManager
     void UpdateTutorial()
     {
         if (tutText == null) return;
-        if (Input.GetKeyDown(KeyCode.I) && invRoot != null) { invRoot.SetActive(!invRoot.activeSelf); Sfx.Play("ui_move", 0.6f); }   // I: 인벤토리
+        if (KeyDown(KeyInv, KeyCode.I) && invRoot != null) { invRoot.SetActive(!invRoot.activeSelf); Sfx.Play("ui_move", 0.6f); }   // I: 인벤토리
         UpdateKeyGuide();
         UpdateHopHint();
         UpdateInteractPrompt();
@@ -307,12 +309,14 @@ public partial class GameManager
             else if (tutFarWarned && far < TutNearDist) tutFarWarned = false;
         }
 
-        if (tutShownStep != step)
+        if (tutShownStep != step || hbTutTextDirty)   // 새 UI: 조작 키를 바꾸면 카드 글만 다시 쓴다 (대사는 다시 하지 않는다)
         {
+            bool newStep = tutShownStep != step;
+            hbTutTextDirty = false;
             tutShownStep = step;
-            tutNovaPending = TutorialNova[step];   // 노바 대사는 첫 대사 뒤에, 퍼센트 대사보다 먼저 한 줄씩 넣는다
+            if (newStep) tutNovaPending = HbTutorialNova(step);   // 노바 대사는 첫 대사 뒤에, 퍼센트 대사보다 먼저 한 줄씩 넣는다
             tutText.text = "<color=#ffd76a><size=32><b>튜토리얼 " + (step + 1) + "/" + TutorialDone + " · " + TutorialTitles[step] + "</b></size></color>\n"
-                + TutorialTexts[step] + "\n<size=18><color=#9fb4c8>T: 튜토리얼 건너뛰기</color></size>";
+                + HbTutorialText(step) + "\n<size=18><color=#9fb4c8>T: 튜토리얼 건너뛰기</color></size>";
             // 새 UI: 왼쪽 목표 패널과 오른쪽 알림 카드 사이에 들어가게 폭을 조금 줄인다
             tutBg.rectTransform.sizeDelta = new Vector2(Mathf.Clamp(tutText.preferredWidth + 80f, 640f, UseNewUi ? 960f : 1100f), 150f);
             tutBg.gameObject.SetActive(true);

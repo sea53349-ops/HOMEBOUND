@@ -50,6 +50,8 @@ public partial class GameManager
     {
         slotMode = mode;
         pendingSlot = -1;
+        slotOpenFrame = Time.frameCount;
+        slotSwallowClick = Input.GetMouseButton(0);
         slotTitleText.text = mode == SlotMode.NewGame ? "<b>처음부터 - 시작할 칸</b>"
                            : mode == SlotMode.Continue ? "<b>이어하기 - 불러올 칸</b>"
                            : "<b>저장하고 종료하기 - 저장할 칸</b>";
@@ -91,8 +93,20 @@ public partial class GameManager
         }
     }
 
+    // 새 UI의 키트 메뉴(타이틀·일시정지)는 키나 마우스를 누르는 순간 이 창을 연다. 같은 Enter나 같은 마우스 누름이
+    // 막 나타난 칸 버튼까지 눌러, 빈 칸에 바로 저장하거나 새 게임을 시작해 버리지 않게 한다.
+    int slotOpenFrame = -1;
+    bool slotSwallowClick;   // 창을 연 마우스 버튼을 아직 떼지 않았다: 그 누름으로 생긴 클릭 한 번은 버린다
+
+    void HbSlotGuardTick()
+    {
+        if (slotSwallowClick && !Input.GetMouseButton(0) && !Input.GetMouseButtonUp(0)) slotSwallowClick = false;
+    }
+
     void OnSlotChosen(int slot)
     {
+        if (Time.frameCount == slotOpenFrame) return;
+        if (slotSwallowClick) { slotSwallowClick = false; return; }
         // 덮어쓰기 확인: 이미 세이브가 있는 칸은 두 번 눌러야 한다 (이어하기는 불러오기라 확인하지 않는다)
         bool overwrite = slotMode == SlotMode.NewGame || slotMode == SlotMode.Save;
         if (overwrite && GameState.SlotHasData(slot) && pendingSlot != slot)

@@ -76,7 +76,7 @@ public partial class GameManager
     bool TrySendDrone(bool quiet = false)
     {
         string why = null;
-        if (!state.HasDrone) why = "탐사기지 근처에서 F로 제출할 수 있습니다 (드론을 강화하면 어디서나 F로 화물을 보낼 수 있습니다)";
+        if (!state.HasDrone) why = "탐사기지 근처에서 " + KeyWith(KeyInteract, "F", "로", "로") + " 제출할 수 있습니다 (드론을 강화하면 어디서나 " + KeyWith(KeyInteract, "F", "로", "로") + " 화물을 보낼 수 있습니다)";
         else if (!state.IsBaseBuilt(planetIndex)) why = "이 행성엔 기지가 없어 드론을 보낼 수 없습니다";
         else if (droneBusy) why = "드론이 화물을 나르는 중입니다";
         else if (droneTimer > 0f) why = "드론 준비 중: " + Mathf.CeilToInt(droneTimer) + "초";
@@ -97,7 +97,7 @@ public partial class GameManager
         if (!DroneCanUse()) return "";
         if (droneBusy) return "   <color=#8a93a0>드론 운반 중</color>";
         if (droneTimer > 0f) return "   <color=#8a93a0>드론 " + Mathf.CeilToInt(droneTimer) + "초</color>";
-        return "   <color=#ffd76a>F</color> 드론";   // 키 글자는 다른 안내와 같은 금색
+        return "   <color=#ffd76a>" + KeyLabel(KeyInteract, "F") + "</color> 드론";   // 키 글자는 다른 안내와 같은 금색
     }
 
     // 화물을 전부 싣는다

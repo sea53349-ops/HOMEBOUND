@@ -172,6 +172,6 @@ public partial class GameManager
             return "<color=#5fffe6>광역 채굴 " + areaBuffLeft.ToString("0.0") + "초 · 범위 " + Mathf.RoundToInt(state.AreaRadius) + "m</color>";
         if (areaCooldownLeft > 0f)
             return "<color=#9fb4c8>광역 채굴 충전 " + Mathf.CeilToInt(areaCooldownLeft) + "초</color>";
-        return "<color=#ffd76a>R 광역 채굴 준비됨</color>";
+        return "<color=#ffd76a>" + KeyLabel(KeyArea, "R") + " 광역 채굴 준비됨</color>";
     }
 }

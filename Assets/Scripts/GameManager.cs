@@ -415,7 +415,8 @@ public partial class GameManager : MonoBehaviour
     {
         float dt = Time.deltaTime;
 
-        bool settingsUp = UpdateSettingsPanel();   // 설정 창 (타이틀·일시정지에서 연다, Settings.cs)
+        HbSlotGuardTick();   // 칸 선택 창을 연 마우스 누름이 칸 버튼까지 누르지 않게 (SaveSlots.cs)
+        bool settingsUp = UpdateSettingsPanel() || HbSettingsUp;   // 설정 창 (타이틀·일시정지에서 연다, Settings.cs). 새 UI에서는 키트 설정 화면 (HbMenus.cs)
         if (inTitle)
         {
             HbTitleSync();   // 새 UI: 키트 타이틀 메뉴를 띄우고, 칸 선택·설정 창이 열린 동안에는 내린다 (HbBridgeAccess.cs)
@@ -427,7 +428,8 @@ public partial class GameManager : MonoBehaviour
         if (rewardOpen) { UpdateNova(dt); UpdateRewardPanel(); return; }   // 기지/탐사선 강화 보상 고르기 (Reward.cs)   // 다음 탐사 준비 화면 (Prestige.cs)
         // 귀환 연출 중에는 traveling이 잠깐씩 꺼지는 구간(지구 모델 로딩, 마지막 회차 노바 대화)이 있어 endingFlight도 함께 본다
         // (예전에는 그 사이에 Esc·숫자 키·이동·채굴이 그대로 먹혀 비행이 두 번 겹치기도 했다)
-        if (!traveling && !endingFlight && Input.GetKeyDown(KeyCode.Escape))
+        // 새 UI: 키트 일시정지·설정 화면이 떠 있으면 Esc는 그 화면이 받는다. 그 화면을 닫은 프레임에도 건너뛴다 (닫자마자 다시 열리지 않게)
+        if (!traveling && !endingFlight && Input.GetKeyDown(KeyCode.Escape) && !HbEscTaken())
         {
             if (upPanelOpen) OpenUpgradePanel(false);   // 강화 창이 열려 있으면 Esc는 창만 닫는다
             else if (travelPanelOpen) travelPanelOpen = false;
@@ -435,6 +437,7 @@ public partial class GameManager : MonoBehaviour
         }
         if (paused)
         {
+            HbPauseSync();   // 새 UI: 칸 선택 창에서 '뒤로'로 돌아오면 키트 일시정지 화면을 다시 띄운다
             UpdateControls(dt);
             HideNova();
             return;
@@ -539,8 +542,9 @@ public partial class GameManager : MonoBehaviour
         // FPS 방식: 버튼 없이 마우스를 움직이면 시점이 돈다. 일시정지 중에는 Update가 여기까지 오지 않는다.
         if (Cursor.lockState == CursorLockMode.Locked)
         {
-            yaw += Input.GetAxis("Mouse X") * MouseSens;
-            pitch -= Input.GetAxis("Mouse Y") * MouseSens;
+            float sens = HbLookSens;   // 예전 UI: MouseSens 그대로. 새 UI: 기본 감도 × 키트 설정의 배수 (HbMenus.cs)
+            yaw += Input.GetAxis("Mouse X") * sens;
+            pitch -= Input.GetAxis("Mouse Y") * sens;
         }
         if (Input.GetKey(KeyCode.LeftArrow)) yaw -= LookSpeed * dt;
         if (Input.GetKey(KeyCode.RightArrow)) yaw += LookSpeed * dt;
@@ -561,6 +565,7 @@ public partial class GameManager : MonoBehaviour
         {
             shakeT -= Time.deltaTime;
             shake = Mathf.Max(0f, shakeT) / 0.16f;   // 곡갱이 타격 순간 0.16초 동안 흔들린다 (진폭도 두 배)
+            if (HbShakeOff) shake = 0f;   // 새 UI 설정의 '화면 흔들림'을 껐다
         }
         cam.transform.rotation = Quaternion.Euler(pitch + Random.Range(-1f, 1f) * 1.2f * shake, yaw + Random.Range(-1f, 1f) * 0.8f * shake, 0);
         cam.backgroundColor = Color.Lerp(cam.backgroundColor, bgTint, 0.05f);
@@ -665,18 +670,18 @@ public partial class GameManager : MonoBehaviour
     // F: 기지 근처에서 제출, B: 중앙(착륙 지점) 근처에서 탐사기지 건설
     void HandleBaseInput()
     {
-        if (Input.GetKeyDown(KeyCode.F))
+        if (KeyDown(KeyInteract, KeyCode.F))   // 새 UI에서는 설정에서 바꾼 '상호작용' 키 (HbInput.cs)
         {
             // 탐사선 앞: 행성 목록 (기지를 조준하고 있으면 기지가 우선)
             if (AimingAtParked() && !BaseTargeted()) ToggleTravelPanel();
             // 기지가 없으면 무엇을 해야 하는지 알려 준다 (B 키를 모르면 2단계에서 막혔다)
             else if (!state.IsBaseBuilt(planetIndex))
-                ShowFeedback("이 행성엔 아직 기지가 없습니다. 착륙 지점에서 B로 탐사기지를 세우세요 (" + Balance.OreName[Balance.Planets[planetIndex].ore] + " " + Balance.BaseBuildCost + "개)");
+                ShowFeedback("이 행성엔 아직 기지가 없습니다. 착륙 지점에서 " + KeyWith(KeyBuild, "B", "로", "로") + " 탐사기지를 세우세요 (" + Balance.OreName[Balance.Planets[planetIndex].ore] + " " + Balance.BaseBuildCost + "개)");
             else if (!AtBase()) TrySendDrone();   // 기지 밖: 드론으로 화물을 창고에 보낸다 (드론이 없으면 안내만)
             else if (upPanelOpen) OpenUpgradePanel(false);   // 강화 창이 열려 있으면 F는 창을 닫는다
             else { if (state.CargoTotal > 0) SubmitCargo(); OpenUpgradePanel(true); }   // 기지: 화물을 넣고 강화 창을 연다 (커서가 풀린다)
         }
-        if (Input.GetKeyDown(KeyCode.B)) TryBuildBase();
+        if (KeyDown(KeyBuild, KeyCode.B)) TryBuildBase();
     }
 
     void TryBuildBase()
@@ -714,7 +719,8 @@ public partial class GameManager : MonoBehaviour
             probe.position = new Vector3(outP.x, SurfaceY(outP.x, outP.y) + 0.5f, outP.y);
         }
         state.Save();
-        ShowFeedback("기지 건설 완료!  기지에서 F로 제출·강화 · 강화는 Enter 또는 클릭");
+        ShowFeedback(UseNewUi ? "기지 건설 완료!  기지에서 " + KeyWith(KeyInteract, "F", "로", "로") + " 제출·강화 · 강화는 ↑↓로 고르고 Enter"
+                              : "기지 건설 완료!  기지에서 F로 제출·강화 · 강화는 Enter 또는 클릭");
     }
 
     // 1/2/3: 열린 행성으로 어디서든 텔레포트 (기지 또는 다른 행성)
@@ -1400,11 +1406,7 @@ public partial class GameManager : MonoBehaviour
 
     void MoveProbe(float dt, float half)
     {
-        Vector2 input = Vector2.zero;
-        if (Input.GetKey(KeyCode.W)) input.y += 1;
-        if (Input.GetKey(KeyCode.S)) input.y -= 1;
-        if (Input.GetKey(KeyCode.A)) input.x -= 1;
-        if (Input.GetKey(KeyCode.D)) input.x += 1;
+        Vector2 input = MoveKeys();   // 예전 UI: WASD. 새 UI: 설정에서 바꾼 이동 키 (HbInput.cs)
         if (input.sqrMagnitude > 1f) input.Normalize();
 
         Vector3 targetVel = (Right * input.x + Forward * input.y) * (state.MoveSpeed * HazardSpeedMul);   // 눈보라 속에서는 느려진다
@@ -1428,7 +1430,7 @@ public partial class GameManager : MonoBehaviour
             else if (canZ) p = new Vector3(cur.x, cur.y, p.z);
             else p = cur;
         }
-        if (Input.GetKeyDown(KeyCode.Space) && probeJumpY <= 0f && !upPanelOpen) probeJumpVel = ProbeJumpSpeed;
+        if (KeyDown(KeyJump, KeyCode.Space) && probeJumpY <= 0f && !upPanelOpen) probeJumpVel = ProbeJumpSpeed;
         probeJumpVel -= ProbeGravity * dt;
         probeJumpY += probeJumpVel * dt;
         if (probeJumpY <= 0f) { probeJumpY = 0f; probeJumpVel = 0f; }
@@ -1446,7 +1448,7 @@ public partial class GameManager : MonoBehaviour
 
     // ---------- 스캔 / 채굴 (행성 모드) ----------
 
-    bool MineHeld => !upPanelOpen && Input.GetMouseButton(0);   // 채굴은 좌클릭 (스페이스바는 점프)
+    bool MineHeld => !upPanelOpen && HbMineKeyHeld();   // 채굴은 좌클릭 (스페이스바는 점프). 새 UI에서는 설정에서 바꾼 키 (HbInput.cs)
 
     bool IsMining()
     {
@@ -1476,7 +1478,7 @@ public partial class GameManager : MonoBehaviour
     {
         if (scanCooldownLeft > 0) scanCooldownLeft -= dt;
 
-        if (Input.GetKeyDown(KeyCode.E))
+        if (KeyDown(KeyScan, KeyCode.E))
         {
             if (DischargeActive)
             {
@@ -1504,7 +1506,7 @@ public partial class GameManager : MonoBehaviour
             }
         }
         // R: 광역 채굴 버프 (예전 신호 수신기 자리)
-        if (Input.GetKeyDown(KeyCode.R)) TryAreaBuff();
+        if (KeyDown(KeyArea, KeyCode.R)) TryAreaBuff();
         UpdateAreaBuff(dt);
 
         // 파동이 퍼지는 동안 닿은 자원을 드러낸다
@@ -1797,9 +1799,7 @@ public partial class GameManager : MonoBehaviour
         {
             if (!cargoFullWarned) Sfx.Play("cargo_full");   // 가득 찬 순간 한 번만
             cargoFullWarned = true;
-            ShowFeedback(state.IsBaseBuilt(planetIndex)
-                ? "화물칸이 가득 찼습니다. 기지로 돌아가 F로 제출하세요"
-                : "화물칸이 가득 찼습니다. 착륙 지점에서 B로 기지를 세운 뒤 F로 제출하세요");
+            ShowFeedback(HbCargoFullMsg(state.IsBaseBuilt(planetIndex)));   // "화물칸이 가득 찼습니다. 기지로 돌아가 F로 제출하세요" (키 이름은 HbInput.cs)
             return;
         }
         cargoFullWarned = false;
@@ -2919,8 +2919,12 @@ public partial class GameManager : MonoBehaviour
         paused = true;
         Sfx.SetPaused(true);
         hud.SetActive(false);
-        pausePanel.SetActive(true);
-        controlsPanel.SetActive(true);
+        if (UseNewUi) HbPauseShow();   // 새 UI: 키트 일시정지 화면 (조작법 표 포함, HbMenus.cs)
+        else
+        {
+            pausePanel.SetActive(true);
+            controlsPanel.SetActive(true);
+        }
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
     }
@@ -2929,6 +2933,7 @@ public partial class GameManager : MonoBehaviour
     {
         CloseSlotPanel();
         CloseSettingsPanel();
+        HbPauseHide();   // 새 UI: 키트 일시정지·설정 화면을 내린다
         paused = false;
         uiConsumedFrame = Time.frameCount;
         Sfx.SetPaused(false);
@@ -2952,7 +2957,7 @@ public partial class GameManager : MonoBehaviour
     {
         if (endingFlight || endingReadyNotified || !EndingReady()) return;
         endingReadyNotified = true;
-        ShowFeedback("귀환 준비 완료!  탐사선 앞에서 F를 누르고 " + EndingKeyNumber + "을 누르세요");
+        ShowFeedback("귀환 준비 완료!  탐사선 앞에서 " + KeyWith(KeyInteract, "F", "를", "를") + " 누르고 " + EndingKeyNumber + "을 누르세요");
         Sfx.Play("fanfare");
         SpawnEndingBeacon();   // 놓치지 않도록 기지 위 금색 기둥을 남긴다 (MapFill.cs)
     }
@@ -3085,6 +3090,7 @@ public partial class GameManager : MonoBehaviour
         Sfx.StopAmbience();
         CancelDrone();   // 나르던 화물을 이 세이브에 넣고 저장한다 (예전에는 다음에 불러온 칸으로 들어갔다)
         state.Save();
+        HbPauseHide();   // 새 UI: 키트 일시정지·설정 화면이 남아 있으면 내린다
         paused = false;
         Sfx.SetPaused(false);
         inTitle = true;
@@ -3110,10 +3116,10 @@ public partial class GameManager : MonoBehaviour
     // 조작법 패널: 일시정지(Esc) 중에만 화면 아래쪽에 보인다. 플레이 중에는 보이지 않는다.
     void UpdateControls(float dt)
     {
-        controlsPanel.SetActive(paused);
+        controlsPanel.SetActive(paused && !UseNewUi);   // 새 UI: 조작법 표는 키트 일시정지 화면에 있다
         if (!paused) return;
         // 칸 선택 창이 열려 있으면(일시정지 창은 숨김) 그 창 안에서 선택을 지킨다
-        if (slotMode == SlotMode.None) EnsureSelected(pauseFirstBtn);
+        if (slotMode == SlotMode.None) { if (!UseNewUi) EnsureSelected(pauseFirstBtn); }   // 새 UI: 키트 일시정지 화면이 입력을 받는다
         else if (slotBtns != null && slotBtns.Length > 0) EnsureSelected(slotBtns[0]);
     }
 
@@ -3195,8 +3201,9 @@ public partial class GameManager : MonoBehaviour
     void OpenUpgradePanel(bool open)
     {
         upPanelOpen = open;
-        Cursor.lockState = open ? CursorLockMode.None : CursorLockMode.Locked;
-        Cursor.visible = open;
+        bool free = open && !UseNewUi;   // 새 UI의 강화 창은 키보드·휠로만 다룬다: 커서를 풀지 않고 시점을 잠근 채 둔다
+        Cursor.lockState = free ? CursorLockMode.None : CursorLockMode.Locked;
+        Cursor.visible = free;
         if (!open && UnityEngine.EventSystems.EventSystem.current != null)
             UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(null);   // 선택된 칸이 스페이스·Enter에 또 눌리지 않게
     }
@@ -3210,8 +3217,9 @@ public partial class GameManager : MonoBehaviour
         if (Time.frameCount == uiConsumedFrame) return;   // 메뉴를 Enter로 닫은 그 프레임 (원치 않는 구매 방지)
         if (upPanelOpen && !AtBase()) OpenUpgradePanel(false);   // 기지에서 멀어지면 강화 창을 닫고 시점을 다시 잠근다
         // 강화 창은 마우스로 누를 수 있어야 한다. 잠금만 풀고 커서를 숨긴 채 두면(보상 선택 직후) 보이지 않는 마우스로 눌러야 했다
-        if (upPanelOpen && (Cursor.lockState != CursorLockMode.None || !Cursor.visible)) { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; }
+        if (!UseNewUi && upPanelOpen && (Cursor.lockState != CursorLockMode.None || !Cursor.visible)) { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; }
         if (!UpgradePanelVisible()) return;
+        if (UseNewUi) { HbUpgradeInput(); return; }   // 새 UI: 키트 강화 창의 선택·구매 (입력은 여기 한 곳에서만 읽는다, HbMenus.cs)
         int n = Balance.Upgrades.Length;
         if (Input.GetKeyDown(KeyCode.DownArrow)) { upSel = (upSel + 1) % n; Sfx.Play("ui_move", 0.6f); }
         if (Input.GetKeyDown(KeyCode.UpArrow)) { upSel = (upSel - 1 + n) % n; Sfx.Play("ui_move", 0.6f); }
@@ -3324,7 +3332,7 @@ public partial class GameManager : MonoBehaviour
         }
 
         bool atBase = AtBase();
-        bool canUp = UpgradePanelVisible();
+        bool canUp = UpgradePanelVisible() && !UseNewUi;   // 새 UI: 옛 강화 창은 띄우지 않는다 (키트 강화 창이 같은 조건으로 뜬다, HbMenus.cs)
         upPanel.SetActive(canUp);
         if (upBackdrop != null && upBackdrop.activeSelf != canUp) upBackdrop.SetActive(canUp);
 
