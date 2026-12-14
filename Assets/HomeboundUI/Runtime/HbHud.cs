@@ -1,0 +1,825 @@
+﻿using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace HbUiKit
+{
+    /// <summary>목표 한 줄. 예: new HbGoal("금빛 광석", 0, 1200)</summary>
+    public struct HbGoal
+    {
+        public string label;
+        public long current;
+        public long target;
+        /// <summary>값 표시를 직접 정하고 싶을 때(예: "Lv 8"). 비우면 "현재 / 목표"로 표시합니다.</summary>
+        public string valueText;
+
+        public HbGoal(string label, long current, long target, string valueText = null)
+        {
+            this.label = label;
+            this.current = current;
+            this.target = target;
+            this.valueText = valueText;
+        }
+
+        public bool Done { get { return current >= target; } }
+        public float Ratio { get { return target <= 0 ? 1f : Mathf.Clamp01((float)current / target); } }
+    }
+
+    /// <summary>행성 이동 바의 한 칸.</summary>
+    public struct HbPlanet
+    {
+        public string name;
+        public bool unlocked;
+        /// <summary>잠긴 행성의 해금 조건(예: "기지 3단계 필요"). 가장 가까운 잠긴 행성에만 표시됩니다.</summary>
+        public string lockHint;
+
+        public HbPlanet(string name, bool unlocked, string lockHint = null)
+        {
+            this.name = name;
+            this.unlocked = unlocked;
+            this.lockHint = lockHint;
+        }
+    }
+
+    /// <summary>키 안내 한 개. 예: new HbKeyHint("Space", "채굴")</summary>
+    public struct HbKeyHint
+    {
+        public string key;
+        public string label;
+
+        public HbKeyHint(string key, string label)
+        {
+            this.key = key;
+            this.label = label;
+        }
+    }
+
+    public enum HbHudSection { Objective, Fuel, Ore, Cargo, Nav, Prompts, Legend }
+
+    /// <summary>
+    /// 탐사 화면 HUD.
+    ///
+    ///   왼쪽 위  : 목표          SetObjective
+    ///   위 중앙  : 귀환 연료      SetFuel
+    ///   오른쪽 위: 광물 보유량    SetOre
+    ///   왼쪽 아래: 화물           SetCargo
+    ///   아래 중앙: 행성 이동      SetPlanets  /  그 위에 상황별 키 안내  SetPrompts
+    ///   오른쪽 아래: 조작 요약    SetLegend
+    ///
+    /// 모든 Set 함수는 매 프레임 불러도 됩니다. 값이 바뀌었을 때만 다시 그리고 애니메이션합니다.
+    /// 처음 부르는 순간 HUD가 자동으로 만들어집니다.
+    /// </summary>
+    public static class HbHud
+    {
+        // ── 화면에 표시되는 문구 (필요하면 바꾸세요) ──
+        public static string ObjectiveCaption = "현재 목표";
+        public static string FuelLabel = "귀환 연료";
+        public static string FuelReadyLabel = "귀환 준비 완료";
+        public static string CargoLabel = "화물";
+        public static string CargoNearLabel = "곧 가득 참";
+        public static string CargoFullLabel = "가득 참 · 기지로 귀환";
+        public static string LockedName = "???";
+
+        /// <summary>연료가 25, 50, 75, 100%를 넘을 때 한 번씩 불립니다. (연출을 붙이기 좋은 지점)</summary>
+        public static event Action<int> FuelMilestone;
+        /// <summary>화물이 가득 찬 순간 한 번 불립니다.</summary>
+        public static event Action CargoBecameFull;
+
+        const float M = HbTheme.Margin, P = HbTheme.Pad;
+        const int OreCount = 4;
+
+        static Canvas canvas;
+        static RectTransform root, overlay, fxLayer;
+        static CanvasGroup rootGroup;
+        static bool built;
+        static readonly RectTransform[] sections = new RectTransform[7];
+
+        public static Canvas Canvas { get { Ensure(); return canvas; } }
+        /// <summary>HUD를 숨겨도 남는 층. 알림과 대사가 여기에 그려집니다.</summary>
+        public static RectTransform OverlayLayer { get { Ensure(); return overlay; } }
+        /// <summary>날아가는 아이콘, 떠오르는 숫자가 그려지는 맨 위 층.</summary>
+        public static RectTransform FxLayer { get { Ensure(); return fxLayer; } }
+        public static bool IsBuilt { get { return built && canvas != null; } }
+
+        static void Ensure()
+        {
+            if (built && canvas != null) return;
+            ClearState();
+            Build();
+        }
+
+        static void Build()
+        {
+            built = true;
+            canvas = HbUI.CreateCanvas("HbHudCanvas", HbTheme.HudSortingOrder);
+            root = HbUI.Rect("hud", canvas.transform);
+            HbUI.Fill(root);
+            rootGroup = root.gameObject.AddComponent<CanvasGroup>();
+            rootGroup.blocksRaycasts = false;
+            rootGroup.interactable = false;
+
+            // 위아래를 살짝 어둡게 눌러 밝은 배경에서도 글자가 읽히게 합니다.
+            var top = HbUI.Img("shadeTop", root, HbSprites.GradV, new Color(0f, 0f, 0f, 0.4f));
+            var trt = top.rectTransform;
+            trt.anchorMin = new Vector2(0f, 1f); trt.anchorMax = new Vector2(1f, 1f); trt.pivot = new Vector2(0.5f, 0.5f);
+            trt.anchoredPosition = new Vector2(0f, -90f); trt.sizeDelta = new Vector2(0f, 180f);
+            trt.localScale = new Vector3(1f, -1f, 1f);
+            var bottom = HbUI.Img("shadeBottom", root, HbSprites.GradV, new Color(0f, 0f, 0f, 0.55f));
+            var brt = bottom.rectTransform;
+            brt.anchorMin = new Vector2(0f, 0f); brt.anchorMax = new Vector2(1f, 0f); brt.pivot = new Vector2(0.5f, 0f);
+            brt.anchoredPosition = Vector2.zero; brt.sizeDelta = new Vector2(0f, 220f);
+
+            BuildObjective();
+            BuildFuel();
+            BuildOre();
+            BuildCargo();
+            BuildNav();
+            BuildPrompts();
+            BuildLegend();
+
+            overlay = HbUI.Rect("overlay", canvas.transform);
+            HbUI.Fill(overlay);
+            fxLayer = HbUI.Rect("fx", canvas.transform);
+            HbUI.Fill(fxLayer);
+
+            HbRuntime.AddTicker(Tick);
+        }
+
+        /// <summary>HUD 전체를 보이거나 숨깁니다. (알림과 대사는 남습니다)</summary>
+        public static void SetVisible(bool visible, float duration = 0.25f)
+        {
+            Ensure();
+            HbUI.Fade(rootGroup, visible ? 1f : 0f, duration);
+        }
+
+        public static void SetSectionVisible(HbHudSection section, bool visible)
+        {
+            Ensure();
+            var rt = sections[(int)section];
+            if (rt != null && rt.gameObject.activeSelf != visible) rt.gameObject.SetActive(visible);
+        }
+
+        /// <summary>테마(HbTheme)를 바꾼 뒤 HUD를 새로 만들 때 부릅니다. 값은 다시 Set 해 주어야 합니다.</summary>
+        public static void Rebuild()
+        {
+            if (canvas != null) HbUI.Kill(canvas.gameObject);
+            canvas = null;
+            built = false;
+        }
+
+        // ══ 목표 (왼쪽 위) ════════════════════════════════════
+
+        const float ObjW = 440f, RowH = 46f, ObjHead = 82f;
+
+        sealed class GoalRow
+        {
+            public RectTransform rt;
+            public Image icon;
+            public Text label, value;
+            public HbBar bar;
+            public bool done, hasData;
+            public long cur, tgt;
+            public string lab, val;
+        }
+
+        static HbPanel objPanel;
+        static Text objTitle;
+        static string objTitleStr;
+        static int objRowCount = -1;
+        static readonly List<GoalRow> rows = new List<GoalRow>();
+
+        static void BuildObjective()
+        {
+            objPanel = HbUI.Panel("objective", root, true);
+            sections[(int)HbHudSection.Objective] = objPanel.rt;
+            HbUI.Place(objPanel.rt, HbUI.TL, HbUI.TL, new Vector2(M, -M), new Vector2(ObjW, ObjHead + 8f));
+            var cap = HbUI.Label("caption", objPanel.rt, ObjectiveCaption, HbTheme.SizeTiny, HbTheme.TextDim);
+            HbUI.Place(cap.rectTransform, HbUI.TL, HbUI.TL, new Vector2(P, -12f), new Vector2(ObjW - 2f * P, 20f));
+            objTitle = HbUI.Label("title", objPanel.rt, "", HbTheme.SizeTitle, HbTheme.Gold, TextAnchor.MiddleLeft, true);
+            HbUI.Place(objTitle.rectTransform, HbUI.TL, HbUI.ML, new Vector2(P, -53f), new Vector2(ObjW - 2f * P, 38f));
+        }
+
+        static GoalRow GetRow(int i)
+        {
+            while (rows.Count <= i)
+            {
+                int idx = rows.Count;
+                var r = new GoalRow();
+                r.rt = HbUI.Rect("goal" + idx, objPanel.rt);
+                HbUI.Place(r.rt, HbUI.TL, HbUI.TL, new Vector2(P, -ObjHead - idx * RowH), new Vector2(ObjW - 2f * P, RowH - 8f));
+                r.icon = HbUI.Img("icon", r.rt, HbSprites.IconDiamond, HbTheme.TextDim);
+                HbUI.Place(r.icon.rectTransform, HbUI.TL, HbUI.MC, new Vector2(11f, -14f), new Vector2(22f, 22f));
+                r.label = HbUI.Label("label", r.rt, "", 20, HbTheme.Text);
+                HbUI.Place(r.label.rectTransform, HbUI.TL, HbUI.TL, new Vector2(32f, 0f), new Vector2(220f, 28f));
+                r.value = HbUI.Label("value", r.rt, "", 20, HbTheme.Text, TextAnchor.MiddleRight, true);
+                HbUI.Place(r.value.rectTransform, HbUI.TR, HbUI.TR, Vector2.zero, new Vector2(200f, 28f));
+                r.bar = HbUI.Bar("bar", r.rt, HbTheme.Accent, false);
+                var b = r.bar.rt;
+                b.anchorMin = new Vector2(0f, 0f); b.anchorMax = new Vector2(1f, 0f); b.pivot = new Vector2(0.5f, 0f);
+                b.offsetMin = new Vector2(32f, 1f); b.offsetMax = new Vector2(0f, 5f);
+                rows.Add(r);
+            }
+            return rows[i];
+        }
+
+        /// <summary>
+        /// 목표 패널을 갱신합니다.
+        /// 예: HbHud.SetObjective("2단계 · 얼음 탐사", new HbGoal("금빛 광석", 0, 1200), new HbGoal("탐사선 레벨", 8, 3, "Lv 8 / 3"));
+        /// </summary>
+        public static void SetObjective(string title, params HbGoal[] goals)
+        {
+            Ensure();
+            title = title ?? "";
+            bool titleChanged = objTitleStr != title;
+            if (titleChanged)
+            {
+                bool first = objTitleStr == null;
+                objTitleStr = title;
+                objTitle.text = title;
+                if (!first)
+                {
+                    HbUI.Punch(objTitle.transform, 0.06f, 0.4f);
+                    FlashLine(objPanel);
+                }
+            }
+
+            int n = goals == null ? 0 : goals.Length;
+            for (int i = 0; i < n; i++)
+            {
+                HbGoal g = goals[i];
+                GoalRow r = GetRow(i);
+                if (!r.rt.gameObject.activeSelf) r.rt.gameObject.SetActive(true);
+                if (r.lab != g.label) { r.lab = g.label; r.label.text = g.label ?? ""; }
+                if (r.hasData && r.cur == g.current && r.tgt == g.target && r.val == g.valueText) continue;
+
+                bool fresh = !r.hasData || titleChanged;
+                r.hasData = true;
+                r.cur = g.current; r.tgt = g.target; r.val = g.valueText;
+                r.value.text = !string.IsNullOrEmpty(g.valueText)
+                    ? g.valueText
+                    : HbUI.Num(g.current) + " / " + HbUI.Num(g.target);
+                r.bar.Set(g.Ratio, !fresh);
+                bool done = g.Done;
+                if (fresh || done != r.done)
+                {
+                    r.done = done;
+                    r.icon.sprite = done ? HbSprites.IconCheck : HbSprites.IconDiamond;
+                    r.icon.color = done ? HbTheme.Good : HbTheme.TextDim;
+                    r.label.color = done ? HbTheme.TextDim : HbTheme.Text;
+                    r.value.color = done ? HbTheme.Good : HbTheme.Text;
+                    r.bar.SetColor(done ? HbTheme.Good : HbTheme.Accent);
+                    if (done && !fresh)
+                    {
+                        HbUI.Punch(r.icon.transform, 0.8f, 0.45f);
+                        r.bar.Flash(Color.white, 0.6f);
+                        HbTheme.Sfx(HbSfx.GoalDone);
+                    }
+                }
+            }
+            for (int i = n; i < rows.Count; i++)
+            {
+                rows[i].hasData = false;
+                if (rows[i].rt.gameObject.activeSelf) rows[i].rt.gameObject.SetActive(false);
+            }
+            if (n != objRowCount)
+            {
+                objRowCount = n;
+                objPanel.rt.sizeDelta = new Vector2(ObjW, ObjHead + n * RowH + 8f);
+            }
+        }
+
+        static void FlashLine(HbPanel p)
+        {
+            if (p == null || p.line == null) return;
+            HbTween.KillOwner(p.line);
+            HbTween.Run(0.8f, k => p.line.color = HbUI.A(HbTheme.Line, Mathf.Lerp(1f, HbTheme.LineAlpha, k)),
+                null, HbEase.OutQuad, 0f, p.line);
+        }
+
+        // ══ 귀환 연료 (위 중앙) ═══════════════════════════════
+
+        static RectTransform fuelRt;
+        static HbBar fuelBar;
+        static Text fuelCaption, fuelPct;
+        static float fuelVal = -1f;
+        static int fuelPctShown = -1;
+        static bool fuelReady;
+
+        static void BuildFuel()
+        {
+            var panel = HbUI.Panel("fuel", root);
+            fuelRt = panel.rt;
+            sections[(int)HbHudSection.Fuel] = fuelRt;
+            HbUI.Place(fuelRt, HbUI.TC, HbUI.TC, new Vector2(0f, -M), new Vector2(660f, 66f));
+            fuelCaption = HbUI.Label("caption", fuelRt, FuelLabel, HbTheme.SizeSmall, HbTheme.TextDim);
+            HbUI.Place(fuelCaption.rectTransform, HbUI.TL, HbUI.TL, new Vector2(P, -8f), new Vector2(360f, 28f));
+            fuelPct = HbUI.Label("pct", fuelRt, "0%", HbTheme.SizeHeading, HbTheme.Text, TextAnchor.MiddleRight, true);
+            HbUI.Place(fuelPct.rectTransform, HbUI.TR, HbUI.MR, new Vector2(-P, -22f), new Vector2(160f, 30f));
+            fuelBar = HbUI.Bar("bar", fuelRt, HbTheme.Accent);
+            var b = fuelBar.rt;
+            b.anchorMin = new Vector2(0f, 0f); b.anchorMax = new Vector2(1f, 0f); b.pivot = new Vector2(0.5f, 0f);
+            b.offsetMin = new Vector2(P, 13f); b.offsetMax = new Vector2(-P, 27f);
+            for (int i = 1; i <= 3; i++)
+            {
+                var tick = HbUI.Img("tick" + i, fuelBar.rt, HbSprites.White, new Color(0f, 0f, 0f, 0.5f));
+                HbUI.Place(tick.rectTransform, new Vector2(i * 0.25f, 0.5f), HbUI.MC, Vector2.zero, new Vector2(2f, 14f));
+            }
+        }
+
+        /// <summary>귀환 연료(0~1). 25/50/75/100%를 넘는 순간 막대가 번쩍이고 FuelMilestone 이 불립니다.</summary>
+        public static void SetFuel(float value01)
+        {
+            Ensure();
+            value01 = Mathf.Clamp01(value01);
+            if (Mathf.Abs(value01 - fuelVal) < 0.00005f) return;
+            float old = fuelVal;
+            fuelVal = value01;
+            fuelBar.Set(value01, old >= 0f);
+
+            int pct = Mathf.FloorToInt(value01 * 100f + 0.0001f);
+            if (pct != fuelPctShown)
+            {
+                bool up = fuelPctShown >= 0 && pct > fuelPctShown;
+                fuelPctShown = pct;
+                fuelPct.text = pct + "%";
+                if (up) HbUI.Punch(fuelPct.transform, 0.14f, 0.25f);
+            }
+
+            if (old >= 0f && value01 > old)
+            {
+                int crossed = 0;
+                for (int m = 25; m <= 100; m += 25)
+                    if (old * 100f < m - 0.0001f && value01 * 100f >= m - 0.0001f) crossed = m;
+                if (crossed > 0)
+                {
+                    fuelBar.Flash(HbTheme.Gold, 1f);
+                    HbUI.Punch(fuelPct.transform, 0.4f, 0.55f);
+                    HbTheme.Sfx(HbSfx.Milestone);
+                    if (FuelMilestone != null) FuelMilestone(crossed);
+                }
+            }
+
+            bool ready = value01 >= 0.9999f;
+            if (ready != fuelReady)
+            {
+                fuelReady = ready;
+                fuelCaption.text = ready ? FuelReadyLabel : FuelLabel;
+                fuelCaption.color = ready ? HbTheme.Gold : HbTheme.TextDim;
+                fuelBar.SetColor(ready ? HbTheme.Gold : HbTheme.Accent);
+            }
+        }
+
+        // ══ 광물 (오른쪽 위) ══════════════════════════════════
+
+        const float ChipW = 124f;
+
+        sealed class OreChip
+        {
+            public RectTransform rt;
+            public CanvasGroup group;
+            public Image icon, shape;
+            public Text count, delta;
+            public long value = long.MinValue, deltaSum;
+            public HbTweenHandle deltaTween;
+        }
+
+        static HbPanel orePanel;
+        static readonly OreChip[] chips = new OreChip[OreCount];
+        static readonly Color[] oreFallback =
+        {
+            new Color32(80, 170, 255, 255), new Color32(255, 200, 64, 255),
+            new Color32(180, 110, 255, 255), new Color32(255, 120, 60, 255)
+        };
+
+        static void BuildOre()
+        {
+            orePanel = HbUI.Panel("ore", root);
+            sections[(int)HbHudSection.Ore] = orePanel.rt;
+            HbUI.Place(orePanel.rt, HbUI.TR, HbUI.TR, new Vector2(-M, -M), new Vector2(ChipW * OreCount + 20f, 58f));
+            for (int i = 0; i < OreCount; i++)
+            {
+                var c = new OreChip();
+                c.rt = HbUI.Rect("ore" + i, orePanel.rt);
+                HbUI.Place(c.rt, HbUI.ML, HbUI.ML, new Vector2(10f + i * ChipW, 0f), new Vector2(ChipW, 46f));
+                c.group = c.rt.gameObject.AddComponent<CanvasGroup>();
+                c.group.alpha = 0.45f;
+                Sprite sp = HbSprites.LoadStreaming("Art/UI/ore_icon_" + i + ".png");
+                c.icon = HbUI.Img("icon", c.rt, sp != null ? sp : HbSprites.Dot, sp != null ? Color.white : oreFallback[i]);
+                c.icon.preserveAspect = true;
+                HbUI.Place(c.icon.rectTransform, HbUI.ML, HbUI.MC, new Vector2(26f, 0f), new Vector2(42f, 42f));
+                // 색만으로 구분하지 않도록, 광물마다 다른 모양 표시를 아이콘 귀퉁이에 답니다(SetOreShapes 로 켭니다).
+                Sprite mark = i == 0 ? HbSprites.IconDiamond : i == 1 ? HbSprites.Dot : i == 2 ? HbSprites.IconTri : HbSprites.White;
+                c.shape = HbUI.Img("shape", c.rt, mark, Color.white);
+                HbUI.Place(c.shape.rectTransform, HbUI.ML, HbUI.MC, new Vector2(40f, -14f), i == 3 ? new Vector2(11f, 11f) : new Vector2(15f, 15f));
+                if (i == 2) c.shape.rectTransform.localEulerAngles = new Vector3(0f, 0f, 90f);
+                c.shape.enabled = oreShapes;
+                c.count = HbUI.Label("count", c.rt, "0", 22, HbTheme.Text, TextAnchor.MiddleLeft, true);
+                HbUI.Place(c.count.rectTransform, HbUI.ML, HbUI.ML, new Vector2(54f, 0f), new Vector2(ChipW - 56f, 30f));
+                chips[i] = c;
+            }
+        }
+
+        /// <summary>광물 보유량. index 는 0~3 (ore_icon_0~3 과 같은 순서). 늘어나면 숫자가 튀고 "+N"이 뜹니다.</summary>
+        public static void SetOre(int index, long count)
+        {
+            Ensure();
+            if (index < 0 || index >= OreCount) return;
+            OreChip c = chips[index];
+            if (c.value == count) return;
+            long old = c.value;
+            c.value = count;
+            c.count.text = Compact(count);
+            HbUI.Fade(c.group, count > 0 ? 1f : 0.45f, 0.2f);
+            if (old != long.MinValue && count > old)
+            {
+                HbUI.Punch(c.count.transform, 0.3f, 0.3f);
+                ShowDelta(c, count - old);
+            }
+        }
+
+        static bool oreShapes;
+
+        /// <summary>
+        /// 광물 아이콘 귀퉁이에 종류별 모양 표시(마름모, 원, 삼각, 네모)를 켜거나 끕니다. 색을 구분하기 어려운 사람을 위한 설정입니다.
+        /// HUD 가 아직 없으면 값만 기억해 두고, 만들어질 때 적용합니다.
+        /// </summary>
+        public static void SetOreShapes(bool on)
+        {
+            oreShapes = on;
+            if (!IsBuilt) return;
+            for (int i = 0; i < OreCount; i++) if (chips[i] != null && chips[i].shape != null) chips[i].shape.enabled = on;
+        }
+
+        public static void SetOreIcon(int index, Sprite sprite)
+        {
+            Ensure();
+            if (index < 0 || index >= OreCount || sprite == null) return;
+            chips[index].icon.sprite = sprite;
+            chips[index].icon.color = Color.white;
+        }
+
+        /// <summary>광물 아이콘을 한 번 튕깁니다. (날아온 광물이 도착했을 때)</summary>
+        public static void PulseOre(int index)
+        {
+            Ensure();
+            if (index < 0 || index >= OreCount) return;
+            HbUI.Punch(chips[index].icon.transform, 0.35f, 0.25f);
+        }
+
+        internal static RectTransform OreIconRect(int index)
+        {
+            Ensure();
+            if (index < 0 || index >= OreCount) return null;
+            return chips[index].icon.rectTransform;
+        }
+
+        static void ShowDelta(OreChip c, long delta)
+        {
+            if (c.deltaTween != null && c.deltaTween.Alive && c.delta != null) c.deltaSum += delta;
+            else c.deltaSum = delta;
+            if (c.deltaTween != null) c.deltaTween.Kill();
+            if (c.delta == null)
+            {
+                c.delta = HbUI.Label("delta", c.rt, "", HbTheme.SizeSmall, HbTheme.Gold, TextAnchor.MiddleCenter, true);
+                HbUI.Place(c.delta.rectTransform, HbUI.BC, HbUI.TC, new Vector2(0f, -6f), new Vector2(ChipW, 24f));
+            }
+            Text t = c.delta;
+            t.text = "+" + Compact(c.deltaSum);
+            t.enabled = true;
+            RectTransform rt = t.rectTransform;
+            c.deltaTween = HbTween.Run(1.1f, k =>
+            {
+                rt.anchoredPosition = new Vector2(0f, -6f - 20f * k);
+                t.color = HbUI.A(HbTheme.Gold, 1f - k * k * k);
+            }, () => t.enabled = false, HbEase.OutCubic);
+        }
+
+        static string Compact(long n)
+        {
+            if (n < 100000) return HbUI.Num(n);
+            if (n < 1000000) return (n / 1000f).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "K";
+            return (n / 1000000f).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "M";
+        }
+
+        // ══ 화물 (왼쪽 아래) ══════════════════════════════════
+
+        static HbPanel cargoPanel;
+        static HbBar cargoBar;
+        static Text cargoValue, cargoStatus;
+        static int cargoCur = -1, cargoMax = -1;
+        static bool cargoFull;
+
+        static void BuildCargo()
+        {
+            cargoPanel = HbUI.Panel("cargo", root, false, true);
+            sections[(int)HbHudSection.Cargo] = cargoPanel.rt;
+            HbUI.Place(cargoPanel.rt, HbUI.BL, HbUI.BL, new Vector2(M, M), new Vector2(400f, 84f));
+            var cap = HbUI.Label("caption", cargoPanel.rt, CargoLabel, HbTheme.SizeSmall, HbTheme.TextDim);
+            HbUI.Place(cap.rectTransform, HbUI.TL, HbUI.TL, new Vector2(P, -10f), new Vector2(60f, 28f));
+            cargoStatus = HbUI.Label("status", cargoPanel.rt, "", HbTheme.SizeSmall, HbTheme.Warn);
+            HbUI.Place(cargoStatus.rectTransform, HbUI.TL, HbUI.TL, new Vector2(P + Mathf.Ceil(cap.preferredWidth) + 12f, -10f), new Vector2(230f, 28f));
+            cargoValue = HbUI.Label("value", cargoPanel.rt, "0 / 0", HbTheme.SizeHeading, HbTheme.Text, TextAnchor.MiddleRight, true);
+            HbUI.Place(cargoValue.rectTransform, HbUI.TR, HbUI.MR, new Vector2(-P, -24f), new Vector2(170f, 30f));
+            cargoBar = HbUI.Bar("bar", cargoPanel.rt, HbTheme.Accent);
+            var b = cargoBar.rt;
+            b.anchorMin = new Vector2(0f, 0f); b.anchorMax = new Vector2(1f, 0f); b.pivot = new Vector2(0.5f, 0f);
+            b.offsetMin = new Vector2(P, 16f); b.offsetMax = new Vector2(-P, 32f);
+        }
+
+        /// <summary>화물 적재량. 80%부터 주황, 가득 차면 빨강으로 바뀌고 CargoBecameFull 이 불립니다.</summary>
+        public static void SetCargo(int current, int max)
+        {
+            Ensure();
+            if (current == cargoCur && max == cargoMax) return;
+            bool first = cargoCur < 0;
+            bool increased = current > cargoCur;
+            cargoCur = current; cargoMax = max;
+            float ratio = max > 0 ? Mathf.Clamp01((float)current / max) : 0f;
+            bool full = max > 0 && current >= max;
+            bool near = !full && ratio >= 0.8f;
+
+            cargoValue.text = HbUI.Num(current) + " / " + HbUI.Num(max);
+            cargoBar.Set(ratio, !first);
+            Color col = full ? HbTheme.Danger : near ? HbTheme.Warn : HbTheme.Accent;
+            cargoBar.SetColor(col);
+            cargoValue.color = full ? HbTheme.Danger : near ? HbTheme.Warn : HbTheme.Text;
+            cargoStatus.text = full ? CargoFullLabel : near ? CargoNearLabel : "";
+            cargoStatus.color = full ? HbTheme.Danger : HbTheme.Warn;
+            cargoPanel.line.color = full ? HbUI.A(HbTheme.Danger, 0.9f)
+                : near ? HbUI.A(HbTheme.Warn, 0.7f) : HbUI.A(HbTheme.Line, HbTheme.LineAlpha);
+            if (!first && increased) HbUI.Punch(cargoValue.transform, 0.12f, 0.2f);
+
+            if (full && !cargoFull && !first)
+            {
+                cargoBar.Flash(Color.white, 0.7f);
+                HbUI.Punch(cargoPanel.rt, 0.05f, 0.4f);
+                HbTheme.Sfx(HbSfx.CargoFull);
+                if (CargoBecameFull != null) CargoBecameFull();
+            }
+            cargoFull = full;
+            if (!full && cargoPanel.glow != null) cargoPanel.glow.color = HbUI.A(HbTheme.Danger, 0f);
+        }
+
+        /// <summary>화물 숫자를 한 번 튕깁니다. (날아온 광물이 화물칸에 도착했을 때)</summary>
+        public static void PulseCargo()
+        {
+            Ensure();
+            HbUI.Punch(cargoValue.transform, 0.16f, 0.2f);
+        }
+
+        internal static RectTransform CargoRect()
+        {
+            Ensure();
+            return cargoBar != null ? cargoBar.rt : null;
+        }
+
+        // ══ 행성 이동 (아래 중앙) ═════════════════════════════
+
+        const float NodeW = 150f, NodeH = 46f, NodeGap = 8f;
+        static RectTransform navRt;
+        static HbPlanet[] navCache;
+        static int navCurrent = int.MinValue;
+
+        static bool SamePlanets(HbPlanet[] a, int current)
+        {
+            if (navCache == null || current != navCurrent) return false;
+            int n = a == null ? 0 : a.Length;
+            if (navCache.Length != n) return false;
+            for (int i = 0; i < n; i++)
+                if (a[i].unlocked != navCache[i].unlocked || a[i].name != navCache[i].name || a[i].lockHint != navCache[i].lockHint) return false;
+            return true;
+        }
+
+        static void BuildNav()
+        {
+            navRt = HbUI.Rect("nav", root);
+            sections[(int)HbHudSection.Nav] = navRt;
+            HbUI.Place(navRt, HbUI.BC, HbUI.BC, new Vector2(0f, M - 6f), new Vector2(10f, NodeH + 14f));
+        }
+
+        /// <summary>
+        /// 행성 이동 바. 숫자 키(1, 2, 3…)가 칸마다 표시됩니다.
+        /// currentIndex 는 지금 있는 행성. 잠긴 행성은 자물쇠와 LockedName 으로 표시됩니다.
+        /// </summary>
+        public static void SetPlanets(HbPlanet[] planets, int currentIndex)
+        {
+            Ensure();
+            int n = planets == null ? 0 : planets.Length;
+            if (SamePlanets(planets, currentIndex)) return;
+            navCurrent = currentIndex;
+            navCache = new HbPlanet[n];
+            if (n > 0) Array.Copy(planets, navCache, n);
+
+            HbUI.Clear(navRt);
+            if (n == 0) return;
+            float total = n * NodeW + (n - 1) * NodeGap;
+            var back = HbUI.Panel("back", navRt);
+            HbUI.Place(back.rt, HbUI.BC, HbUI.BC, Vector2.zero, new Vector2(total + 20f, NodeH + 14f));
+            back.fill.color = HbUI.A(HbTheme.PanelFill, 0.7f);
+            back.line.color = HbUI.A(HbTheme.Line, 0.22f);
+
+            bool hintShown = false;
+            for (int i = 0; i < n; i++)
+            {
+                bool cur = i == currentIndex;
+                bool unlocked = planets[i].unlocked;
+                float x = -total * 0.5f + i * (NodeW + NodeGap) + NodeW * 0.5f;
+                var node = HbUI.Rect("planet" + i, navRt);
+                HbUI.Place(node, HbUI.BC, HbUI.BC, new Vector2(x, 7f), new Vector2(NodeW, NodeH));
+                if (cur)
+                {
+                    HbUI.Fill(HbUI.Img("fill", node, HbSprites.ChamferFill, HbUI.A(HbTheme.Gold, 0.16f)).rectTransform);
+                    HbUI.Fill(HbUI.Img("line", node, HbSprites.ChamferLine, HbTheme.Gold).rectTransform);
+                }
+                else if (unlocked)
+                {
+                    HbUI.Fill(HbUI.Img("line", node, HbSprites.ChamferLine, HbUI.A(HbTheme.Line, 0.3f)).rectTransform);
+                }
+
+                if (unlocked)
+                {
+                    float kw;
+                    var key = HbUI.KeyCap(node, (i + 1).ToString(), 26f, out kw, !cur);
+                    HbUI.Place(key, HbUI.ML, HbUI.ML, new Vector2(12f, 0f), new Vector2(kw, 26f));
+                }
+                else
+                {
+                    var lockIcon = HbUI.Img("lock", node, HbSprites.IconLock, HbTheme.TextMuted);
+                    HbUI.Place(lockIcon.rectTransform, HbUI.ML, HbUI.ML, new Vector2(13f, 0f), new Vector2(24f, 24f));
+                }
+
+                var name = HbUI.Label("name", node, unlocked ? planets[i].name : LockedName, HbTheme.SizeSmall,
+                    cur ? HbTheme.Gold : unlocked ? HbTheme.Text : HbTheme.TextMuted, TextAnchor.MiddleLeft, cur);
+                HbUI.Place(name.rectTransform, HbUI.ML, HbUI.ML, new Vector2(48f, 0f), new Vector2(NodeW - 52f, 28f));
+
+                if (!unlocked && !hintShown && !string.IsNullOrEmpty(planets[i].lockHint))
+                {
+                    hintShown = true;
+                    var hint = HbUI.Label("hint", node, planets[i].lockHint, HbTheme.SizeTiny, HbTheme.TextDim, TextAnchor.MiddleCenter);
+                    HbUI.Place(hint.rectTransform, HbUI.TC, HbUI.BC, new Vector2(0f, 12f), new Vector2(260f, 20f));
+                }
+            }
+        }
+
+        // ══ 상황별 키 안내 (행성 이동 위) ═════════════════════
+
+        const float PromptY = M + NodeH + 60f;
+        static RectTransform promptRt;
+        static CanvasGroup promptGroup;
+        static HbKeyHint[] promptCache = new HbKeyHint[0];
+
+        static void BuildPrompts()
+        {
+            promptRt = HbUI.Rect("prompts", root);
+            sections[(int)HbHudSection.Prompts] = promptRt;
+            HbUI.Place(promptRt, HbUI.BC, HbUI.BC, new Vector2(0f, PromptY), new Vector2(10f, 44f));
+            promptGroup = promptRt.gameObject.AddComponent<CanvasGroup>();
+            promptGroup.alpha = 0f;
+            promptGroup.blocksRaycasts = false;
+        }
+
+        /// <summary>
+        /// 지금 할 수 있는 행동만 보여 주는 키 안내. 예: HbHud.SetPrompts(new HbKeyHint("Space", "채굴"));
+        /// 인자 없이 부르면 사라집니다.
+        /// </summary>
+        public static void SetPrompts(params HbKeyHint[] hints)
+        {
+            Ensure();
+            if (SameHints(hints, promptCache)) return;
+            promptCache = CopyHints(hints);
+            if (hints == null || hints.Length == 0)
+            {
+                HbUI.Fade(promptGroup, 0f, 0.18f);
+                return;
+            }
+
+            HbUI.Clear(promptRt);
+            const float keyH = 34f, gapKeyLabel = 10f, gapItems = 34f;
+            var keys = new RectTransform[hints.Length];
+            var labels = new Text[hints.Length];
+            var keyW = new float[hints.Length];
+            var labelW = new float[hints.Length];
+            float total = 0f;
+            for (int i = 0; i < hints.Length; i++)
+            {
+                keys[i] = HbUI.KeyCap(promptRt, hints[i].key, keyH, out keyW[i]);
+                labels[i] = HbUI.Label("label", promptRt, hints[i].label, 22, HbTheme.Text);
+                labelW[i] = Mathf.Ceil(labels[i].preferredWidth);
+                total += keyW[i] + gapKeyLabel + labelW[i];
+                if (i > 0) total += gapItems;
+            }
+            var back = HbUI.Img("back", promptRt, HbSprites.GradH, new Color(0f, 0f, 0f, 0.6f));
+            back.transform.SetAsFirstSibling();
+            HbUI.Place(back.rectTransform, HbUI.MC, HbUI.MC, Vector2.zero, new Vector2(total + 320f, 58f));
+
+            float x = -total * 0.5f;
+            for (int i = 0; i < hints.Length; i++)
+            {
+                HbUI.Place(keys[i], HbUI.MC, HbUI.ML, new Vector2(x, 0f), new Vector2(keyW[i], keyH));
+                x += keyW[i] + gapKeyLabel;
+                HbUI.Place(labels[i].rectTransform, HbUI.MC, HbUI.ML, new Vector2(x, 0f), new Vector2(labelW[i] + 4f, 32f));
+                x += labelW[i] + gapItems;
+            }
+
+            HbUI.Fade(promptGroup, 1f, 0.18f);
+            HbTween.KillOwner(promptRt);
+            HbTween.Run(0.22f, k => promptRt.anchoredPosition = new Vector2(0f, PromptY - 10f * (1f - k)),
+                null, HbEase.OutCubic, 0f, promptRt);
+        }
+
+        // ══ 조작 요약 (오른쪽 아래) ═══════════════════════════
+
+        static RectTransform legendRt;
+        static HbKeyHint[] legendCache = new HbKeyHint[0];
+
+        static void BuildLegend()
+        {
+            legendRt = HbUI.Rect("legend", root);
+            sections[(int)HbHudSection.Legend] = legendRt;
+            HbUI.Place(legendRt, HbUI.BR, HbUI.BR, new Vector2(-M, M), new Vector2(10f, 10f));
+        }
+
+        /// <summary>항상 보이는 흐린 조작 요약. 예: SetLegend(new HbKeyHint("E", "스캔"), new HbKeyHint("B", "기지 건설"))</summary>
+        public static void SetLegend(params HbKeyHint[] hints)
+        {
+            Ensure();
+            if (SameHints(hints, legendCache)) return;
+            legendCache = CopyHints(hints);
+            HbUI.Clear(legendRt);
+            if (hints == null || hints.Length == 0) return;
+
+            const float rowH = 34f, keyH = 26f;
+            var labels = new Text[hints.Length];
+            float maxLabel = 0f;
+            for (int i = 0; i < hints.Length; i++)
+            {
+                labels[i] = HbUI.Label("label", legendRt, hints[i].label, HbTheme.SizeSmall, HbTheme.TextDim);
+                maxLabel = Mathf.Max(maxLabel, Mathf.Ceil(labels[i].preferredWidth));
+            }
+            for (int i = 0; i < hints.Length; i++)
+            {
+                float y = (hints.Length - 1 - i) * rowH;
+                HbUI.Place(labels[i].rectTransform, HbUI.BR, HbUI.BR, new Vector2(0f, y), new Vector2(maxLabel, 28f));
+                float kw;
+                var key = HbUI.KeyCap(legendRt, hints[i].key, keyH, out kw, true);
+                HbUI.Place(key, HbUI.BR, HbUI.BR, new Vector2(-(maxLabel + 10f), y + 1f), new Vector2(kw, keyH));
+            }
+        }
+
+        // 매 프레임 불려도 쓰레기를 만들지 않도록, 문자열을 합치지 않고 항목끼리 비교합니다.
+        static bool SameHints(HbKeyHint[] a, HbKeyHint[] cache)
+        {
+            int n = a == null ? 0 : a.Length;
+            if (cache.Length != n) return false;
+            for (int i = 0; i < n; i++)
+                if (a[i].key != cache[i].key || a[i].label != cache[i].label) return false;
+            return true;
+        }
+
+        static HbKeyHint[] CopyHints(HbKeyHint[] a)
+        {
+            int n = a == null ? 0 : a.Length;
+            var c = new HbKeyHint[n];
+            if (n > 0) Array.Copy(a, c, n);
+            return c;
+        }
+
+        // ══ 공통 ══════════════════════════════════════════════
+
+        static void Tick(float dt)
+        {
+            if (canvas == null) return;
+            if (cargoFull && cargoPanel != null && cargoPanel.glow != null)
+            {
+                float a = 0.3f + 0.25f * Mathf.Sin(HbRuntime.Now * 6f);
+                cargoPanel.glow.color = HbUI.A(HbTheme.Danger, a);
+            }
+            if (fuelReady && fuelCaption != null)
+            {
+                float a = 0.75f + 0.25f * Mathf.Sin(HbRuntime.Now * 4f);
+                fuelCaption.color = HbUI.A(HbTheme.Gold, a);
+            }
+        }
+
+        static void ClearState()
+        {
+            rows.Clear();
+            objTitleStr = null; objRowCount = -1;
+            fuelVal = -1f; fuelPctShown = -1; fuelReady = false;
+            cargoCur = -1; cargoMax = -1; cargoFull = false;
+            navCache = null; navCurrent = int.MinValue;
+            promptCache = new HbKeyHint[0]; legendCache = new HbKeyHint[0];
+            for (int i = 0; i < sections.Length; i++) sections[i] = null;
+        }
+
+        internal static void ResetStatics()
+        {
+            canvas = null; root = null; overlay = null; fxLayer = null; rootGroup = null;
+            built = false;
+            FuelMilestone = null;
+            CargoBecameFull = null;
+            ClearState();
+        }
+    }
+}

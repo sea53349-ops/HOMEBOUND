@@ -1,0 +1,38 @@
+# Unity가 만드는 폴더 (지워도 다시 생긴다)
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+
+# 빌드 결과물과 로그
+/[Bb]uild/
+/[Bb]uilds/
+*.log
+
+# 작업 중 백업·캡처 (저장소에 넣지 않는다. 넣고 싶으면 이 줄들을 지운다)
+/Backup_Assets/
+/Backup_Code/
+/Backup_UI/
+/Screenshots/
+
+# IDE
+.vs/
+.idea/
+*.csproj
+*.sln
+*.suo
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+
+# OS
+.DS_Store
+Thumbs.db

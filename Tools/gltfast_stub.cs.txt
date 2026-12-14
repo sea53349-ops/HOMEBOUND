@@ -1,0 +1,8 @@
+﻿using System.Threading.Tasks;
+using UnityEngine;
+namespace GLTFast {
+  public class GltfImport {
+    public Task<bool> Load(string url) { return Task.FromResult(true); }
+    public Task<bool> InstantiateMainSceneAsync(Transform parent) { return Task.FromResult(true); }
+  }
+}

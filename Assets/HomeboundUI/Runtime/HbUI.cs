@@ -1,0 +1,316 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Globalization;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace HbUiKit
+{
+    /// <summary>패널 한 장(바탕 + 테두리 + 선택적 모서리 장식/글로우).</summary>
+    public sealed class HbPanel
+    {
+        public RectTransform rt;
+        public Image glow, fill, line, brackets;
+        public CanvasGroup group;
+    }
+
+    /// <summary>진행 막대. 값이 바뀌면 부드럽게 따라가고, Flash 로 잠깐 번쩍일 수 있습니다.</summary>
+    public sealed class HbBar
+    {
+        public RectTransform rt;
+        public Image back, fill, flash;
+        float shown = -1f;
+        HbTweenHandle tween;
+
+        public float Value { get { return shown; } }
+
+        public void Set(float value, bool animate = true)
+        {
+            value = Mathf.Clamp01(value);
+            if (tween != null) tween.Kill();
+            if (!animate || shown < 0f)
+            {
+                Apply(value);
+                return;
+            }
+            float from = shown;
+            if (Mathf.Abs(from - value) < 0.0005f) { Apply(value); return; }
+            tween = HbTween.Run(0.45f, k => Apply(Mathf.Lerp(from, value, k)), null, HbEase.OutCubic, 0f, this);
+        }
+
+        void Apply(float v)
+        {
+            shown = v;
+            if (fill == null) return;
+            fill.enabled = v > 0.002f;
+            var frt = fill.rectTransform;
+            frt.anchorMin = new Vector2(0f, 0f);
+            frt.anchorMax = new Vector2(v, 1f);
+            frt.offsetMin = Vector2.zero;
+            frt.offsetMax = Vector2.zero;
+        }
+
+        public void SetColor(Color c)
+        {
+            if (fill != null) fill.color = c;
+        }
+
+        public void Flash(Color c, float duration = 0.5f)
+        {
+            if (flash == null) return;
+            HbTween.KillOwner(flash);
+            flash.enabled = true;
+            HbTween.Run(duration, k => flash.color = HbUI.A(c, 0.85f * (1f - k)), () => flash.enabled = false,
+                HbEase.OutQuad, 0f, flash);
+        }
+    }
+
+    /// <summary>
+    /// UI 부품을 만드는 도우미. 원본 코드에서 새 화면(업그레이드 창 등)을 만들 때도
+    /// 이 함수들을 쓰면 같은 모양이 됩니다.
+    /// </summary>
+    public static class HbUI
+    {
+        /// <summary>
+        /// 테스트/캡처용. 값이 있으면 캔버스를 이 카메라에 그립니다(Screen Space - Camera).
+        /// 평소에는 비워 두세요(Screen Space - Overlay).
+        /// </summary>
+        public static Camera CaptureCamera;
+
+        /// <summary>키트가 캔버스를 만들 때마다 불립니다. 정렬 레이어 등을 원본 규칙에 맞추고 싶을 때 씁니다.</summary>
+        public static Action<Canvas> OnCanvasCreated;
+
+        static readonly Dictionary<Transform, HbTweenHandle> punches = new Dictionary<Transform, HbTweenHandle>();
+
+        public static readonly Vector2 TL = new Vector2(0f, 1f), TC = new Vector2(0.5f, 1f), TR = new Vector2(1f, 1f);
+        public static readonly Vector2 ML = new Vector2(0f, 0.5f), MC = new Vector2(0.5f, 0.5f), MR = new Vector2(1f, 0.5f);
+        public static readonly Vector2 BL = new Vector2(0f, 0f), BC = new Vector2(0.5f, 0f), BR = new Vector2(1f, 0f);
+
+        public static Canvas CreateCanvas(string name, int sortingOrder)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.layer = 5; // UI
+            var canvas = go.AddComponent<Canvas>();
+            if (CaptureCamera != null)
+            {
+                canvas.renderMode = RenderMode.ScreenSpaceCamera;
+                canvas.worldCamera = CaptureCamera;
+                canvas.planeDistance = 1f;
+            }
+            else canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = sortingOrder;
+
+            var scaler = go.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = HbTheme.ReferenceResolution;
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            scaler.matchWidthOrHeight = HbTheme.CanvasMatch;
+
+            if (Application.isPlaying) UnityEngine.Object.DontDestroyOnLoad(go);
+            if (OnCanvasCreated != null) OnCanvasCreated(canvas);
+            return canvas;
+        }
+
+        public static RectTransform Rect(string name, Transform parent)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.layer = 5;
+            var rt = (RectTransform)go.transform;
+            rt.SetParent(parent, false);
+            return rt;
+        }
+
+        /// <summary>한 점에 고정: anchor 위치를 기준으로 pos 만큼 떨어진 곳에 size 크기로 놓습니다.</summary>
+        public static void Place(RectTransform rt, Vector2 anchor, Vector2 pivot, Vector2 pos, Vector2 size)
+        {
+            rt.anchorMin = anchor;
+            rt.anchorMax = anchor;
+            rt.pivot = pivot;
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = size;
+        }
+
+        /// <summary>부모를 꽉 채우되 사방으로 여백을 둡니다(음수면 바깥으로 넘침).</summary>
+        public static void Fill(RectTransform rt, float left = 0f, float bottom = 0f, float right = 0f, float top = 0f)
+        {
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.offsetMin = new Vector2(left, bottom);
+            rt.offsetMax = new Vector2(-right, -top);
+        }
+
+        /// <summary>
+        /// 그림이 부모를 빈틈없이 덮도록 크기를 맞춥니다(넘치는 쪽은 화면 밖으로 잘림). 화면 비율이 그림과 달라도 찌그러지지 않습니다.
+        /// zoom 을 1보다 크게 주면 그만큼 확대합니다(배경을 느리게 키우는 연출용). 화면 크기가 바뀔 수 있으면 매 프레임 불러도 됩니다.
+        /// </summary>
+        public static void Cover(RectTransform rt, Sprite sprite, float zoom = 1f)
+        {
+            if (rt == null) return;
+            var parent = rt.parent as RectTransform;
+            Vector2 ps = parent != null ? parent.rect.size : Vector2.zero;
+            if (ps.x < 1f || ps.y < 1f) ps = HbTheme.ReferenceResolution; // 캔버스가 아직 크기를 잡기 전
+            float aspect = (sprite != null && sprite.rect.height > 0f) ? sprite.rect.width / sprite.rect.height : ps.x / ps.y;
+            Vector2 size = (ps.x / ps.y) > aspect ? new Vector2(ps.x, ps.x / aspect) : new Vector2(ps.y * aspect, ps.y);
+            Vector2 mid = new Vector2(0.5f, 0.5f);
+            rt.anchorMin = mid; rt.anchorMax = mid; rt.pivot = mid;
+            rt.anchoredPosition = Vector2.zero;
+            rt.sizeDelta = size * Mathf.Max(1f, zoom);
+        }
+
+        public static Image Img(string name, Transform parent, Sprite sprite, Color color)
+        {
+            var rt = Rect(name, parent);
+            var img = rt.gameObject.AddComponent<Image>();
+            img.sprite = sprite;
+            img.color = color;
+            img.raycastTarget = false;
+            img.type = (sprite != null && sprite.border.sqrMagnitude > 0f) ? Image.Type.Sliced : Image.Type.Simple;
+            return img;
+        }
+
+        public static Text Label(string name, Transform parent, string text, int size, Color color,
+            TextAnchor align = TextAnchor.MiddleLeft, bool title = false, bool shadow = true)
+        {
+            var rt = Rect(name, parent);
+            var t = rt.gameObject.AddComponent<Text>();
+            t.font = title ? HbTheme.GetTitleFont() : HbTheme.GetBodyFont();
+            t.fontStyle = title ? HbTheme.TitleStyle : FontStyle.Normal;
+            t.fontSize = size;
+            t.color = color;
+            t.alignment = align;
+            t.horizontalOverflow = HorizontalWrapMode.Overflow;
+            t.verticalOverflow = VerticalWrapMode.Overflow;
+            t.raycastTarget = false;
+            t.supportRichText = true;
+            t.text = text ?? "";
+            if (shadow)
+            {
+                var s = rt.gameObject.AddComponent<Shadow>();
+                s.effectColor = HbTheme.Shadow;
+                s.effectDistance = new Vector2(1.5f, -1.5f);
+                s.useGraphicAlpha = true;
+            }
+            return t;
+        }
+
+        public static HbPanel Panel(string name, Transform parent, bool brackets = false, bool glow = false)
+        {
+            var p = new HbPanel();
+            p.rt = Rect(name, parent);
+            p.group = p.rt.gameObject.AddComponent<CanvasGroup>();
+            p.group.blocksRaycasts = false;
+            p.group.interactable = false;
+            if (glow)
+            {
+                p.glow = Img("glow", p.rt, HbSprites.ChamferGlow, A(HbTheme.Accent, 0f));
+                float g = -HbSprites.GlowPad;
+                Fill(p.glow.rectTransform, g, g, g, g);
+            }
+            p.fill = Img("fill", p.rt, HbSprites.ChamferFill, HbTheme.PanelFill);
+            Fill(p.fill.rectTransform);
+            p.line = Img("line", p.rt, HbSprites.ChamferLine, A(HbTheme.Line, HbTheme.LineAlpha));
+            Fill(p.line.rectTransform);
+            if (brackets)
+            {
+                p.brackets = Img("brackets", p.rt, HbSprites.Brackets, HbTheme.Line);
+                Fill(p.brackets.rectTransform);
+            }
+            return p;
+        }
+
+        public static HbBar Bar(string name, Transform parent, Color fillColor, bool rounded = true)
+        {
+            var b = new HbBar();
+            b.rt = Rect(name, parent);
+            Sprite sp = rounded ? HbSprites.RoundFill : HbSprites.White;
+            b.back = Img("back", b.rt, sp, HbTheme.BarBack);
+            Fill(b.back.rectTransform);
+            b.fill = Img("fill", b.rt, sp, fillColor);
+            b.flash = Img("flash", b.rt, sp, new Color(1f, 1f, 1f, 0f));
+            Fill(b.flash.rectTransform);
+            b.flash.enabled = false;
+            b.Set(0f, false);
+            return b;
+        }
+
+        /// <summary>키 표시(예: [Space]). 글자 길이에 맞춰 폭이 정해집니다.</summary>
+        public static RectTransform KeyCap(Transform parent, string key, float height, out float width, bool dim = false)
+        {
+            var rt = Rect("key", parent);
+            var bg = Img("bg", rt, HbSprites.RoundFill, new Color(1f, 1f, 1f, dim ? 0.07f : 0.12f));
+            Fill(bg.rectTransform);
+            var ln = Img("line", rt, HbSprites.RoundLine, A(HbTheme.Line, dim ? 0.6f : 0.95f));
+            Fill(ln.rectTransform);
+            var t = Label("t", rt, key, Mathf.RoundToInt(height * 0.56f),
+                dim ? Color.Lerp(HbTheme.TextDim, HbTheme.Text, 0.5f) : HbTheme.Text, TextAnchor.MiddleCenter, true, false);
+            Fill(t.rectTransform);
+            width = Mathf.Max(height, Mathf.Ceil(t.preferredWidth) + height * 0.62f);
+            rt.sizeDelta = new Vector2(width, height);
+            return rt;
+        }
+
+        public static Color A(Color c, float alpha)
+        {
+            c.a = alpha;
+            return c;
+        }
+
+        public static string Num(long n)
+        {
+            return n.ToString("N0", CultureInfo.InvariantCulture);
+        }
+
+        public static void Kill(UnityEngine.Object o)
+        {
+            if (o == null) return;
+            var go = o as GameObject;
+            if (go != null) go.SetActive(false); // 파괴는 프레임 끝에 일어나므로 먼저 숨깁니다.
+            if (Application.isPlaying) UnityEngine.Object.Destroy(o);
+            else UnityEngine.Object.DestroyImmediate(o);
+        }
+
+        public static void Clear(Transform parent)
+        {
+            for (int i = parent.childCount - 1; i >= 0; i--)
+            {
+                var child = parent.GetChild(i).gameObject;
+                child.SetActive(false);
+                Kill(child);
+            }
+        }
+
+        /// <summary>잠깐 커졌다 돌아오는 강조.</summary>
+        public static void Punch(Transform t, float amount = 0.18f, float duration = 0.3f)
+        {
+            if (t == null) return;
+            HbTweenHandle old;
+            if (punches.TryGetValue(t, out old) && old != null) old.Kill();
+            if (punches.Count > 128) punches.Clear(); // 파괴된 대상의 흔적 정리
+            punches[t] = HbTween.Run(duration, k =>
+            {
+                float s = 1f + amount * (1f - k);
+                t.localScale = new Vector3(s, s, 1f);
+            }, () =>
+            {
+                t.localScale = Vector3.one;
+                punches.Remove(t);
+            }, HbEase.OutCubic);
+        }
+
+        public static HbTweenHandle Fade(CanvasGroup g, float to, float duration, Action done = null, float delay = 0f)
+        {
+            if (g == null) return null;
+            HbTween.KillOwner(g);
+            float from = g.alpha;
+            return HbTween.Run(duration, k => g.alpha = Mathf.LerpUnclamped(from, to, k), done, HbEase.OutCubic, delay, g);
+        }
+
+        internal static void ResetStatics()
+        {
+            punches.Clear();
+            CaptureCamera = null;
+            OnCanvasCreated = null;
+        }
+    }
+}

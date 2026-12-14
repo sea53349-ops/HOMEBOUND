@@ -1,0 +1,740 @@
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.UI;
+
+// 스토리 연출 (STORY_DIRECTION.md):
+//  - 연료 게이지: 단계 완료마다 20%, 업그레이드 전부 최대(엔진 최종 정비)로 마지막 20% → 100%면 귀환 가능
+//  - 탐사선 AI 노바(NOVA)의 대사: 화면 아래 대화창, 한 글자씩 찍힌다. 주요 순간에 한 번씩만
+//  - 오프닝: 연료가 떨어져 암석 행성에 불시착하는 약 15초 컷신 ('처음부터'에서만, 아무 키로 건너뛰기)
+//  - 엔딩: 기지 옆 탐사선이 이륙하는 장면 + 노바의 마지막 대사 → 지구 귀환 비행 → 크레딧
+public partial class GameManager
+{
+    // ---------- 연료 게이지 ----------
+    Text fuelLabel, fuelPctText;
+    RectTransform fuelFill;
+    Image fuelFillImg;
+    float fuelShown = -1f;
+
+    // 지금 연료 (%): 1~4단계 완료마다 20%, 업그레이드 전부 최대로 마지막 20%
+    // 단계 진행(80%)과 업그레이드 목표(20%)에 따라 조금씩 찬다. 귀환 조건을 모두 채워야 100%
+    int FuelPercent() => EndingReady() ? 100 : Mathf.Min(99, Mathf.FloorToInt((float)(state.FuelProgress * 100.0)));
+
+    // ---------- 연료 10%마다 노바 대사 (회차마다 다르다) ----------
+    static readonly string[][] FuelLines =
+    {
+        new[] {   // 1회차: 불시착, 지구로 돌아갈 연료
+            "연료 10%. 엔진에서 기침 소리가 나요. 좋은 신호예요, 아마도.",
+            "20%. 청색 결정 냉각재 덕분에 엔진이 덜 뜨거워요. 저도요.",
+            "30%. 이 속도면… 아뇨, 계산 안 할래요. 사기가 떨어져요.",
+            "40%. 금빛 광석이 촉매로 잘 먹혀요. 맛은 모르겠지만요.",
+            "절반! 축하 파티는 지구에서 해요. 케이크는 제가 못 먹지만요.",
+            "60%. 이쯤 되면 제가 연료 얘기 그만할 것 같죠? 아니에요.",
+            "70%. 보라 결정 에너지 코어가 반짝여요. 저보다 예쁘진 않아요.",
+            "80%. 지구 좌표 다시 계산 중… 아직 거기 있어요. 다행이에요.",
+            "90%. 거의 다 왔어요. 이번엔 연료 경고등 제가 직접 지켜볼게요.",
+            "연료 100%! 이번엔 진짜예요. 5를 누르면 지구로 출발해요.",
+        },
+        new[] {   // 2회차: 지구에 보낼 에너지
+            "에너지 10%. 지구에서 응원 메시지가 왔어요. 스팸일 수도 있어요.",
+            "20%. 가로등 하나는 켤 수 있겠네요. 작은 가로등이요.",
+            "30%. 지구 기상청이 고맙대요. 날씨는 여전히 별로래요.",
+            "40%. 이번엔 손이 빨라졌어요. 연구 덕분인지 습관인지.",
+            "절반! 지구 병원 한 곳이 비상 전력에서 벗어났대요.",
+            "60%. 이 성계 지도는 이제 눈 감고도 그려요. 저 눈 없지만요.",
+            "70%. 지하철이 다시 달린대요. 출근하는 사람들은 별로 안 기뻐한대요.",
+            "80%. 화물칸 냄새가 익숙해지는 게 무서워요.",
+            "90%. 조금만 더요. 지구에서 퍼레이드를 준비한대요. 아마도요.",
+            "에너지 가득! 5를 눌러 지구로 배달 가요.",
+        },
+        new[] {   // 3회차: 수상한 신호
+            "에너지 10%. 지구 아이들이 우리 탐사선을 그렸대요. 저는 좀 뚱뚱하게 그려졌어요.",
+            "20%. 같은 길, 같은 바위, 같은 광물. 안정감이라고 부를게요.",
+            "30%. 얼음 행성은 여전히 춥네요. 저는 여전히 안 춥고요.",
+            "40%. 지구 전력의 40%가 우리 광물이래요. 우리 꽤 유명해요.",
+            "절반! 이쯤에서 제 성능 평가 좋게 써 주세요.",
+            "60%. 용암 행성 발밑 조심은 이제 말 안 해도 되죠? …발밑 조심하세요.",
+            "70%. 이상한 신호가 잡혔어요. 잡음이겠죠. 아마도.",
+            "80%. 아까 그 신호, 또 잡혔어요. 기록해 둘게요.",
+            "90%. 그 신호 얘기는 아직 지구에 비밀로 해요.",
+            "에너지 가득! 5를 눌러 지구로 출발해요. 신호 얘긴 다음에 해요.",
+        },
+        new[] {   // 4회차: 마지막 수송 + 신호가 점점 또렷해진다 (출발은 지구에 들른 뒤)
+            "마지막 회차 10%. 그 신호, 이번엔 더 또렷해요.",
+            "20%. 신호가 반복돼요. 규칙이 있어요. 자연 현상은 아닌 것 같아요.",
+            "30%. 신호 방향을 계산했어요. 이 성계 바깥, 지도에 없는 곳이에요.",
+            "40%. 지구에 보고하면 뭐라고 할까요? 저는 벌써 설레요.",
+            "절반. 그 좌표에 행성이 하나 있어요. 어떤 기록에도 없는 행성이요.",
+            "60%. 지구에 보낼 에너지는 이번이 마지막이래요. 그럼 그다음은…",
+            "70%. 그 행성 표면에서 빛이 깜박였어요. 저보다 밝아요. 질투 나요.",
+            "80%. 일단 이 에너지부터 집에 배달해요. 모험은 그다음에요.",
+            "90%. 거의 다 왔어요. 지구에 신호 얘기도 같이 전할게요.",
+            "에너지 가득! 5를 눌러 지구로 마지막 배달을 떠나요. 신호 좌표는 제가 챙겼어요.",
+        },
+    };
+
+    static string[] FuelLinesFor(int expedition) => FuelLines[Mathf.Clamp(expedition - 1, 0, FuelLines.Length - 1)];
+
+    // 회차 시작 대사 (2~4회차)
+    static readonly string[] RunStartLines =
+    {
+        "",
+        "",
+        "2회차. 이번엔 지구에 보낼 에너지를 모아요. 기지는 그대로 남아 있어요. 그리고 기지·탐사선을 6단계까지 강화할 수 있대요!",
+        "3회차. 지구에서 새 설계도가 왔어요. 이번엔 9단계까지 강화할 수 있어요. 저 행성들, 이제 우리 얼굴을 알아볼 것 같아요.",
+        "4회차. 최종 강화한 탐사선으로 하는 마지막 수송이에요. 그런데 지난번 그 신호, 아직도 들려요. 일단 에너지부터 모아요. 끝나면 휴가… 갈 수 있겠죠?",
+    };
+
+    // 엔딩 뒤 자유 탐사 (5회차부터) 시작 대사
+    static string FreeRunLine(int expedition) => expedition == Balance.FinalExpedition + 1
+        ? "미지의 행성 이야기는 다음 기회에. 그때까지는 자유 탐사예요. 목표도 비용도 계속 커지니까, 어디까지 가나 봐요."
+        : "자유 탐사 " + expedition + "회차. 목표가 또 커졌어요. 우리도 커졌고요.";
+
+    // 지구에 도착했을 때 (1~3회차 끝): 지구에 에너지가 더 필요하다
+    static readonly string[] EarthLines =
+    {
+        "",
+        "지구 도착! …인데 환영 인사 대신 경보가 울려요. 지구 에너지망이 바닥났대요. 그 성계 광물이 유일한 대안이래요. 네, 다시 가요.",
+        "에너지 배달 성공! 그런데 겨울이 온대요. 난방이 두 배로 필요하대요. 짐 풀지 마세요.",
+        "도시 절반에 불이 들어왔어요. 나머지 도시들이 줄을 섰대요. 한 번만 더 가요. 이번엔 진짜 마지막…일 거예요.",
+        "지구 전체에 불이 들어왔어요! 에너지 걱정 끝. 그리고… 그 신호 좌표를 보고했더니, 다음 탐사지로 정해졌대요. 미지의 행성이요. 준비되면 출발해요.",
+    };
+
+    // 이륙 대사 (회차별)
+    string LiftoffLine()
+    {
+        int e = state.Data.expedition;
+        if (state.IsFreeRun) return "지구로 배달 출발! 자유 탐사도 배달은 정시예요.";
+        if (state.IsFinalExpedition) return "지구로 마지막 배달 출발! 신호 얘기는 도착해서 해요.";
+        if (e == 1) return NovaLines[NovaFinalLine];
+        return "지구로 배달 출발! 이번에도 무사히 가요.";
+    }
+
+    // 연료 10% 단계마다 한 번씩, 순서대로 말한다 (여러 단계를 한꺼번에 넘어도 하나씩 차례로 모두 말한다)
+    bool CheckFuelLine()
+    {
+        int reached = FuelPercent() / 10;
+        if (reached <= state.Data.fuelLine) return false;
+        int step = state.Data.fuelLine + 1;
+        state.Data.fuelLine = step;
+        NovaEnqueue(FuelLinesFor(state.Data.expedition)[Mathf.Clamp(step - 1, 0, 9)]);
+        GameLog.Write("노바 연료 대사 " + (step * 10) + "% (" + state.Data.expedition + "회차)");
+        return true;
+    }
+
+    // 4회차 목적지: 지도에 없는 행성 (크리스탈 행성 모델을 청록빛으로 물들여 쓴다)
+    GameObject MakeUnknownPlanet()
+    {
+        var tpl = planetTemplates[2] != null ? planetTemplates[2] : planetTemplates[0];
+        if (tpl == null) return null;
+        var go = Instantiate(tpl);
+        go.SetActive(false);
+        foreach (var r in go.GetComponentsInChildren<Renderer>(true))
+        {
+            var mats = r.materials;   // 복제본: 비행이 끝나면 ReleaseTravelMats가 지운다
+            foreach (var m in mats)
+            {
+                if (m.HasProperty("_Color")) m.color = m.color * new Color(0.45f, 1f, 0.95f);
+                if (m.HasProperty("_EmissionColor")) { m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", new Color(0.05f, 0.35f, 0.4f)); }
+                travelMats.Add(m);
+            }
+        }
+        return go;
+    }
+
+    void BuildFuelGauge(Transform H, float x, float y, float w)
+    {
+        // 연료 줄 뒤의 어두운 띠: 글자와 막대를 한 묶음으로 보이게 한다
+        var pill = new GameObject("FuelRowBg", typeof(RectTransform), typeof(Image));
+        pill.transform.SetParent(H, false);
+        var pillImg = pill.GetComponent<Image>();
+        pillImg.color = new Color(0.06f, 0.1f, 0.16f, 0.85f);
+        pillImg.raycastTarget = false;
+        Place(pill.GetComponent<RectTransform>(), new Vector2(x - 6f, y + 4f), new Vector2(w + 12f, 30f), new Vector2(0, 1));
+
+        fuelLabel = MakeText(H, 18, TextAnchor.MiddleLeft);
+        fuelLabel.text = "<color=#9fe8ff>연료</color>";
+        Place(fuelLabel.rectTransform, new Vector2(x, y), new Vector2(60, 26), new Vector2(0, 1));
+
+        var bg = new GameObject("FuelBar", typeof(RectTransform), typeof(Image));
+        bg.transform.SetParent(H, false);
+        var bgImg = bg.GetComponent<Image>();
+        bgImg.color = new Color(0.1f, 0.14f, 0.2f, 0.9f);
+        bgImg.raycastTarget = false;
+        Place(bg.GetComponent<RectTransform>(), new Vector2(x + 58f, y - 7f), new Vector2(w - 58f - 70f, 12), new Vector2(0, 1));
+
+        var fill = new GameObject("FuelFill", typeof(RectTransform), typeof(Image));
+        fill.transform.SetParent(bg.transform, false);
+        fuelFillImg = fill.GetComponent<Image>();
+        fuelFillImg.raycastTarget = false;
+        fuelFill = fill.GetComponent<RectTransform>();
+        fuelFill.anchorMin = Vector2.zero;
+        fuelFill.anchorMax = new Vector2(0f, 1f);
+        fuelFill.offsetMin = fuelFill.offsetMax = Vector2.zero;
+
+        fuelPctText = MakeText(H, 18, TextAnchor.MiddleRight);
+        Place(fuelPctText.rectTransform, new Vector2(x + w - 66f, y), new Vector2(66, 26), new Vector2(0, 1));
+        AddReadable(fuelLabel);
+        AddReadable(fuelPctText);
+    }
+
+    int fuelPctShown = -1, fuelRunShown = -1;
+    bool fuelFullShown;
+
+    void UpdateFuelGauge(float dt)
+    {
+        if (fuelFill == null) return;
+        float target = FuelPercent();
+        fuelShown = fuelShown < 0f ? target : Mathf.MoveTowards(fuelShown, target, 40f * dt);   // 오를 때 천천히 차오른다
+        fuelFill.anchorMax = new Vector2(fuelShown / 100f, 1f);
+        bool full = fuelShown >= 99.5f;
+        float pulse = full ? 0.75f + 0.25f * Mathf.Sin(Time.time * 4f) : 1f;
+        fuelFillImg.color = full ? new Color(1f, 0.84f, 0.4f) * pulse : new Color(0.35f, 0.85f, 1f);
+        // 글자는 숫자가 바뀔 때만 다시 만든다 (예전에는 매 프레임 새 문자열)
+        int pct = Mathf.FloorToInt(fuelShown);
+        if (pct != fuelPctShown || full != fuelFullShown || state.Data.expedition != fuelRunShown)
+        {
+            fuelPctShown = pct;
+            fuelFullShown = full;
+            fuelRunShown = state.Data.expedition;
+            fuelPctText.text = (full ? "<color=#ffd76a>" : "") + pct + "%" + (full ? "</color>" : "");
+            fuelLabel.text = state.Data.expedition > 1 ? "<color=#9fe8ff>에너지</color>" : "<color=#9fe8ff>연료</color>";   // 2회차부터는 지구에 보낼 에너지
+        }
+    }
+
+    // ---------- 노바 (탐사선 AI) 대화창 ----------
+    static readonly string[] NovaLines =
+    {
+        "좋은 소식: 우리 살았어요. 나쁜 소식: 연료가 없어요. 이 성계 행성 네 곳의 광물을 정제하면 지구까지 갈 연료가 나와요.",
+        "기지 완성. 집이라고 부르기엔 좀 초라하지만, 돌아갈 집보단 가깝네요.",
+        "청색 결정은 냉각재로 딱이에요. 연료 20%. 아직 멀었다는 뜻이에요.",
+        "춥네요. 저는 안 춥지만요. 금빛 광석이 촉매가 될 거예요.",
+        "연료 40%. 이제 절반이 눈에 보이네요. 아직 안 보이지만요.",
+        "와, 예쁘다. 보라 성운 결정이 에너지 코어예요. 구경은 캐면서 하세요.",
+        "60%. 이쯤 되면 제가 연료 얘기 그만할 것 같죠? 아니에요.",
+        "용암 결정이 마지막 재료, 추진제예요. 발밑 조심하세요. 수리비 없어요.",
+        "기지 네 곳 완성. 연료 80%. 남은 건 엔진 정비뿐이에요. 업그레이드를 끝까지 올려 주세요.",
+        "화물칸 가득. 기지에 내리든지, 드론을 부르든지. 제가 들고 갈 순 없어요.",
+        "드론 준비 완료. 기지 밖에서 F를 누르면 화물을 대신 날라 줘요. 저보다 성실해요.",
+        "연료 100%! 이번엔 진짜예요. 5를 누르면 지구로 출발해요.",
+        "다음 탐사 땐 연료 확인 좀 해 주세요. …그래도 재밌었어요.",
+    };
+    const int NovaFinalLine = 12;   // 엔딩 이륙 대사 (조건 검사 없이 직접 부른다)
+
+    GameObject novaRoot;
+    Text novaText;
+    RectTransform novaBoxRt;
+    // 노바 대화창 치수 (1920x1080 기준): 대사 길이에 맞춰 폭을 줄이고, 두 줄이면 높이를 늘린다
+    const float NovaTextX = 100f, NovaPadR = 36f, NovaMinW = 560f, NovaMaxW = 900f;
+    const float NovaH1 = 88f, NovaH2 = 116f;
+    readonly Queue<string> novaQueue = new Queue<string>();
+    string novaCur;
+    float novaT, novaHold;
+    const float NovaCharsPerSec = 32f;
+
+    // 대사가 나올 조건 (번호는 NovaLines와 같다)
+    bool NovaCondition(int i)
+    {
+        switch (i)
+        {
+            case 0: return true;                                   // 불시착 직후 첫 조작
+            case 1: return state.BasesBuilt >= 1;                  // 첫 기지 건설
+            case 2: return false;                                  // 단계 대사는 연료 10% 대사(FuelLines)로 옮겼다
+            case 3: return planetIndex == 1;                       // 얼음 행성 첫 도착
+            case 4: return false;
+            case 5: return planetIndex == 2;                       // 크리스탈 행성 첫 도착
+            case 6: return false;
+            case 7: return planetIndex == 3;                       // 용암 행성 첫 도착
+            case 8: return false;
+            case 9: return state.CargoTotal >= state.CargoCap;     // 화물칸 처음 가득 참
+            case 10: return state.HasDrone;                        // 드론 처음 해금
+            case 11: return false;
+            default: return false;
+        }
+    }
+
+    // 조작 중에만 부른다. 지금 말하는 대사가 없을 때 조건을 채운 첫 대사를 하나 꺼낸다.
+    void CheckStoryTriggers()
+    {
+        if (novaCur != null || novaQueue.Count > 0) return;
+        if (TutorialNovaWaiting) return;   // 튜토리얼 대사가 퍼센트 대사보다 먼저 나간다 (Tutorial.cs)
+        if (CheckFuelLine()) return;
+        var said = state.Data.novaSaid;
+        if (said == null) return;
+        for (int i = 0; i < NovaLines.Length && i < said.Length; i++)
+        {
+            if (said[i] || i == NovaFinalLine || !NovaCondition(i)) continue;
+            said[i] = true;
+            NovaEnqueue(NovaLines[i]);
+            GameLog.Write("노바 대사 " + (i + 1));
+            return;
+        }
+    }
+
+    // 스토리를 넣기 전 세이브를 이어할 때: 이미 지난 순간의 대사는 한꺼번에 쏟아지지 않게 건너뛴다
+    void MigrateStoryFlags()
+    {
+        if (state.Data.storyVer >= 1) return;
+        var said = state.Data.novaSaid;
+        for (int i = 0; i < said.Length && i < NovaLines.Length; i++)
+            if (i != NovaFinalLine && NovaCondition(i)) said[i] = true;
+        state.Data.storyVer = 1;
+        state.Data.fuelLine = FuelPercent() / 10;   // 이미 지난 연료 단계 대사도 건너뛴다
+    }
+
+    void NovaEnqueue(string line) => novaQueue.Enqueue(line);
+
+    // 컷신용: 줄을 비우고 바로 말한다
+    void NovaSayNow(string line, float hold = 2.6f)
+    {
+        novaQueue.Clear();
+        ShowNovaLine(line, hold);
+    }
+
+    void ClearNova()
+    {
+        novaQueue.Clear();
+        novaCur = null;
+        HideNova();
+    }
+
+    void HideNova()
+    {
+        if (novaRoot != null && novaRoot.activeSelf) novaRoot.SetActive(false);
+    }
+
+    void ShowNovaLine(string line, float hold)
+    {
+        EnsureNovaUI();
+        novaCur = line;
+        novaT = 0f;
+        novaHold = hold;
+        FitNovaBox(line);   // 글자가 한 자씩 나오는 동안 창 크기가 흔들리지 않게 전체 대사로 미리 맞춘다
+        novaText.text = "";
+        novaRoot.SetActive(true);
+        novaRoot.transform.SetAsLastSibling();   // 컷신 띠·페이드보다 위에
+        Sfx.Play("ui_move", 0.6f);   // 짧은 전자음
+    }
+
+    int novaShownN = -1;
+    string novaShownLine;
+
+    void UpdateNova(float dt)
+    {
+        if (novaCur == null)
+        {
+            if (novaQueue.Count == 0) { HideNova(); return; }
+            ShowNovaLine(novaQueue.Dequeue(), 3.4f);
+        }
+        novaRoot.SetActive(true);
+        novaT += dt;
+        int n = Mathf.Min(novaCur.Length, Mathf.FloorToInt(novaT * NovaCharsPerSec));
+        // 글자 수가 바뀐 프레임에만 잘라 넣는다 (예전에는 다 찍힌 뒤에도 매 프레임 새 문자열을 만들었다)
+        if (n != novaShownN || !ReferenceEquals(novaCur, novaShownLine))
+        {
+            novaShownN = n;
+            novaShownLine = novaCur;
+            novaText.text = novaCur.Substring(0, n);
+        }
+        float typeTime = novaCur.Length / NovaCharsPerSec;
+        if (novaT >= typeTime + novaHold) { novaCur = null; HideNova(); }
+    }
+
+    void EnsureNovaUI()
+    {
+        if (novaRoot != null) return;
+        var canvas = FindAnyObjectByType<Canvas>().transform;
+        var bg = MakePanel(canvas, new Vector2(0, 138), new Vector2(NovaMaxW, NovaH2), new Vector2(0.5f, 0));
+        bg.color = new Color(0.02f, 0.04f, 0.08f, 0.82f);
+        ApplyUiFrame(bg, "Art/UI/ui_hud_frame_fit.png", UiFrameBorder);
+        novaRoot = bg.gameObject;
+        novaRoot.name = "NovaBox";
+        novaBoxRt = bg.rectTransform;
+        var T = novaRoot.transform;
+
+        // 노바 아이콘: Flow(Nano Banana 3)로 만든 청록 렌즈 눈 (없으면 코드로 그린 고리 + 가운데 점)
+        var iconSp = LoadSpriteCached("Art/UI/nova_icon.png");
+        if (iconSp != null)
+        {
+            var ic = new GameObject("NovaIcon", typeof(RectTransform), typeof(Image));
+            ic.transform.SetParent(T, false);
+            var ii = ic.GetComponent<Image>();
+            ii.sprite = iconSp;
+            ii.preserveAspect = true;
+            ii.raycastTarget = false;
+            PlaceIn(ic.GetComponent<RectTransform>(), new Vector2(54, 0), new Vector2(60, 60));
+        }
+        else
+        {
+            var ring = new GameObject("NovaRing", typeof(RectTransform), typeof(Image));
+            ring.transform.SetParent(T, false);
+            var ri = ring.GetComponent<Image>();
+            ri.sprite = MakeRingSprite(64, 0.72f);
+            ri.color = new Color(0.4f, 0.95f, 1f);
+            ri.raycastTarget = false;
+            PlaceIn(ring.GetComponent<RectTransform>(), new Vector2(54, 0), new Vector2(56, 56));
+            var dot = new GameObject("NovaEye", typeof(RectTransform), typeof(Image));
+            dot.transform.SetParent(T, false);
+            var di = dot.GetComponent<Image>();
+            di.sprite = MakeRingSprite(64, 0f);
+            di.color = new Color(0.75f, 1f, 1f);
+            di.raycastTarget = false;
+            PlaceIn(dot.GetComponent<RectTransform>(), new Vector2(54, 0), new Vector2(24, 24));
+        }
+
+        var name = MakeText(T, 22, TextAnchor.UpperLeft);
+        UseHeadFont(name);
+        name.text = "NOVA";
+        name.color = new Color(0.45f, 0.95f, 1f);
+        var nr = name.rectTransform;
+        nr.anchorMin = nr.anchorMax = nr.pivot = new Vector2(0f, 1f);
+        nr.anchoredPosition = new Vector2(100, -14);
+        nr.sizeDelta = new Vector2(200, 28);
+
+        // 대사: 이름 아래부터 창 오른쪽 여백까지 (창 크기를 따라 늘어난다)
+        novaText = MakeText(T, 19, TextAnchor.UpperLeft);
+        novaText.color = new Color(0.92f, 0.96f, 1f);
+        var tr = novaText.rectTransform;
+        tr.anchorMin = new Vector2(0f, 0f); tr.anchorMax = new Vector2(1f, 1f);
+        tr.offsetMin = new Vector2(NovaTextX, 10f); tr.offsetMax = new Vector2(-NovaPadR, -42f);
+        FitText(novaText, 14);
+        novaRoot.SetActive(false);
+    }
+
+    // 대사 한 줄에 맞춰 창 크기를 정한다: 한 줄이면 글자 길이만큼(최소 폭 이상), 길면 최대 폭에 두 줄
+    void FitNovaBox(string line)
+    {
+        if (novaBoxRt == null) return;
+        var st = novaText.GetGenerationSettings(Vector2.zero);
+        st.resizeTextForBestFit = false;
+        st.fontSize = novaText.fontSize;
+        float w = novaText.cachedTextGeneratorForLayout.GetPreferredWidth(line ?? "", st) / Mathf.Max(0.01f, novaText.pixelsPerUnit);
+        float maxText = NovaMaxW - NovaTextX - NovaPadR;
+        bool twoLines = w > maxText;
+        float boxW = twoLines ? NovaMaxW : Mathf.Clamp(w + NovaTextX + NovaPadR + 8f, NovaMinW, NovaMaxW);
+        novaBoxRt.sizeDelta = new Vector2(boxW, twoLines ? NovaH2 : NovaH1);
+    }
+
+    // 왼쪽 가운데 기준 배치 (아이콘용). pos는 아이콘 중심
+    static void PlaceIn(RectTransform rt, Vector2 pos, Vector2 size)
+    {
+        rt.anchorMin = rt.anchorMax = new Vector2(0f, 0.5f);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = pos;
+        rt.sizeDelta = size;
+    }
+
+    // ---------- 컷신 화면 요소 ----------
+    GameObject cutTop, cutBottom, cutHint;
+    Image alarmImg;
+
+    void SetCutsceneUI(bool on)
+    {
+        if (on && cutTop == null)
+        {
+            var canvas = FindAnyObjectByType<Canvas>().transform;
+            var al = new GameObject("CutAlarm", typeof(RectTransform), typeof(Image));
+            al.transform.SetParent(canvas, false);
+            alarmImg = al.GetComponent<Image>();
+            alarmImg.raycastTarget = false;
+            alarmImg.color = new Color(1f, 0.1f, 0.05f, 0f);
+            Stretch(alarmImg.rectTransform);
+            cutTop = MakeBar(canvas, new Vector2(0f, 0.9f), new Vector2(1f, 1f));
+            cutBottom = MakeBar(canvas, new Vector2(0f, 0f), new Vector2(1f, 0.1f));
+            var hint = MakeText(canvas, 16, TextAnchor.LowerRight);
+            hint.text = "아무 키나 눌러 건너뛰기";
+            hint.color = new Color(0.75f, 0.8f, 0.88f, 0.8f);
+            var hr = hint.rectTransform;
+            hr.anchorMin = hr.anchorMax = hr.pivot = new Vector2(1f, 0f);
+            hr.anchoredPosition = new Vector2(-28, 28);   // 오른쪽 맨 아래 구석(개발 빌드 표시)과 겹치지 않게 조금 올린다
+            hr.sizeDelta = new Vector2(400, 30);
+            cutHint = hint.gameObject;
+            if (fadeImage != null) fadeImage.transform.SetAsLastSibling();   // 페이드는 띠 위에 덮인다
+        }
+        if (cutTop == null) return;
+        cutTop.SetActive(on);
+        cutBottom.SetActive(on);
+        cutHint.SetActive(false);
+        alarmImg.gameObject.SetActive(on);
+        alarmImg.color = new Color(1f, 0.1f, 0.05f, 0f);
+    }
+
+    static GameObject MakeBar(Transform canvas, Vector2 min, Vector2 max)
+    {
+        var go = new GameObject("CutBar", typeof(RectTransform), typeof(Image));
+        go.transform.SetParent(canvas, false);
+        var img = go.GetComponent<Image>();
+        img.color = Color.black;
+        img.raycastTarget = false;
+        var rt = go.GetComponent<RectTransform>();
+        rt.anchorMin = min;
+        rt.anchorMax = max;
+        rt.offsetMin = rt.offsetMax = Vector2.zero;
+        return go;
+    }
+
+    // ---------- 오프닝: 연료가 떨어져 암석 행성에 불시착 (약 15초) ----------
+    bool openingPlaying;
+
+    IEnumerator OpeningSequence()
+    {
+        if (openingPlaying) yield break;
+        openingPlaying = true;
+        traveling = true;
+        GameLog.Write("오프닝 컷신 시작");
+        var inner = OpeningInner();
+        while (true)
+        {
+            object cur;
+            try
+            {
+                if (!inner.MoveNext()) break;
+                cur = inner.Current;
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogError("오프닝 연출 오류: " + e);
+                break;
+            }
+            yield return cur;
+        }
+
+        // 정리: 어떤 경로로 끝나도 행성 화면으로 돌아온다
+        if (travelRoot != null) Destroy(travelRoot.gameObject);
+        travelRoot = null;
+        ReleaseTravelMats();
+        Sfx.TravelLoop(false);
+        SetCutsceneUI(false);
+        RenderSettings.fog = true;
+        cam.farClipPlane = 900f;
+        if (fadeImage != null) fadeImage.color = Color.black;
+        EnterPlanet(0);   // 하늘·조명·땅을 첫 행성 것으로 되돌린다
+        UpdateCamera();
+        if (!inTitle && !paused) hud.SetActive(true);
+        traveling = false;
+        openingPlaying = false;
+        GameLog.Write("오프닝 컷신 끝");
+        NovaSayNow("…살았네요. 일단은요.", 1.6f);
+        if (fadeImage != null) yield return Fade(1f, 0f, 1f);
+    }
+
+    IEnumerator OpeningInner()
+    {
+        EnsureTravelUI();
+        fadeImage.color = Color.black;   // 첫 장면은 검은 화면에서 시작한다
+        hud.SetActive(false);
+        if (pickaxeInstance != null) pickaxeInstance.SetActive(false);
+        Sfx.StopAmbience();
+        SetCutsceneUI(true);
+
+        var root = new GameObject("OpeningScene").transform;
+        travelRoot = root;
+        root.position = TravelOrigin;
+        RenderSettings.fog = false;
+        ApplySky(Balance.Planets[0], true);
+        ApplySpaceLighting(false);
+        cam.farClipPlane = 2000f;
+
+        // 우주선 (날 수 있는 2단계 모습)
+        const int shipIdx = 1;
+        int tier = Mathf.Min(1, probeTemplates.Length - 1);
+        Transform ship = null;
+        if (probeTemplates[tier] != null)
+        {
+            var s = Instantiate(probeTemplates[tier], root);
+            s.SetActive(true);
+            var rs = s.GetComponentsInChildren<Renderer>();
+            if (rs.Length > 0)
+            {
+                Bounds b = rs[0].bounds;
+                foreach (var r in rs) b.Encapsulate(r.bounds);
+                float size = Mathf.Max(b.size.x, Mathf.Max(b.size.y, b.size.z));
+                if (size > 0.01f) s.transform.localScale *= FlightShipSize[shipIdx] / size;
+            }
+            ship = s.transform;
+        }
+
+        // 떨어질 암석 행성
+        Transform planet = null;
+        Vector3 planetBase = Vector3.one;
+        if (planetTemplates[0] != null)
+        {
+            var pg = Instantiate(planetTemplates[0], root);
+            pg.SetActive(true);
+            planet = pg.transform;
+            planetBase = planet.localScale;
+        }
+
+        // 별 줄기
+        var streaks = new List<LineRenderer>();
+        var rng = new System.Random(4127);
+        var streakMat = StarStreakMat;
+        for (int i = 0; i < 160; i++)
+        {
+            var lgo = new GameObject("Streak");
+            lgo.transform.SetParent(root, false);
+            var lr = lgo.AddComponent<LineRenderer>();
+            lr.sharedMaterial = streakMat;
+            lr.useWorldSpace = false;
+            lr.positionCount = 2;
+            lr.widthMultiplier = (0.06f + (float)rng.NextDouble() * 0.08f) * (streakMat != LineMat ? 2.2f : 1f);
+            float tint = (float)rng.NextDouble();
+            Color c = tint < 0.3f ? new Color(0.7f, 0.85f, 1f) : tint < 0.4f ? new Color(1f, 0.85f, 0.7f) : Color.white;
+            lr.startColor = new Color(c.r, c.g, c.b, 0f);
+            lr.endColor = new Color(c.r, c.g, c.b, 0.9f);
+            lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            lgo.transform.localPosition = RandomStreakPos(rng, (float)rng.NextDouble() * 400f);
+            streaks.Add(lr);
+        }
+
+        Sfx.TravelLoop(true);
+        const float Total = 14f;
+        int said = -1;
+        float nextAlarm = 3f;
+        bool engineOff = false, flashed = false;
+        var fadeIn = StartCoroutine(Fade(1f, 0f, 0.8f));
+        for (float t = 0f; t < Total; t += Time.deltaTime)
+        {
+            float dt = Time.deltaTime;
+            if (cutHint != null) cutHint.SetActive(t > 0.6f && t < 12f);
+            // 건너뛰기 (시작 직후 슬롯을 고른 키가 눌린 것으로 잡히지 않게 0.6초 뒤부터)
+            if (t > 0.6f && Input.anyKeyDown)
+            {
+                GameLog.Write("오프닝 건너뜀");
+                StopCoroutine(fadeIn);
+                ClearNova();
+                fadeImage.color = Color.black;
+                yield break;
+            }
+
+            // 노바 대사 (컷신 시간표)
+            if (said < 0) { said = 0; NovaSayNow("탐사 일지 412일째. 오늘도 아무것도 못 찾았어요. 축하드려요.", 0.8f); }
+            else if (said < 1 && t >= 3f) { said = 1; NovaSayNow("그리고 하나 더. 연료 경고등, 세 번째로 말씀드리는 거예요.", 0.6f); }
+            else if (said < 2 && t >= 6f) { said = 2; NovaSayNow("연료 0%. 네, 그 0% 맞아요.", 1.6f); }
+            else if (said < 3 && t >= 9f) { said = 3; NovaSayNow("가장 가까운 행성으로 비상 착륙합니다. 꽉 잡으세요. 아, 잡을 데가 없구나.", 0.4f); }
+
+            // 경고: 3초부터 붉게 깜박이고 경고음이 반복된다
+            bool alarm = t >= 3f && t < 12f;
+            if (alarm && t >= nextAlarm) { Sfx.Play("fail", 0.5f); nextAlarm = t + 0.75f; }
+            alarmImg.color = new Color(1f, 0.1f, 0.05f, alarm ? 0.12f + 0.12f * Mathf.Sin(t * 9f) : 0f);
+
+            // 6초: 엔진이 꺼진다
+            if (!engineOff && t >= 6f) { engineOff = true; Sfx.TravelLoop(false); Sfx.Play("scan_cooldown", 0.9f); }
+
+            // 속도: 평온 → 경고 → 엔진 정지로 느려짐 → 추락으로 다시 빨라짐
+            float speed = t < 6f ? 120f : t < 9f ? Mathf.Lerp(120f, 15f, (t - 6f) / 3f) : Mathf.Lerp(15f, 320f, Mathf.Clamp01((t - 9f) / 3f));
+            float fallK = Mathf.Clamp01((t - 6f) / 6f);   // 6~12초: 기울며 떨어진다
+            float dropK = Mathf.Clamp01((t - 9f) / 3f);   // 9~12초: 행성으로 빠르게 다가간다
+
+            // 흔들림: 경고부터 점점 세진다
+            float shakeAmp = t < 3f ? 0f : t < 9f ? 0.06f : 0.06f + dropK * 0.35f;
+            Vector3 shake = new Vector3(Mathf.PerlinNoise(t * 13f, 0f) - 0.5f, Mathf.PerlinNoise(0f, t * 13f) - 0.5f, 0f) * 2f * shakeAmp;
+
+            if (ship != null)
+            {
+                ship.localPosition = new Vector3(Mathf.Sin(t * 1.3f) * 0.6f, Mathf.Sin(t * 2.1f) * 0.25f - fallK * fallK * 1.2f, 0f) + shake * 0.5f;
+                ship.localRotation = Quaternion.Euler(Mathf.Sin(t * 2.1f) * 3f + fallK * 28f, ShipYawOffset + ProbeYawFix[tier],
+                    ProbeRollFix[tier] + Mathf.Sin(t * 1.3f) * -12f + fallK * 35f * Mathf.Sin(t * 0.9f + 1f));
+            }
+
+            Vector3 camLocal = new Vector3(3.2f, 1.6f + fallK * 1.5f, -7.5f) + shake;
+            cam.transform.position = TravelOrigin + camLocal;
+            cam.transform.LookAt(TravelOrigin + new Vector3(0f, 0.3f - fallK * 3f, 12f));
+
+            if (planet != null)
+            {
+                float far = Mathf.Lerp(900f, 700f, Mathf.Clamp01(t / 9f));
+                float ease = dropK * dropK;
+                planet.localPosition = Vector3.Lerp(new Vector3(-18f, 2f - fallK * 10f, far), new Vector3(0f, -34f, 60f), ease);
+                planet.localScale = planetBase * Mathf.Lerp(1.4f, 4.2f, ease);
+                planet.Rotate(0f, 6f * dt, 0f, Space.Self);
+            }
+
+            foreach (var lr in streaks)
+            {
+                var tr = lr.transform;
+                var pos = tr.localPosition;
+                pos.z -= speed * dt;
+                if (pos.z < -20f) pos = RandomStreakPos(rng, 400f);
+                tr.localPosition = pos;
+                lr.SetPosition(0, new Vector3(0, 0, speed * 0.06f));
+                lr.SetPosition(1, Vector3.zero);
+            }
+
+            // 12초: 흰 섬광 → 검은 화면 (충돌)
+            if (t >= 12f)
+            {
+                if (!flashed) { flashed = true; StopCoroutine(fadeIn); Sfx.Play("land", 1f); Sfx.Play("build", 0.6f); ClearNova(); }
+                float k = Mathf.Clamp01((t - 12f) / 1.6f);
+                fadeImage.color = Color.Lerp(Color.white, Color.black, k);
+            }
+            yield return null;
+        }
+        fadeImage.color = Color.black;
+    }
+
+    // ---------- 엔딩: 기지 옆 탐사선 이륙 ----------
+    IEnumerator LiftoffSequence()
+    {
+        if (parkedProbe == null)
+        {
+            NovaSayNow(LiftoffLine(), 1.5f);
+            yield return new WaitForSeconds(3f);
+            yield break;
+        }
+        traveling = true;
+        hud.SetActive(false);
+        if (pickaxeInstance != null) pickaxeInstance.SetActive(false);
+        SetCutsceneUI(true);
+        if (cutHint != null) cutHint.SetActive(false);
+
+        var pt = parkedProbe.transform;
+        var rs = parkedProbe.GetComponentsInChildren<Renderer>();
+        Bounds b = new Bounds(pt.position, Vector3.one * 3f);
+        if (rs.Length > 0) { b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds); }
+        float size = Mathf.Max(2f, Mathf.Max(b.size.x, Mathf.Max(b.size.y, b.size.z)));
+        Vector3 center = b.center;
+        Vector3 p0 = pt.position;
+
+        // 카메라가 지금 위치에서 탐사선 옆 낮은 곳으로 천천히 돈다 (약 2초)
+        Vector3 dir = cam.transform.position - center;
+        dir.y = 0f;
+        if (dir.sqrMagnitude < 0.01f) dir = Vector3.back;
+        dir.Normalize();
+        Vector3 side = Quaternion.Euler(0f, 35f, 0f) * dir;
+        Vector3 low = center + side * (size * 1.6f + 5f);
+        low.y = SurfaceY(low.x, low.z) + 1.2f;
+        Vector3 camFrom = cam.transform.position;
+        Quaternion rotFrom = cam.transform.rotation;
+        for (float t = 0f; t < 2f; t += Time.deltaTime)
+        {
+            float k = Mathf.SmoothStep(0f, 1f, t / 2f);
+            cam.transform.position = Vector3.Lerp(camFrom, low, k);
+            cam.transform.rotation = Quaternion.Slerp(rotFrom, Quaternion.LookRotation(center - low), k);
+            yield return null;
+        }
+
+        // 엔진 점화: 아래쪽 주황 불빛이 깜박이며 수직으로 떠오른다 (약 3.2초)
+        NovaSayNow(LiftoffLine(), 2.2f);
+        var glowGo = new GameObject("LiftoffGlow");
+        glowGo.transform.SetParent(pt, true);
+        glowGo.transform.position = new Vector3(center.x, b.min.y + 0.3f, center.z);
+        var glow = glowGo.AddComponent<Light>();
+        glow.type = LightType.Point;
+        glow.color = new Color(1f, 0.6f, 0.25f);
+        glow.range = size * 3f + 6f;
+        Sfx.Play("takeoff", 1f);
+        for (float t = 0f; t < 3.2f; t += Time.deltaTime)
+        {
+            float rise = t < 0.6f ? 0f : (t - 0.6f) * 1.5f + (t - 0.6f) * (t - 0.6f) * 5f;
+            float jitter = t < 0.6f ? 0.05f : 0.02f;
+            pt.position = p0 + new Vector3(Random.Range(-jitter, jitter), rise, Random.Range(-jitter, jitter));
+            glow.intensity = 3f + Mathf.PerlinNoise(t * 20f, 0f) * 3f;
+            Vector3 shake = Random.insideUnitSphere * (t < 1.2f ? 0.06f : 0.02f);
+            cam.transform.position = low + shake;
+            cam.transform.rotation = Quaternion.Slerp(cam.transform.rotation, Quaternion.LookRotation(center + Vector3.up * rise - low), 8f * Time.deltaTime);
+            yield return null;
+        }
+        SetCutsceneUI(false);
+    }
+}

@@ -1,0 +1,341 @@
+using UnityEngine;
+
+// 밸런스 테이블: 행성 4곳, 광물 4종, 탐사선/기지 강화, 회차(프레스티지) 배율. 현재 규칙 요약은 Docs/GAME_DESIGN_v5.md
+public static class Balance
+{
+    // 광물 4종. 행성 하나당 광물 하나가 나온다.
+    public static readonly string[] OreName = { "청색 결정", "금빛 광석", "보라 성운 결정", "용암 결정" };
+    // 회차별 광물 모델 (VARCO): 회차가 오를수록 더 단단하고 큰 광물. 없으면 OreModel을 크기만 바꿔 쓴다
+    static readonly string[] OreRunName = { "blue", "gold", "violet", "lava" };
+    // 회차별 모델 (사용자 지정): 1회차 = 새 1단계(r1), 2회차 = 원래 광물(OreModel), 3·4회차 = 새 2단계(r2)
+    //   (VARCO 3·4단계는 모델이 깨져서 쓰지 않는다)
+    public static string OreRunModel(int ore, int run) =>
+        run == 2 ? OreModel[ore] : "Models/ore_" + OreRunName[ore] + "_r" + (run <= 1 ? 1 : 2) + ".glb";
+    // 광물 크기: 1회차 파랑 1.3m에서 4회차 빨강 1.8m까지 천천히 커진다
+    public static float OreSize(int ore, int run)
+    {
+        int k = (UnityEngine.Mathf.Clamp(run, 1, 4) - 1) * 4 + UnityEngine.Mathf.Clamp(ore, 0, 3);
+        return 1.3f + (1.8f - 1.3f) * k / 15f;   // 1회차 파랑 1.3m → 4회차 빨강 1.8m
+    }
+    // 회차별 단단함: 같은 채굴 속도라도 뒤 회차 광물은 더 오래 걸린다
+    public static readonly float[] RunHardness = { 1f, 1.6f, 2.4f, 3.5f };   // 회차별 단단함 (사용자: 더 단단하게)
+    public static readonly string[] OreModel = { "Models/ore_crystal_blue.glb", "Models/ore_crystal_gold.glb", "Models/ore_crystal_violet.glb", "Models/ore_crystal_lava.glb" };
+
+    // 채굴 1회당 얻는 자원 양
+    public const double DepositYield = 6;   // 매장지 1곳당 기본 채굴량 (암석 행성 320곳 × 6 = 1,920). 여기에 채집 증폭·보상·연구·항성 데이터 배율이 곱해진다 (GameState.DepositAt)
+
+    // 화물칸 기본 용량. 레벨마다 ×CargoGrowth (GameState.CargoCapAt)
+    public const int CargoBase = 30;
+
+    // 행성마다 탐사기지 하나를 세울 때 화물에서 쓰는 해당 행성 자원 양
+    public const int BaseBuildCost = 5;
+
+    // 업그레이드 상위 광물 요구: 이 레벨마다(짝수 레벨) 바로 위 단계 광물을 UpperAmount개 추가로 낸다.
+    // 단계형 비용(UpgradeDef.tierOre)이 있는 업그레이드에는 적용하지 않는다 (레벨대가 이미 상위 광물로 올라간다).
+    // 지금은 모든 업그레이드가 단계형이거나 최상위(용암)라 사실상 꺼져 있다.
+    public const int UpperEvery = 2;
+    // 업그레이드 비용 배율 (tierCost·baseCost에 곱한다). 단계 목표 광물량 배율(StageGoalScale)과 함께 맞춘다.
+    // 플레이타임 모델(약 1시간: 1회차 20분 + 2~4회차 12~17분). 진행 시뮬레이션(2026-12-11)으로 0.8 → 0.65:
+    //   1회차 후반(용암 강화 몰아 사기)이 길어 숙련 플레이어 기준 24분 → 21분
+    public const double CostScale = 0.65;
+
+    // 다음 기지/탐사선 강화 비용 표. 실제 비용은 GameState.CostAt이 첫 칸(100)만 기준으로 삼아
+    //   100 × 광물 배율(OreCostMul) × FixedCostGrowth^레벨 × CostScale × 회차 배율 로 계산한다 (둘째 칸부터는 쓰이지 않는다. 광물 종류는 tierOre)
+    public static readonly double[] EvolveCosts = { 100, 125, 150, 170, 100, 120, 140, 160, 180 };
+    public const int UpperAmount = 2;
+
+    // 드론: 1단계(보라 광석) 해금 후 기지 밖에서 F를 누르면 화물 전부를 기지로 나른다. 재사용 대기시간은 DroneCooldowns.
+    // 2단계(용암 광석, 비용은 Upgrades의 tierCost)는 그때 가진 화물을 전부 나른다.
+    // 드론 재사용 대기시간(초): 레벨별 (Lv1 30초, Lv2 10초). 한 번에 화물 전부를 나른다.
+    public static readonly float[] DroneCooldowns = { 30f, 10f };
+    public const float DroneSpeed = 12f;
+
+    // 시추 설비: 기지가 세워진 행성마다 그 행성의 광석을 주기마다 창고에 쌓는다. 이동 중에도 돈다.
+    // 주기: Lv1 15초에서 레벨마다 DrillIntervalStep초씩 줄어 최소 DrillMinInterval초 (Lv8 4.5초, Lv9부터 4초).
+    // 한 번에 쌓는 양은 GameState.DrillAt (DrillBase × DrillGrowth^(Lv-1) × 회차 목표 배율). 단계 목표 누적량에는 들어가지 않는 보조 수입.
+    public const float DrillInterval = 15f;
+    public const float DrillIntervalStep = 1.5f;
+    public const float DrillMinInterval = 4f;
+
+    // 행성 맵의 매장지 번호: 행성 p의 첫 매장지 번호 (세이브의 채굴 기록에 쓴다)
+    public static int DepositOffset(int p)
+    {
+        int s = 0;
+        for (int i = 0; i < p; i++) s += Planets[i].deposits;
+        return s;
+    }
+
+    public static int TotalDeposits => DepositOffset(Planets.Length);
+
+    public struct PlanetDef
+    {
+        public string name;
+        public string desc;
+        public int ore;             // 나오는 자원 종류
+        public float half;          // 행성 맵 반경
+        public int deposits;        // 자원 매장지 수
+        public int rocks;           // 바위 수
+        public string mapFile;      // 지표 2D 이미지
+        public string model;        // 우주에서 보이는 3D 행성
+        public Vector3 spacePos;    // 우주 공간의 위치
+        public Color tint;          // 배경색
+        public string sky;          // 스카이박스 이미지 (파노라마)
+        public string prop;         // 지형 소품 3D (랜드마크)
+        public string hero;         // 행성 고유 대형 소품 3D (맵당 1개, 바깥쪽에 놓는다)
+        public string[] decor;      // 콘셉트 장식 오브젝트 2종 (빽빽하게 흩뿌린다)
+        public float[] decorSize;   // 장식 기본 크기 (m)
+        public float objScale;      // 랜드마크·장식 크기 배율 (0이면 1). 바위에는 적용하지 않는다
+        public float objCount;      // 랜드마크·장식 개수 배율 (0이면 1)
+        public float objSizeMin, objSizeMax;   // 랜드마크·장식 하나하나의 무작위 크기 범위 (0이면 기본: 장식 0.7~1.4배, 랜드마크 1배)
+        public float ObjScale => objScale > 0f ? objScale : 1f;
+        public float ObjCount => objCount > 0f ? objCount : 1f;
+    }
+
+    public static readonly PlanetDef[] Planets =
+    {
+        // 맵 반경(half)은 예전의 절반 정도로 줄이고, 그만큼 바위·장식을 빽빽하게 채운다
+        new PlanetDef { name = "암석 행성", desc = "회색 암반과 크레이터", ore = 0, half = 110f, deposits = 320, rocks = 90,
+                        decor = new[] { "Models/decor_rock_drill.glb", "Models/decor_rock_boulders.glb" }, decorSize = new[] { 6.5f, 6f },
+                        mapFile = "Art/surface_rock_v5.png", model = "Models/planet_rock.glb",
+                        sky = "Art/Sky/sky_rock.png", prop = "Models/prop_rock.glb", hero = "Models/prop_hero_rock.glb", spacePos = new Vector3(-110f, 30f, 70f), tint = new Color(0.08f, 0.07f, 0.06f) },
+        // 얼음 행성: 얼음 오브젝트(얼음 탑 랜드마크·얼음 첨탑·간헐천)를 2.4배 크게 (1.6배에서 더 키움), 개수는 70%로 (사용자 요청). 바위는 그대로
+        new PlanetDef { name = "얼음 행성", desc = "푸른 얼음 평원", ore = 1, half = 120f, deposits = 400, rocks = 115, objScale = 1.6f, objCount = 0.7f, objSizeMin = 0.4f, objSizeMax = 1.3f,   // 크기 편차를 크게: 작은 것은 0.4배, 큰 것은 1.9배
+                        decor = new[] { "Models/decor_ice_spires.glb", "Models/decor_ice_geyser.glb" }, decorSize = new[] { 8f, 5f },
+                        mapFile = "Art/surface_ice_v5.png", model = "Models/planet_ice.glb",
+                        sky = "Art/Sky/sky_ice.png", prop = "Models/prop_ice.glb", hero = "Models/prop_hero_ice.glb", spacePos = new Vector3(120f, -20f, 60f), tint = new Color(0.05f, 0.09f, 0.13f) },
+        new PlanetDef { name = "크리스탈 행성", desc = "보라 결정이 솟은 지표", ore = 2, half = 130f, deposits = 450, rocks = 140,
+                        decor = new[] { "Models/decor_crystal_cluster.glb", "Models/decor_crystal_plant.glb" }, decorSize = new[] { 7f, 5f },
+                        mapFile = "Art/surface_crystal_v5.png", model = "Models/planet_crystal.glb",
+                        sky = "Art/Sky/sky_crystal.png", prop = "Models/prop_crystal.glb", hero = "Models/prop_hero_crystal.glb", spacePos = new Vector3(30f, 40f, -130f), tint = new Color(0.07f, 0.03f, 0.10f) },
+        new PlanetDef { name = "용암 행성", desc = "검은 현무암과 용암 균열", ore = 3, half = 140f, deposits = 650, rocks = 140,   // 용암 결정 (이 행성에서만 나온다). Lv7~8 업그레이드가 용암을 쓰므로 450 → 650, 맵도 조금 넓혔다
+                        decor = new[] { "Models/decor_lava_vent.glb", "Models/decor_lava_obsidian.glb" }, decorSize = new[] { 6f, 6f },
+                        mapFile = "Art/surface_lava_v5.png", model = "Models/planet_lava.glb",
+                        spacePos = new Vector3(-150f, -40f, -60f), tint = new Color(0.10f, 0.03f, 0.02f),
+                        sky = "Art/Sky/sky_lava.png", prop = "Models/prop_lava.glb", hero = "Models/prop_hero_lava.glb", },
+    };
+
+    // 4단계 진행. 단계를 끝내면 다음 행성이 열린다. 4단계는 기지 모듈을 모두 설치하면 클리어.
+    public struct StageDef
+    {
+        public string title;
+        public string goal;
+        public int ore;            // 채굴 목표 자원 (-1이면 자원 목표 없음)
+        public double oreAmount;   // 누적 채굴량 목표
+        public int probeLevel;     // 탐사선 업그레이드 합계 목표
+    }
+
+    public static readonly StageDef[] Stages =
+    {
+        new StageDef { title = "1단계 첫 착륙",   goal = "기지를 세우고 청색 결정 {0}개 채굴",              ore = 0,  oreAmount = 200, probeLevel = 0 },
+        new StageDef { title = "2단계 얼음 탐사", goal = "금빛 광석 {0}개 채굴, 탐사선 Lv 3",              ore = 1,  oreAmount = 1200, probeLevel = 3 },
+        new StageDef { title = "3단계 결정 채집", goal = "보라 성운 결정 {0}개 채굴, 탐사선 Lv 6",               ore = 2,  oreAmount = 3000, probeLevel = 6 },
+        new StageDef { title = "4단계 기지 완성", goal = "행성 4곳에 탐사기지, 기지/탐사선 강화 Lv {0}",                  ore = -1, oreAmount = 0,  probeLevel = 0 },
+    };
+
+    // 업그레이드 순서: 앞 6개(ProbeUpgradeCount)가 탐사선, 그 뒤는 기지 쪽. 세이브의 levels 배열 순서와 같으므로 중간에 끼워 넣지 않는다
+    // Collect는 맨 끝에 추가했다 (기존 세이브의 레벨 배열 순서가 깨지지 않게)
+    public enum Up { Engine, Scanner, DeepScanner, Signal, Mining, Cargo, Refine, Drill, BaseEvolve, LavaCore, Collect, Drone }
+    public const int ProbeUpgradeCount = 6;
+
+    // 기지·탐사선 외형 단계 0~9. 기지는 min(행성 번호 + 강화 레벨, 회차별 최대), 탐사선은 강화 레벨 그대로 (GameState.VisualTier / ProbeTier).
+    // 외형 단계 0~9 (기지/탐사선 강화 Lv0~9). 4~9단계(파일 5~10)는 VARCO로 만든 모델이고, 없으면 가장 가까운 아래 단계 모델을 쓴다.
+    public static readonly string[] BaseTiers = { "Models/base_station.glb", "Models/base_stage2.glb", "Models/base_stage3.glb", "Models/base_stage4.glb",
+        "Models/base_stage5.glb", "Models/base_stage6.glb", "Models/base_stage7.glb", "Models/base_stage8.glb", "Models/base_stage9.glb", "Models/base_stage10.glb" };
+    public static readonly string[] ProbeTiers = { "Models/probe_stage1.glb", "Models/probe_ship.glb", "Models/probe_stage3.glb", "Models/probe_stage4.glb",
+        "Models/probe_stage5.glb", "Models/probe_stage6.glb", "Models/probe_stage7.glb", "Models/probe_stage8.glb", "Models/probe_stage9.glb", "Models/probe_stage10.glb" };
+
+    // 회차별 기지/탐사선 강화 최대 레벨: 1회차 3, 2회차 6, 3회차부터 9 (강화 레벨과 기지는 회차가 바뀌어도 남는다)
+    public static readonly int[] EvolveCapByRun = { 3, 6, 9, 9 };
+
+    // 기지/탐사선 강화 보상: 강화할 때마다 셋 중 하나를 고른다 (영구, 회차가 바뀌어도 남는다)
+    public struct RewardDef
+    {
+        public string name;
+        public string desc;
+        public double perPick;
+    }
+
+    public static readonly RewardDef[] Rewards =
+    {
+        new RewardDef { name = "채굴 증폭",   desc = "매장지 채집량 +15%",      perPick = 0.15 },
+        new RewardDef { name = "화물칸 확장", desc = "화물 용량 +25%",          perPick = 0.25 },
+        new RewardDef { name = "정제 강화",   desc = "제출·드론 운반량 +15%",   perPick = 0.15 },
+        new RewardDef { name = "시추 가속",   desc = "시추 설비 생산량 +30%",   perPick = 0.30 },
+        new RewardDef { name = "추진 강화",   desc = "이동 속도 +10%",          perPick = 0 },   // 삭제됨 (번호를 지키려고 자리만 남긴다. 보상 후보에 나오지 않는다)
+        new RewardDef { name = "채굴 속도",   desc = "채굴 시간 -10%",          perPick = 0.10 },
+        // +3 → +2: 3개면 채집·화물·시추가 한꺼번에 ×1.093이 되고 연구 재화까지 생겨, 한 가지만 +15~30% 올리는 다른 보상보다 늘 나았다
+        new RewardDef { name = "항성 데이터", desc = "항성 데이터 +2 (바로 지급)", perPick = 2 },
+    };
+    public const int RewardStarData = 6;       // 바로 지급형 보상(항성 데이터) 번호
+    public const int RewardMineSpeed = 5;      // '채굴 속도' 보상 번호 (GameState.MineTime)
+    public const int RewardRemovedSpeed = 4;   // 삭제한 '추진 강화' 보상 번호
+
+    public struct UpgradeDef
+    {
+        public string name;
+        public string desc;
+        public double baseCost;     // tierCost가 없을 때만 쓴다: baseCost × growth^레벨
+        public double growth;
+        public int maxLevel;
+        public int ore;             // 비용으로 쓰는 자원 (tierOre가 없을 때, 또는 Lv1 자원 표시용)
+        public bool hasPrereq;
+        public Up prereq;
+        public int prereqLevel;
+        public int minExpedition;   // 이 회차부터 열린다 (0 = 처음부터). 열리기 전에는 해금·목표(귀환 조건)에서 뺀다
+        // 단계형 비용: 다음 레벨(현재 레벨 index)을 살 때의 광물과 개수. 길이 = maxLevel.
+        // 레벨이 오를수록 광물 단계가 올라가고(파랑 → 금빛 → 보라 → 용암), 단계가 높을수록 개수는 줄어든다.
+        public int[] tierOre;
+        public double[] tierCost;
+        // 인크리멘탈: 무한 업그레이드. maxLevel은 '목표 레벨'(귀환 조건)이 되고, 그 뒤로도 계속 올릴 수 있다.
+        // 표를 넘은 레벨의 비용은 표의 마지막 광물로, 마지막 칸 × InfiniteCostGrowth^(넘은 레벨)
+        public bool infinite;
+        public double costGrowth;          // 무한 업그레이드: 레벨마다 비용 배율 (0이면 1.55)
+    }
+
+    // 회차 배율 (인크리멘탈): 1회차 K → 2회차 수백 K → 3회차 M → 4회차 B
+    //   강화 레벨·화물은 이어지고, 항성 데이터가 모든 생산에 곱해지는 영구 배율이 되어 벽을 넘는다.
+    //   예전에는 목표·비용 모두 회차마다 ×10이었는데, 이어진 정제·용암 코어·채집 배율(10레벨마다 ×2 포함)이 훨씬 빨리 커져
+    //   시뮬레이션에서 2~4회차가 각각 3~4분 만에 끝났다(첫 화물 한 번 제출로 강화 대부분을 샀다). 회차당 10~13분이 되게 표로 맞췄다.
+    public static readonly double[] ExpeditionGoalMul = { 1, 60, 700, 8000 };       // 단계 목표 광물량 배율 (1~4회차)
+    public static readonly double[] ExpeditionCostMul = { 1, 250, 5000, 100000 };   // 강화 비용 배율 (1~4회차)
+    // 이번 회차 목표 레벨을 넘은 무한 강화는 넘은 레벨마다 비용 ×3: 채집·정제·용암 코어가 서로를 키워 한 회차 안에서 끝없이 오르던 것을 막는다
+    public const double OverGoalCostMul = 3.0;
+    public const int GoalLevelsPerRun = 3;             // 회차마다 핵심 강화의 귀환 목표 레벨 +3 (강화가 이어지므로)
+    // ---------- 행성별 환경 재해 (Hazard.cs). 순서는 광물 번호: 암석, 얼음, 크리스탈, 용암 ----------
+    public static readonly string[] HazardNames = { "유성우", "눈보라", "방전 폭풍", "분출" };
+    public static readonly string[] HazardTips =
+    {
+        "붉은 원 밖으로 피하세요",
+        "기지 근처로 대피하면 느려지지 않습니다",
+        "스캔이 먹통이 됩니다",
+        "달아오른 균열을 피하세요",
+    };
+    public static readonly string[] HazardWarnLines =
+    {
+        "유성우가 와요! 땅에 붉은 원이 뜨면 그 밖으로 나가요. 기지 근처는 안전해요.",
+        "눈보라가 와요. 앞이 안 보이고 발이 느려질 거예요. 기지 쪽으로 붙어요.",
+        "방전 폭풍이에요. 스캐너가 잠깐 먹통이 돼요. 찾아 둔 광물 위치를 봐 둬요!",
+        "땅이 끓어요. 달아오른 균열은 곧 터져요. 밟지 말고 돌아가요.",
+    };
+    public static readonly float[] HazardDuration = { 20f, 20f, 20f, 25f };   // 재해가 이어지는 시간 (초)
+    public const float HazardMinGap = 90f, HazardMaxGap = 150f;   // 재해 사이 간격 (초)
+    public const float HazardWarnSeconds = 10f;                   // 시작 전 경고 시간
+    public const float HazardSafeMargin = 6f;                     // 기지 상호작용 거리 + 이만큼까지 안전 구역
+    public const float HazardHitCooldown = 1.5f;                  // 한 번 맞은 뒤 다시 맞지 않는 시간
+    public const double MeteorCargoLoss = 0.10;                   // 유성에 맞으면 잃는 화물 비율
+    public const float MeteorInterval = 1.2f, MeteorWarnSeconds = 2f, MeteorRadius = 3f;
+    public const double EruptCargoLoss = 0.20;                    // 분출에 휩쓸리면 잃는 화물 비율
+    public const float EruptInterval = 1.5f, EruptWarnSeconds = 2.5f, EruptRadius = 3.5f, EruptKnockback = 16f;
+    public const float BlizzardSpeedMul = 0.6f;                   // 눈보라 속 이동 속도 배율 (안전 구역 밖)
+    public const float BlizzardFogDensity = 0.05f;                // 눈보라 안개 농도 (평소 0.006)
+
+    public const double StarDataMul = 1.03;            // 항성 데이터 1개(누적)마다 채집·시추·화물 ×1.03 (1.1은 3회차에 ×88로 폭주했다)
+    // 강화 필요 개수: 파랑 < 노랑 < 보라 < 빨강
+    public static readonly double[] OreCostMul = { 1.0, 1.5, 2.0, 3.0 };
+    // 1회차 전용: 금색 이상 광석으로 사는 강화 비용 배율 (1회차 플레이 시간 약 30분 목표, 시뮬레이션으로 맞춤)
+    public const double Run1GoldPlusCostMul = 1.8;
+    public const double FixedCostGrowth = 1.3;     // 최대 레벨이 있는 강화(엔진·스캐너·심층 스캐너·광역 채굴·드론·기지 강화)의 레벨당 비용 배율
+    public const int FixedGoalLevel = 8;           // 최대 레벨이 있는 강화(엔진·스캐너 등)의 귀환 목표 레벨 (최대는 20까지 올릴 수 있다)
+    public const int MilestoneEvery = 10;              // 10레벨마다 효과 ×2 (시추는 보너스라 같은 ×2)
+
+    // 인크리멘탈 성장률: 효과는 레벨마다 곱 (+10레벨마다 ×2), 비용은 효과보다 빠르게 곱으로 커진다
+    public const double CargoGrowth = 1.35;                           // 화물칸: 30 × 1.35^Lv
+    public const double CollectGrowth = 1.35;                         // 채집 증폭: 매장지 채집량 × 1.35^Lv
+    public const double RefineGrowth = 1.3, LavaCoreGrowth = 1.2;     // 정제 장치 × 1.3^Lv, 용암 코어 × 1.2^Lv
+    public const double DrillBase = 3;      // 시추 1회 기본량 (예전 1: 강화해도 창고 숫자에 티가 안 났다)
+    public const double DrillGrowth = 1.45;                           // 시추 설비(보너스): 3 × 1.45^(Lv-1) × 회차 목표 배율
+    public const int FinalExpedition = 4;            // 4회차 귀환 준비가 끝나면 미지의 행성으로 떠나며 엔딩 (To Be Continued)
+    // 자유 탐사(엔딩 뒤 5회차부터): 표의 마지막 값에서 회차마다 이만큼씩 더 곱한다 (표의 3→4회차 비율과 비슷하게: 목표 ×11.4, 비용 ×20)
+    public const double FreeRunGoalGrowth = 11.5;
+    public const double FreeRunCostGrowth = 20;
+
+    public const float DepositRegrowSeconds = 120f;  // 캔 매장지가 같은 자리에 다시 자라는 시간 (초)
+
+    // ---------- 프레스티지: 귀환 = 다음 탐사 ----------
+    // 지구로 귀환하면 항성 데이터를 받고, 광물·업그레이드·기지를 처음으로 되돌려 새 탐사를 시작한다.
+    // 항성 데이터로 사는 영구 연구(Perks)는 초기화되지 않는다.
+    public struct PerkDef
+    {
+        public string name;
+        public string desc;     // {0}에 지금 효과를 넣는다
+        public double baseCost;
+        public double growth;
+        public double perLevel; // 레벨당 효과 (+비율)
+    }
+
+    public static readonly PerkDef[] Perks =
+    {
+        new PerkDef { name = "채굴 효율",   desc = "매장지 채집량 +{0}%",       baseCost = 2, growth = 1.6, perLevel = 0.25 },
+        new PerkDef { name = "정제 효율",   desc = "제출·드론 운반량 +{0}%",    baseCost = 2, growth = 1.6, perLevel = 0.25 },
+        new PerkDef { name = "시추 효율",   desc = "시추 설비 생산량 +{0}%",    baseCost = 3, growth = 1.7, perLevel = 0.5 },
+        new PerkDef { name = "확장 화물칸", desc = "화물 용량 +{0}%",           baseCost = 2, growth = 1.6, perLevel = 0.2 },
+    };
+
+    public static double PerkCost(int k, int level) => System.Math.Round(Perks[k].baseCost * System.Math.Pow(Perks[k].growth, level));
+
+    // 귀환할 때 받는 항성 데이터: 이번 탐사에서 캔 광물 가치(상위 광물일수록 비싸다)의 로그
+    public static double StarDataFor(double[] mined)
+    {
+        double v = 0;
+        for (int k = 0; k < mined.Length; k++) v += mined[k] * (k + 1);
+        // 로그 규모: 회차마다 채굴량이 ×10이 되어도 데이터는 +5 정도씩 (데이터 1개 = 채집·시추·화물 ×StarDataMul 이라 폭주하지 않게)
+        return System.Math.Max(1, System.Math.Floor(5 * System.Math.Log10(1 + v)));
+    }
+
+    // 광물 번호 줄임: 파랑 B, 금빛 G, 보라 V, 용암 L
+    const int B = 0, G = 1, V = 2, L = 3;
+
+    public static readonly UpgradeDef[] Upgrades =
+    {
+        // maxLevel의 뜻: 무한 강화(infinite)는 1회차 귀환 목표 레벨(그 뒤로도 계속 오른다), 나머지는 실제 최대 레벨 (귀환 목표는 FixedGoalLevel까지).
+        // 광물 흐름(tierOre): Lv1~2 파랑 → Lv3~4 금빛 → Lv5~6 보라 → Lv7~8 용암, Lv9부터는 GameState.TierOreAt 규칙.
+        // tierCost는 첫 칸만 쓰인다 (1레벨 기준 비용). 레벨별 비용 곡선은 GameState.CostAt
+        new UpgradeDef { name = "엔진",        desc = "탐사선 이동 속도",           maxLevel = 8,   ore = B, hasPrereq = false,
+                         tierOre = new[] { B, B, G, G, V, V, L, L }, tierCost = new double[] { 10, 12, 8, 10, 5, 6, 6, 8 } },
+        // 스캐너 최대 Lv16: 대기시간이 Lv16에서 최소(0.8초)에 닿아 Lv17~20은 비용만 들고 효과가 없었다 (GameState.ScanCooldown)
+        new UpgradeDef { name = "스캐너",      desc = "스캔 재사용 대기시간 단축", maxLevel = 16,  ore = B, hasPrereq = false,
+                         tierOre = new[] { B, B, G, G, V, V, L, L }, tierCost = new double[] { 15, 18, 10, 12, 6, 8, 6, 8 } },
+        // 심층 스캐너·신호 수신기: 금빛에서 시작 → 보라 → 용암
+        new UpgradeDef { name = "심층 스캐너", desc = "스캔 범위 대폭 증가",          maxLevel = 20,  ore = G, hasPrereq = true, prereq = Up.Scanner, prereqLevel = 4,
+                         tierOre = new[] { G, G, G, V, V, V, L, L }, tierCost = new double[] { 60, 90, 120, 40, 55, 75, 30, 40 } },
+        new UpgradeDef { name = "광역 채굴", desc = "R: 일정 시간 범위 안 광물을 한꺼번에 채굴 (범위·지속 증가)", maxLevel = 20,  ore = G, hasPrereq = true, prereq = Up.Scanner, prereqLevel = 2, minExpedition = 3,
+                         tierOre = new[] { G, G, G, V, V, V, L, L }, tierCost = new double[] { 60, 80, 110, 40, 56, 72, 30, 40 } },
+        new UpgradeDef { name = "채굴 팔",     desc = "채굴 속도 증가",             maxLevel = 8,  ore = B, hasPrereq = false,
+                         tierOre = new[] { B, B, G, G, V, V, L, L }, tierCost = new double[] { 25, 30, 15, 18, 8, 10, 8, 10 } , infinite = true, costGrowth = 1.5 },
+        // 화물칸: 1회차 목표 Lv12 (무한 강화). 용량은 30 × 1.35^Lv
+        new UpgradeDef { name = "화물칸",      desc = "화물 용량 증가",  maxLevel = 12, ore = B, hasPrereq = false,
+                         tierOre = new[] { B, B, G, G, V, V, L, L, L, L, L, L }, tierCost = new double[] { 30, 36, 18, 22, 10, 12, 10, 12, 14, 16, 18, 20 } , infinite = true, costGrowth = 1.5 },
+        // 정제 장치: 1회차 목표 Lv8 (무한 강화). 금빛 → 보라 → 용암
+        new UpgradeDef { name = "정제 장치",   desc = "[기지] 제출 시 자원 양 증가", maxLevel = 8, ore = G, hasPrereq = false,
+                         tierOre = new[] { G, G, V, V, V, L, L, L }, tierCost = new double[] { 60, 80, 40, 55, 70, 30, 40, 50 } , infinite = true },
+        new UpgradeDef { name = "시추 설비", desc = "[기지] 광석을 자동으로 창고에 쌓는다 (강화할수록 빠르고 많이, 최대 Lv20)", maxLevel = 20, ore = G, hasPrereq = false,
+                         tierOre = new[] { G, G, V, V, L, L, L, L }, tierCost = new double[] { 80, 100, 45, 55, 25, 30, 35, 40 } , costGrowth = 1.45 },   // 자동화는 보너스: 무한 대신 최대 Lv20. 1.6일 때 Lv5~8이 1회차 귀환 비용의 1/3(용암 1.2만 개)을 차지했다
+        // 최대 Lv9. 회차마다 올릴 수 있는 레벨이 다르다 (EvolveCapByRun: 3 → 6 → 9 → 9). 강화할 때마다 보상을 하나 고른다.
+        new UpgradeDef { name = "다음 기지/탐사선 강화", desc = "[기지·탐사선] 외형 다음 단계 + 다음 행성 해금 + 보상 선택", maxLevel = 9, ore = B, hasPrereq = false,
+                         tierOre = new[] { B, G, V, V, L, L, L, L, L }, tierCost = EvolveCosts },
+        // 용암 코어: 1회차 목표 Lv8 (무한 강화). 용암 결정으로만 산다
+        new UpgradeDef { name = "용암 코어",   desc = "[기지] 제출량 레벨마다 +20% (곱으로 쌓임)", maxLevel = 8, ore = L, hasPrereq = false,
+                         tierOre = new[] { L, L, L, L, L, L, L, L }, tierCost = new double[] { 25, 30, 35, 40, 45, 50, 55, 60 } , infinite = true },
+        new UpgradeDef { name = "채집 증폭",   desc = "[탐사선] 매장지 1곳당 채집량 레벨마다 +35% (곱으로 쌓임)", maxLevel = 8, ore = B, hasPrereq = false,
+                         tierOre = new[] { B, B, G, G, V, V, L, L }, tierCost = new double[] { 40, 54, 30, 40, 15, 20, 12, 16 } , infinite = true },
+        // 드론: 기지 밖에서 F를 누르면 화물 전부를 기지 창고로 보낸다 (사용자 결정). Lv1 재사용 30초 → Lv2 10초. 최대 Lv2.
+        new UpgradeDef { name = "드론", desc = "[기지] 기지 밖에서 F: 드론이 화물 전부를 기지 창고로 운반 (재사용 대기 Lv1 30초 · Lv2 10초)", maxLevel = 2, ore = V, hasPrereq = false,
+                         tierOre = new[] { V, L },                   tierCost = new double[] { 80, 45 } },
+    };
+
+    // 모든 수치는 정수로 반올림해서 보여 준다. 1만 미만은 그대로(1,234), 그 이상은 단위를 붙여 유효숫자 3자리(12.3K, 456K, 7.89M)
+    public static string Format(double v)
+    {
+        v = System.Math.Round(v);
+        if (System.Math.Abs(v) < 10000) return v.ToString("#,0");
+        string[] suffix = { "K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc", "No", "Dc" };
+        int idx = -1;
+        while (System.Math.Abs(v) >= 1000 && idx < suffix.Length - 1)
+        {
+            v /= 1000;
+            idx++;
+        }
+        string num = v >= 100 ? v.ToString("0") : v >= 10 ? v.ToString("0.#") : v.ToString("0.##");
+        return num + suffix[idx];
+    }
+}

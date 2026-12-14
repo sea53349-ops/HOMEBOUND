@@ -1,0 +1,298 @@
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.UI;
+
+// 행성 이동 연출: 1~4 키로 열린 행성을 고르면 우주선이 별 사이를 날아가 목적지 행성에 다가간 뒤 착륙한다.
+// 연출은 행성 맵과 멀리 떨어진 하늘 위(TravelOrigin)에 임시로 만들고, 끝나면 지운다.
+public partial class GameManager
+{
+    bool traveling;
+    Text travelText;
+    Image fadeImage;
+    Text travelLabel;
+    // 비행 연출이 만든 임시 재질 (끝나면 해제한다. 예외로 끊겨도 TravelTo의 정리 단계에서 해제한다)
+    readonly List<Material> travelMats = new List<Material>();
+    Transform travelRoot;   // 비행 연출 임시 장면
+
+    static readonly Vector3 TravelOrigin = new Vector3(0f, 5000f, 0f);
+    const float TravelTime = 3.4f;
+    // 탐사선 모델 보정 (모델 단계 = ProbeTiers 인덱스). 모델 GLB의 정점을 직접 재서 정했다:
+    //  - 머리(뾰족한 쪽)는 probe_ship·probe_stage3이 +Z, probe_stage4가 -Z. glTFast는 X만 뒤집으므로 Z는 그대로다.
+    //  - 위(Y)는 세 모델 모두 가장 얇은 축이 Y다. 그래서 롤 보정은 0이다 (이전 180도 롤이 뒤집힌 원인).
+    //  - 진행 방향은 +Z이므로 머리가 -Z인 모델만 Yaw 180도 돌린다.
+    static readonly float[] ProbeYawFix = { 0f, 0f, 0f, 180f, 270f, 180f, 180f, 0f, 180f, 0f };   // 4~9단계 VARCO 모델 기수(glTF): 5=-X(glTFast가 X를 뒤집어 Unity에선 +X → 270), 6·7·9=-Z, 8·10=+Z. 점 렌더로 직접 확인
+    static readonly float[] ProbeRollFix = { 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f };
+    // 비행 화면에서 우주선 크기(m). 4단계 우주선은 더 크게 보이도록 키운다.
+    static readonly float[] FlightShipSize = { 3f, 3f, 3f, 4.8f, 4.8f, 4.8f, 4.8f, 4.8f, 4.8f, 4.8f };
+    const float ShipYawOffset = 0f;   // 우주선 모델의 앞쪽이 진행 방향을 보도록 돌리는 각도
+
+    void EnsureTravelUI()
+    {
+        if (fadeImage != null) return;
+        var canvas = FindAnyObjectByType<Canvas>().transform;
+        var go = new GameObject("TravelFade", typeof(RectTransform), typeof(Image));
+        go.transform.SetParent(canvas, false);
+        fadeImage = go.GetComponent<Image>();
+        fadeImage.color = new Color(0, 0, 0, 0);
+        fadeImage.raycastTarget = false;
+        Stretch(fadeImage.rectTransform);
+
+        travelLabel = MakeText(canvas, 30, TextAnchor.MiddleCenter);
+        travelLabel.fontStyle = FontStyle.Bold;
+        // 노바 대화창(바닥에서 138~254)이 비행 중에도 말하므로 그 위로 올린다 (예전 120은 대화창과 겹쳤다)
+        Place(travelLabel.rectTransform, new Vector2(0, 270), new Vector2(1000, 56), new Vector2(0.5f, 0));
+        AddReadable(travelLabel);   // 밝은 행성 표면 위에서도 읽히게
+        travelLabel.gameObject.SetActive(false);
+        go.transform.SetAsLastSibling();
+    }
+
+    IEnumerator Fade(float from, float to, float time)
+    {
+        for (float t = 0; t < time; t += Time.deltaTime)
+        {
+            fadeImage.color = new Color(0, 0, 0, Mathf.Lerp(from, to, t / time));
+            yield return null;
+        }
+        fadeImage.color = new Color(0, 0, 0, to);
+    }
+
+    // 비행 연출이 예외로 끊겨도 화면·상태가 검은 채로 남지 않게 정리한다
+    IEnumerator TravelTo(int p, string label = null, GameObject planetOverride = null)
+    {
+        traveling = true;
+        // 다른 행성으로 떠날 때 싣고 있던 화물은 창고로 자동으로 내린다 (정제 배율 없이 그대로: 재해가 생긴 뒤 바꿨다. 정제는 기지 제출·드론만).
+        // 예전에는 기지에서 F로 제출하지 않으면 캔 광물이 창고에 들어가지 않은 채 화물칸에만 남았다
+        // 지구 귀환 비행은 빼야 한다: 귀환하면 창고는 비워지고 화물칸만 다음 회차로 이어지므로, 여기서 내리면 화물이 사라졌다
+        if (!endingFlight && state.CargoTotal > 0)
+        {
+            bool refineLost = state.RefineMultiplier > 1.0001;
+            double got = state.BankCargoRaw();
+            state.Save();
+            ShowFeedback("출발 전 화물 자동 보관 +" + Balance.Format(got) + (refineLost ? " (정제 없음. 기지에서 F로 내면 정제 적용)" : " (창고)"));
+        }
+        bool finished = false;
+        var inner = TravelSequence(p, label, planetOverride);
+        while (true)
+        {
+            object cur;
+            try
+            {
+                if (!inner.MoveNext()) break;
+                cur = inner.Current;
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogError("비행 연출 오류: " + e);
+                break;
+            }
+            yield return cur;
+        }
+        finished = true;
+
+        // 정리: 어떤 경로로 끝나도 이 행동을 보장한다
+        if (travelRoot != null) Destroy(travelRoot.gameObject);   // 예외로 끊겼을 때 남은 임시 장면을 치운다
+        travelRoot = null;
+        ReleaseTravelMats();
+        Sfx.TravelLoop(false);
+        RenderSettings.fog = true;
+        cam.farClipPlane = 900f;
+        if (travelLabel != null) travelLabel.gameObject.SetActive(false);
+        // 엔딩 비행(지구·미지의 행성)은 검은 화면인 채로 끝낸다: 다음 화면(탐사 결과·감사 문구)을 부르는 쪽이 화면을 연다.
+        // 예전에는 여기서 암석 행성과 HUD가 잠깐 보인 뒤에야 결과 창이 떴다. 예외로 끊긴 경우에는 검은 화면에 갇히지 않게 연다
+        bool stayDark = finished && planetOverride != null;
+        if (!stayDark && !inTitle && !paused) hud.SetActive(true);
+        traveling = false;
+        if (finished && !stayDark && fadeImage != null) fadeImage.color = new Color(fadeImage.color.r, fadeImage.color.g, fadeImage.color.b, 0f);
+    }
+
+    // 검은 화면(페이드)을 바로 걷는다
+    void ClearFade()
+    {
+        if (fadeImage != null) fadeImage.color = new Color(0f, 0f, 0f, 0f);
+    }
+
+    IEnumerator TravelSequence(int p, string label = null, GameObject planetOverride = null)
+    {
+        traveling = true;
+        EnsureTravelUI();
+        if (pickaxeInstance != null) pickaxeInstance.SetActive(false);
+        probeVel = Vector3.zero;
+        Sfx.Play("takeoff");
+        SpawnPing(probe.position, 3.5f);   // 이륙 먼지 링 (기존 파동 재사용)
+        Sfx.StopAmbience();
+
+        yield return Fade(fadeImage.color.a, 1f, 0.35f);   // 이미 검은 화면(엔딩의 두 번째 비행)이면 한 프레임 밝아지지 않게 지금 값에서 시작
+        Sfx.TravelLoop(true);
+        hud.SetActive(false);
+
+        // ---- 우주 장면 ----
+        var root = new GameObject("TravelScene").transform;
+        travelRoot = root;
+        root.position = TravelOrigin;
+        var oldFog = RenderSettings.fog;
+        RenderSettings.fog = false;
+        ApplySky(Balance.Planets[p], true);   // 배경은 목적지 행성의 하늘 (우주 공간에서 보이는 별과 성운)
+        // 떠나온 행성의 태양색·주변광(예: 용암 행성의 붉은 빛)을 쓰지 않고 우주 조명으로 바꾼다.
+        // 지구 귀환(엔딩)은 전용 씬에 담고 지구용 조명을 쓴다.
+        bool earthReturn = planetOverride != null;
+        ApplySpaceLighting(earthReturn);
+        if (earthReturn) MoveToEarthReturnScene(root.gameObject);
+        cam.farClipPlane = 2000f;
+
+        // 우주선: 지금까지 연 단계 중 가장 높은 단계의 우주선 (1단계 로버는 날지 않으므로 2단계부터)
+        int shipIdx = Mathf.Clamp(state.CurrentStage, 1, Balance.Planets.Length - 1);   // (크기 표는 shipTier로 본다)
+        int shipTier = state.ProbeTier;   // 우주선은 강화 레벨 그대로의 모습 (행성마다 달라지지 않는다)
+        Transform ship = null;
+        var shipTpl = TierTemplate(probeTemplates, shipTier);
+        if (shipTpl != null)
+        {
+            var s = Instantiate(shipTpl, root);
+            s.SetActive(true);
+            // 크기를 3m 정도로 맞춘다
+            var rs = s.GetComponentsInChildren<Renderer>();
+            if (rs.Length > 0)
+            {
+                Bounds b = rs[0].bounds;
+                foreach (var r in rs) b.Encapsulate(r.bounds);
+                float size = Mathf.Max(b.size.x, Mathf.Max(b.size.y, b.size.z));
+                if (size > 0.01f) s.transform.localScale *= FlightShipSize[shipIdx] / size;
+            }
+            ship = s.transform;
+        }
+
+        // 목적지 행성: 3D 행성 모델이 있으면 쓰고, 없으면 지표 텍스처를 입힌 구
+        // 엔딩 귀환처럼 목적지 모델을 따로 받으면 그 모델(지구)을 쓴다
+        Transform planet;
+        var planetTpl = planetOverride != null ? planetOverride : planetTemplates[p];
+        if (planetTpl != null)
+        {
+            var pg = Instantiate(planetTpl, root);
+            pg.SetActive(true);
+            planet = pg.transform;
+        }
+        else
+        {
+            var sphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            Destroy(sphere.GetComponent<Collider>());
+            sphere.transform.SetParent(root, false);
+            sphere.transform.localScale = Vector3.one * 40f;
+            var mat = new Material(Shader.Find("Standard"));
+            travelMats.Add(mat);
+            var spr = LoadSpriteCached(Balance.Planets[p].mapFile);
+            if (spr != null) mat.mainTexture = spr.texture;
+            mat.EnableKeyword("_EMISSION");
+            mat.SetColor("_EmissionColor", new Color(0.35f, 0.12f, 0.05f));
+            mat.SetTexture("_EmissionMap", spr != null ? spr.texture : null);
+            sphere.GetComponent<Renderer>().sharedMaterial = mat;
+            planet = sphere.transform;
+        }
+        Vector3 planetBaseScale = planet.localScale;
+
+        // 별 줄기: 카메라 쪽으로 빠르게 지나가며 속도감을 준다
+        // Flow로 만든 별똥 줄기 텍스처(머리는 밝고 꼬리는 흐려짐)를 공유 재질로 재사용한다 (없으면 LineMat 단색)
+        var streakMat = StarStreakMat;
+        var streaks = new List<LineRenderer>();
+        var rng = new System.Random(p * 31 + 7);
+        for (int i = 0; i < 160; i++)
+        {
+            var lgo = new GameObject("Streak");
+            lgo.transform.SetParent(root, false);
+            var lr = lgo.AddComponent<LineRenderer>();
+            lr.sharedMaterial = streakMat;
+            lr.useWorldSpace = false;
+            lr.positionCount = 2;
+            lr.widthMultiplier = (0.06f + (float)rng.NextDouble() * 0.08f) * (streakMat != LineMat ? 2.2f : 1f);   // 텍스처의 번짐 테두리만큼 넓힌다
+            float tint = (float)rng.NextDouble();
+            Color c = tint < 0.3f ? new Color(0.7f, 0.85f, 1f) : tint < 0.4f ? new Color(1f, 0.85f, 0.7f) : Color.white;
+            lr.startColor = new Color(c.r, c.g, c.b, 0f);
+            lr.endColor = new Color(c.r, c.g, c.b, 0.9f);
+            lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            lgo.transform.localPosition = RandomStreakPos(rng, (float)rng.NextDouble() * 400f);
+            streaks.Add(lr);
+        }
+
+        travelLabel.text = label ?? (Balance.Planets[p].name + "으로 비행 중...");
+        travelLabel.color = new Color(0.85f, 0.93f, 1f, 0f);
+        travelLabel.gameObject.SetActive(true);
+
+        var fadeIn = StartCoroutine(Fade(1f, 0f, 0.45f));
+        for (float t = 0f; t < TravelTime; t += Time.deltaTime)
+        {
+            float k = t / TravelTime;
+            float dt = Time.deltaTime;
+
+            // 우주선은 진행 방향(+Z)으로 날고, 살짝 좌우로 기울며 흔들린다
+            if (ship != null)
+            {
+                ship.localPosition = new Vector3(Mathf.Sin(t * 1.3f) * 0.6f, Mathf.Sin(t * 2.1f) * 0.25f, 0f);
+                ship.localRotation = Quaternion.Euler(Mathf.Sin(t * 2.1f) * 3f, ShipYawOffset + ProbeYawFix[shipTier], ProbeRollFix[shipTier] + Mathf.Sin(t * 1.3f) * -12f);
+            }
+
+            // 카메라: 우주선 뒤 오른쪽 위에서 쫓아가다가 서서히 뒤로 빠진다
+            Vector3 camLocal = new Vector3(3.2f - k * 1.2f, 1.6f + k * 0.6f, -7.5f - k * 2f);
+            cam.transform.position = TravelOrigin + camLocal;
+            cam.transform.LookAt(TravelOrigin + new Vector3(0f, 0.3f, 12f));
+
+            // 목적지 행성이 앞쪽에서 점점 다가온다
+            float ease = k * k * (3f - 2f * k);
+            planet.localPosition = new Vector3(-18f, 6f - ease * 4f, Mathf.Lerp(900f, 140f, ease));
+            planet.localScale = planetBaseScale * Mathf.Lerp(1.2f, 2.2f, ease);
+            planet.Rotate(0f, 6f * dt, 0f, Space.Self);
+
+            // 별 줄기 이동 (속도는 중간에 가장 빠르다)
+            float speed = Mathf.Lerp(90f, 260f, Mathf.Sin(k * Mathf.PI));
+            Sfx.TravelSpeed(Mathf.Sin(k * Mathf.PI));
+            foreach (var lr in streaks)
+            {
+                var tr = lr.transform;
+                var pos = tr.localPosition;
+                pos.z -= speed * dt;
+                if (pos.z < -20f) pos = RandomStreakPos(rng, 400f);
+                tr.localPosition = pos;
+                float len = speed * 0.06f;
+                lr.SetPosition(0, new Vector3(0, 0, len));
+                lr.SetPosition(1, Vector3.zero);
+            }
+
+            float labelA = Mathf.Clamp01(t / 0.5f) * Mathf.Clamp01((TravelTime - t) / 0.5f);
+            travelLabel.color = new Color(0.85f, 0.93f, 1f, labelA);
+            yield return null;
+        }
+        StopCoroutine(fadeIn);
+        Sfx.TravelLoop(false);
+        Sfx.Play("land");
+
+        yield return Fade(0f, 1f, 0.35f);
+        travelLabel.gameObject.SetActive(false);
+        ReleaseTravelMats();
+        Destroy(root.gameObject);
+        travelRoot = null;
+        RenderSettings.fog = oldFog;
+        cam.farClipPlane = 900f;
+
+        EnterPlanet(p);   // 하늘·안개·땅을 다시 만든다
+        SpawnPing(probe.position, 3f);   // 착륙 먼지 링
+        UpdateCamera();
+        if (planetOverride == null)   // 엔딩 비행은 화면을 열지 않는다 (TravelTo의 설명 참고)
+        {
+            if (!inTitle && !paused) hud.SetActive(true);
+            yield return Fade(1f, 0f, 0.4f);
+        }
+        traveling = false;
+    }
+
+    void ReleaseTravelMats()
+    {
+        foreach (var m in travelMats) if (m != null) Destroy(m);
+        travelMats.Clear();
+    }
+
+    static Vector3 RandomStreakPos(System.Random rng, float z)
+    {
+        // 우주선 주변 통로를 비워 두고 바깥쪽에 흩뿌린다
+        float ang = (float)(rng.NextDouble() * Mathf.PI * 2.0);
+        float r = 9f + (float)rng.NextDouble() * 40f;   // 카메라 바로 앞을 지나가지 않게
+        return new Vector3(Mathf.Cos(ang) * r, Mathf.Sin(ang) * r * 0.6f, z + (float)rng.NextDouble() * 40f);
+    }
+}

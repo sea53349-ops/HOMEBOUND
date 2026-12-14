@@ -1,0 +1,452 @@
+using UnityEngine;
+using UnityEngine.UI;
+
+// 초반 튜토리얼: 화면 위쪽 안내 카드가 지금 할 일을 알려 주고, 그 행동을 하면 다음 단계로 넘어간다.
+// 노바 대사(Story.cs)와 따로 돈다. 단계는 세이브에 남아, 이어 할 때도 이어진다.
+public partial class GameManager
+{
+    static readonly string[] TutorialTitles = { "이동", "스캔", "채굴", "기지 건설", "화물 운반", "강화" };
+    static readonly string[] TutorialTexts =
+    {
+        "<b>WASD</b>로 탐사선을 움직이고, <b>Space</b>로 뛰어 보세요.",
+        "<b>E</b>를 누르면 주변의 광물 매장지가 드러납니다.",
+        "광물 가까이 가서 <b>좌클릭</b>을 누르고 있으면 캐져요. 캔 광석은 화물칸에 쌓입니다.",
+        "행성 중앙(착륙 지점)에서 <b>B</b>를 누르세요. 같은 행성 광석 5개가 필요합니다.",
+        "기지 근처에서 <b>F</b>를 누르면 화물이 창고에 들어가고 강화 창이 열립니다.",
+        "강화 창에서 칸을 <b>클릭</b>하거나 <b>↑↓</b>로 고르고 <b>Enter</b>로 강화하세요.",
+    };
+    // 단계 대사: 노바가 말하며 단계를 알려 준다 (카드 문구와 같은 행동을 가리킨다)
+    static readonly string[] TutorialNova =
+    {
+        "먼저 몸부터 풀어 볼까요? WASD로 저를 움직여 보세요. 방향은 당신이 정하는 거예요.",
+        "광물은 스캔해야 보여요. E를 누르면 펄스가 퍼지면서 매장지가 드러나요.",
+        "보이는 광물 가까이 가서 좌클릭을 누르고 있으면 캐요. 캔 건 화물칸에 쌓여요.",
+        "화물칸에 광석 다섯 개가 모이면 행성 중앙, 착륙 지점에서 B. 거기에 기지를 세워요.",
+        "기지 근처에서 F. 화물이 창고에 들어가고 강화 창이 열려요.",
+        "강화 창에서 칸을 누르면 바로 강화돼요. 엔진부터 올려 보죠.",
+    };
+    const string TutorialEndNova = "좋아요, 감 잡았죠? 나머지는 행성을 돌며 직접 찾아보세요.";
+    const string TutorialFarNova = "잠깐만요, 거기까지는 아직 신호가 약해요. 기지 근처로 돌아와 주세요. 튜토리얼이 끝나면 마음껏 가도 돼요.";
+    const float TutFarDist = 40f;     // 기지(착륙 지점)에서 이 거리를 넘으면 노바가 말린다
+    const float TutNearDist = 28f;    // 이 거리 안으로 돌아오면 다시 말릴 수 있게 된다
+    bool tutFarWarned;
+    const int TutorialDone = 6;   // 단계 수 = 완료 값
+
+    Text tutText;
+    Image tutBg;
+    Text hopText;                 // 행성 이동 키 안내 (큰 글씨, 잠깐 떴다 사라진다)
+    Image hopBg;
+    float hopT;
+    Vector3 tutStart;
+    bool tutStartSet;
+    int tutShownStep = -1;
+    string tutNovaPending;
+    bool TutorialNovaWaiting => tutNovaPending != null && state.Data.novaSaid[0];
+
+    void BuildTutorial(Transform H)
+    {
+        tutBg = MakePanel(H, new Vector2(0, -66), new Vector2(1000, 150), new Vector2(0.5f, 1));
+        tutBg.raycastTarget = false;
+        tutBg.gameObject.SetActive(false);
+        tutText = MakeText(H, 26, TextAnchor.MiddleCenter);
+        tutText.supportRichText = true;
+        tutText.lineSpacing = 1.1f;
+        AddSoftShadow(tutText);
+        Place(tutText.rectTransform, new Vector2(0, -66), new Vector2(960, 150), new Vector2(0.5f, 1));
+        tutText.gameObject.SetActive(false);
+
+        hopBg = MakePanel(H, new Vector2(0, 60), new Vector2(1000, 190), new Vector2(0.5f, 0.5f));
+        hopBg.raycastTarget = false;
+        hopBg.gameObject.SetActive(false);
+        hopText = MakeText(H, 34, TextAnchor.MiddleCenter);
+        hopText.supportRichText = true;
+        hopText.lineSpacing = 1.15f;
+        AddSoftShadow(hopText);
+        Place(hopText.rectTransform, new Vector2(0, 60), new Vector2(960, 190), new Vector2(0.5f, 0.5f));
+        hopText.gameObject.SetActive(false);
+
+        BuildInteractPrompt(H);
+        BuildTravelPanel(H);
+        BuildKeyGuide(H);
+    }
+
+    // 기지 근처에서 마우스 커서 옆에 뜨는 상호작용 안내: 키캡 F + 글자 (키캡은 PlayUI의 KeycapSprite로 그린다)
+    GameObject interactRoot;
+    bool interactShown;
+    Text interactLabel;
+    int interactKind = -1;   // 0 = 기지, 1 = 탐사선
+    const string BasePromptText = "<b>제출 · 강화 창 열기</b>\n<size=17><color=#9fb4c8>화물을 창고에 넣고 마우스로 강화</color></size>";
+    const string ShipPromptText = "<b>행성 이동</b>\n<size=17><color=#9fb4c8>1~5 키로 행성을 고르세요</color></size>";
+
+    void BuildInteractPrompt(Transform H)
+    {
+        interactRoot = new GameObject("InteractPrompt", typeof(RectTransform));
+        interactRoot.transform.SetParent(H, false);
+        var rt = interactRoot.GetComponent<RectTransform>();
+        rt.anchorMin = rt.anchorMax = new Vector2(0f, 0f);
+        rt.pivot = new Vector2(0f, 0.5f);
+        rt.sizeDelta = new Vector2(330f, 70f);
+
+        var key = new GameObject("Keycap", typeof(RectTransform), typeof(Image));
+        key.transform.SetParent(interactRoot.transform, false);
+        var keyImg = key.GetComponent<Image>();
+        keyImg.sprite = KeycapSprite();
+        keyImg.raycastTarget = false;
+        var krt = keyImg.rectTransform;
+        krt.anchorMin = krt.anchorMax = new Vector2(0f, 0.5f);
+        krt.pivot = new Vector2(0f, 0.5f);
+        krt.anchoredPosition = new Vector2(0f, 0f);
+        krt.sizeDelta = new Vector2(40f, 44f);
+        var kt = MakeText(key.transform, 24, TextAnchor.MiddleCenter);
+        kt.text = "F";
+        kt.color = new Color(0.12f, 0.14f, 0.18f);
+        kt.fontStyle = FontStyle.Bold;
+        var ktr = kt.rectTransform;
+        ktr.anchorMin = Vector2.zero;
+        ktr.anchorMax = Vector2.one;
+        ktr.offsetMin = new Vector2(0f, 3f);   // 키 윗면 (아래 3px은 옆면)
+        ktr.offsetMax = Vector2.zero;
+
+        interactLabel = MakeText(interactRoot.transform, 22, TextAnchor.MiddleLeft);
+        interactLabel.supportRichText = true;
+        interactLabel.lineSpacing = 1.05f;
+        interactLabel.text = BasePromptText;
+        AddSoftShadow(interactLabel);
+        var lrt = interactLabel.rectTransform;
+        lrt.anchorMin = lrt.anchorMax = new Vector2(0f, 0.5f);
+        lrt.pivot = new Vector2(0f, 0.5f);
+        lrt.anchoredPosition = new Vector2(50f, 0f);
+        lrt.sizeDelta = new Vector2(290f, 70f);
+
+        interactRoot.SetActive(false);
+    }
+
+    void FlushTutorialNova()
+    {
+        if (tutNovaPending == null || !state.Data.novaSaid[0]) return;
+        if (novaCur != null || novaQueue.Count > 0) return;
+        NovaEnqueue(tutNovaPending);
+        tutNovaPending = null;
+    }
+
+    // 커서(잠겨 있으면 화면 가운데 조준점)가 물체 위에 있는지.
+    // 예전에는 메시 전체를 감싼 상자로 봤는데, 카메라가 그 상자 안에 들어가면 어디를 보든 맞았다.
+    // 이제는 물체를 세운 원기둥(가로 반경은 실제 폭의 80%)으로 보고, 카메라가 그 안에 있으면 맞지 않는 것으로 친다.
+    const float AimMaxDist = 40f;
+    readonly System.Collections.Generic.List<MeshRenderer> aimMeshBuf = new System.Collections.Generic.List<MeshRenderer>();
+    Canvas interactCanvas;   // 안내 글 위치를 화면 크기에 맞추는 데 쓴다
+    bool AimHitsMeshes(Transform root)
+    {
+        if (root == null || cam == null) return false;
+        var meshes = aimMeshBuf;
+        root.GetComponentsInChildren(meshes);   // 매 프레임 부르므로 배열을 새로 만들지 않고 같은 목록에 담는다
+        Bounds b = default;
+        bool any = false;
+        foreach (var r in meshes)
+        {
+            if (!r.enabled || !r.gameObject.activeInHierarchy) continue;
+            if (!any) { b = r.bounds; any = true; }
+            else b.Encapsulate(r.bounds);
+        }
+        if (!any || b.size == Vector3.zero) return false;
+
+        Vector3 sp = Cursor.lockState == CursorLockMode.Locked
+            ? new Vector3(Screen.width * 0.5f, Screen.height * 0.5f, 0f)
+            : Input.mousePosition;
+        Ray ray = cam.ScreenPointToRay(sp);
+        Vector3 o = ray.origin, d = ray.direction;
+        float r2 = (b.extents.x + b.extents.z) * 0.5f * 0.8f;
+        r2 *= r2;
+        float ox = o.x - b.center.x, oz = o.z - b.center.z;
+        float A = d.x * d.x + d.z * d.z;
+        float B = 2f * (ox * d.x + oz * d.z);
+        float C = ox * ox + oz * oz - r2;
+        if (C <= 0f) return false;              // 카메라가 원기둥 안: 조준으로 치지 않는다
+        if (A < 1e-6f) return false;             // 바로 위/아래를 보는 중
+        float disc = B * B - 4f * A * C;
+        if (disc < 0f) return false;
+        float sq = Mathf.Sqrt(disc);
+        float t0 = (-B - sq) / (2f * A), t1 = (-B + sq) / (2f * A);
+        if (t1 <= 0f || t0 > AimMaxDist) return false;
+        t0 = Mathf.Max(t0, 0f);
+        float y0 = o.y + d.y * t0, y1 = o.y + d.y * t1;
+        // 원기둥 안을 지나는 동안의 높이 구간이 물체 높이와 겹쳐야 맞는다
+        return Mathf.Max(y0, y1) >= b.min.y && Mathf.Min(y0, y1) <= b.max.y;
+    }
+
+    bool AimingAtBase() => AimHitsMeshes(baseRoot);
+    bool AimingAtParked() => parkedProbe != null && AimHitsMeshes(parkedProbe.transform);
+    bool BaseTargeted() => AtBase() && AimingAtBase();
+
+    // 기지 근처에서, 커서가 기지 위에 있을 때만 보이고, 커서를 따라간다 (화면 밖으로 나가지 않게 가장자리에서 멈춘다)
+    void UpdateInteractPrompt()
+    {
+        if (interactRoot == null) return;
+        bool free = mode == Mode.Planet && probe != null && !traveling && !endingFlight && !upPanelOpen;
+        bool onBase = free && BaseTargeted();
+        bool onShip = free && !onBase && !travelPanelOpen && AimingAtParked();
+        bool show = onBase || onShip;
+        if (show != interactShown) { interactShown = show; interactRoot.SetActive(show); }
+        if (!show) return;
+        int kind = onBase ? 0 : 1;
+        if (kind != interactKind)
+        {
+            interactKind = kind;
+            interactLabel.text = kind == 0 ? BasePromptText : ShipPromptText;
+        }
+        Vector3 m = Cursor.lockState == CursorLockMode.Locked
+            ? new Vector3(Screen.width * 0.5f, Screen.height * 0.5f, 0f) : Input.mousePosition;
+        // 여백은 1080p 기준 값이라 화면 배율을 곱한다 (예전에는 그대로 써서 1080p가 아니면 위치가 어긋났다)
+        if (interactCanvas == null) interactCanvas = interactRoot.GetComponentInParent<Canvas>();
+        float sf = interactCanvas != null ? interactCanvas.scaleFactor : 1f;
+        m.x = Mathf.Min(m.x + 26f * sf, Screen.width - 330f * sf);
+        m.y = Mathf.Min(m.y + 22f * sf, Screen.height - 36f * sf);
+        interactRoot.transform.position = m;
+    }
+
+    // 1회차에 두 번째 행성이 열리면 한 번만: 1·2·3·4 키로 행성을 바로 넘어간다는 것을 알려 준다
+    void UpdateHopHint()
+    {
+        if (hopText == null) return;
+        if (hopT > 0f)
+        {
+            hopT -= Time.deltaTime;
+            if (hopT <= 0f) { hopBg.gameObject.SetActive(false); hopText.gameObject.SetActive(false); }
+        }
+        var d = state.Data;
+        if (!d.hopHintShown && d.expedition == 1 && state.IsPlanetUnlocked(1))
+        {
+            d.hopHintShown = true;
+            NovaEnqueue("다른 행성이 열렸어요. 이 행성 광석만으론 지구까지 연료가 모자라요. 탐사선 앞에서 F를 누르고 1, 2, 3, 4 키로 가요.");
+            ShowBigNotice("<size=40><b>다른 행성으로 가려면</b></size>\n"
+                + "<size=38>탐사선 앞에서 <color=#ffd76a><b>F</b></color>, 그다음 <color=#ffd76a><b>1 2 3 4</b></color></size>\n<size=26><color=#ffd76a>다른 행성에 남은 연료를 모으러 가세요</color></size>\n"
+                + "<size=24><color=#9fb4c8>행성 목록에서 열린 행성을 고르면 바로 이동합니다</color></size>", 9f);
+        }
+        else if (!d.droneHintShown && state.HasDrone)
+        {
+            d.droneHintShown = true;
+            ShowBigNotice("<size=40><b>드론 구매</b></size>\n"
+                + "<size=30>기지 밖에서 <color=#ffd76a><b>F</b></color>를 누르면 드론이 화물을 기지 창고로 날라 줍니다</size>", 12f);
+        }
+        else if (!d.areaHintShown && state.Level(Balance.Up.Signal) >= 1)
+        {
+            d.areaHintShown = true;
+            ShowBigNotice("<size=40><b>광역 채굴 구매</b></size>\n"
+                + "<size=30><color=#ffd76a><b>R</b></color>을 누르면 일정 시간 주변 광물을 한꺼번에 캡니다</size>\n"
+                + "<size=24><color=#9fb4c8>범위와 시간은 강화할수록 커지고, 쓴 뒤 30초 충전</color></size>", 12f);
+        }
+    }
+
+    // 화면 가운데의 큰 설명 카드 (한 번에 하나, 잠깐 뜨고 사라진다)
+    void ShowBigNotice(string text, float secs)
+    {
+        hopText.text = text;
+        hopBg.rectTransform.sizeDelta = new Vector2(Mathf.Clamp(hopText.preferredWidth + 80f, 760f, 1100f), 210f);
+        hopBg.gameObject.SetActive(true);
+        hopText.gameObject.SetActive(true);
+        hopT = secs;
+    }
+
+    void UpdateTutorial()
+    {
+        if (tutText == null) return;
+        if (Input.GetKeyDown(KeyCode.I) && invRoot != null) { invRoot.SetActive(!invRoot.activeSelf); Sfx.Play("ui_move", 0.6f); }   // I: 인벤토리
+        UpdateKeyGuide();
+        UpdateHopHint();
+        UpdateInteractPrompt();
+        FlushTutorialNova();
+        UpdateTravelPanel();
+        var d = state.Data;
+        if (d.tutorialVer < 1)
+        {
+            // 예전 세이브: 이미 플레이한 적이 있으면 튜토리얼을 띄우지 않는다
+            d.tutorialVer = 1;
+            if (TutorialProgressed()) d.tutorialStep = TutorialDone;
+        }
+        if (d.tutorialStep < TutorialDone && Input.GetKeyDown(KeyCode.T))
+        {
+            d.tutorialStep = TutorialDone;
+            ShowFeedback("튜토리얼을 건너뛰었습니다");
+        }
+        if (d.tutorialStep >= TutorialDone)
+        {
+            if (tutBg != null && tutBg.gameObject.activeSelf) { tutBg.gameObject.SetActive(false); tutText.gameObject.SetActive(false); }
+            return;
+        }
+
+        int step = d.tutorialStep;
+        if (step == 0 && !tutStartSet && probe != null) { tutStart = probe.position; tutStartSet = true; }
+
+        bool done = false;
+        if (step == 0) done = probe != null && Vector3.Distance(probe.position, tutStart) > 4f;
+        else if (step == 1) { foreach (bool s in d.scanned) if (s) done = true; }
+        else if (step == 2) done = TutSum(d.mined) > 0;
+        else if (step == 3) done = state.BasesBuilt >= 1;
+        else if (step == 4) done = TutSum(d.warehouse) > 0;
+        else if (step == 5) done = AnyUpgradeAboveStart();
+
+        if (done)
+        {
+            d.tutorialStep = ++step;
+            tutStartSet = false;
+            if (step >= TutorialDone)
+            {
+                tutBg.gameObject.SetActive(false);
+                tutText.gameObject.SetActive(false);
+                NovaEnqueue(TutorialEndNova);
+                ShowFeedback("튜토리얼 끝! 행성을 돌며 광물을 모으세요");
+                return;
+            }
+        }
+
+        // 튜토리얼 중 기지에서 너무 멀어지면 노바가 말린다 (한 번 말린 뒤에는 돌아올 때까지 다시 말리지 않는다)
+        if (probe != null)
+        {
+            float far = Dist(probe.position, BaseOrigin);
+            if (!tutFarWarned && far > TutFarDist) { tutFarWarned = true; NovaEnqueue(TutorialFarNova); }
+            else if (tutFarWarned && far < TutNearDist) tutFarWarned = false;
+        }
+
+        if (tutShownStep != step)
+        {
+            tutShownStep = step;
+            tutNovaPending = TutorialNova[step];   // 노바 대사는 첫 대사 뒤에, 퍼센트 대사보다 먼저 한 줄씩 넣는다
+            tutText.text = "<color=#ffd76a><size=32><b>튜토리얼 " + (step + 1) + "/" + TutorialDone + " · " + TutorialTitles[step] + "</b></size></color>\n"
+                + TutorialTexts[step] + "\n<size=18><color=#9fb4c8>T: 튜토리얼 건너뛰기</color></size>";
+            tutBg.rectTransform.sizeDelta = new Vector2(Mathf.Clamp(tutText.preferredWidth + 80f, 640f, 1100f), 150f);
+            tutBg.gameObject.SetActive(true);
+            tutText.gameObject.SetActive(true);
+        }
+    }
+
+    // 예전 세이브를 판별한다: 탐사기지를 세웠거나, 채굴·강화를 한 적이 있거나, 2회차 이상이면 이미 진행 중
+    bool TutorialProgressed()
+    {
+        var d = state.Data;
+        return state.BasesBuilt > 0 || TutSum(d.mined) > 0 || d.expedition > 1 || AnyUpgradeAboveStart();
+    }
+
+    bool AnyUpgradeAboveStart()
+    {
+        for (int i = 0; i < Balance.Upgrades.Length; i++)
+        {
+            int start = i == (int)Balance.Up.Engine || i == (int)Balance.Up.Scanner ? 1 : 0;
+            if (state.Data.levels[i] > start) return true;
+        }
+        return false;
+    }
+
+    static double TutSum(double[] a)
+    {
+        double s = 0;
+        foreach (double v in a) s += v;
+        return s;
+    }
+
+    // ---------- 처음 조작 키 안내: 모든 키를 키캡 그림으로 ----------
+    static readonly string[][] KeyGuideKeys =
+    {
+        new[] { "W", "A", "S", "D" }, new[] { "Space" }, new[] { "좌클릭" }, new[] { "E" }, new[] { "R" },
+        new[] { "F" }, new[] { "I" }, new[] { "B" }, new[] { "1", "2", "3", "4", "5" }, new[] { "Esc" },
+    };
+    static readonly string[] KeyGuideDesc =
+    {
+        "이동", "점프", "채굴 (누르고 있기)", "스캔", "광역 채굴",
+        "상호작용 (기지·탐사선)", "인벤토리", "기지 건설", "행성 이동 (탐사선 목록)", "메뉴",
+    };
+    GameObject keyGuideRoot;
+    float keyGuideT;
+
+    // 키캡 하나: 글자 길이에 맞춰 폭을 늘린다
+    RectTransform MakeKeycap(Transform parent, string label, float h)
+    {
+        var go = new GameObject("Key_" + label, typeof(RectTransform), typeof(Image));
+        go.transform.SetParent(parent, false);
+        var im = go.GetComponent<Image>();
+        im.sprite = KeycapSprite();
+        im.raycastTarget = false;
+        var rt = im.rectTransform;
+        rt.anchorMin = rt.anchorMax = new Vector2(0f, 0.5f);
+        rt.pivot = new Vector2(0f, 0.5f);
+        float w = label.Length <= 1 ? h * 0.9f : 18f * label.Length + 26f;
+        rt.sizeDelta = new Vector2(w, h);
+        var t = MakeText(go.transform, Mathf.RoundToInt(h * 0.45f), TextAnchor.MiddleCenter);
+        t.text = label;
+        t.color = new Color(0.12f, 0.14f, 0.18f);
+        t.fontStyle = FontStyle.Bold;
+        t.horizontalOverflow = HorizontalWrapMode.Overflow;
+        var tr = t.rectTransform;
+        tr.anchorMin = Vector2.zero;
+        tr.anchorMax = Vector2.one;
+        tr.offsetMin = new Vector2(0f, h * 0.08f);
+        tr.offsetMax = Vector2.zero;
+        return rt;
+    }
+
+    void BuildKeyGuide(Transform H)
+    {
+        keyGuideRoot = new GameObject("KeyGuide", typeof(RectTransform), typeof(Image));
+        keyGuideRoot.transform.SetParent(H, false);
+        var bg = keyGuideRoot.GetComponent<Image>();
+        bg.color = new Color(0.02f, 0.04f, 0.08f, 0.9f);
+        bg.raycastTarget = false;
+        var rt = bg.rectTransform;
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = new Vector2(0f, 20f);
+        rt.sizeDelta = new Vector2(1120f, 470f);
+
+        var title = MakeText(keyGuideRoot.transform, 34, TextAnchor.MiddleCenter);
+        title.supportRichText = true;
+        title.text = "<b>조작 키</b>   <size=18><color=#9fb4c8>Enter로 닫기</color></size>";
+        var trt = title.rectTransform;
+        trt.anchorMin = new Vector2(0f, 1f); trt.anchorMax = new Vector2(1f, 1f); trt.pivot = new Vector2(0.5f, 1f);
+        trt.anchoredPosition = new Vector2(0f, -14f); trt.sizeDelta = new Vector2(0f, 50f);
+
+        const float KeyH = 46f, RowH = 72f;
+        int half = (KeyGuideKeys.Length + 1) / 2;
+        for (int i = 0; i < KeyGuideKeys.Length; i++)
+        {
+            int col = i / half, row = i % half;
+            var line = new GameObject("Row" + i, typeof(RectTransform));
+            line.transform.SetParent(keyGuideRoot.transform, false);
+            var lrt = line.GetComponent<RectTransform>();
+            lrt.anchorMin = lrt.anchorMax = lrt.pivot = new Vector2(0f, 1f);
+            lrt.anchoredPosition = new Vector2(50f + col * 540f, -84f - row * RowH);
+            lrt.sizeDelta = new Vector2(520f, RowH);
+            float x = 0f;
+            foreach (var k in KeyGuideKeys[i])
+            {
+                var cap = MakeKeycap(line.transform, k, KeyH);
+                cap.anchoredPosition = new Vector2(x, 0f);
+                x += cap.sizeDelta.x + 6f;
+            }
+            var d = MakeText(line.transform, 24, TextAnchor.MiddleLeft);
+            d.text = KeyGuideDesc[i];
+            d.horizontalOverflow = HorizontalWrapMode.Overflow;
+            var drt = d.rectTransform;
+            drt.anchorMin = drt.anchorMax = drt.pivot = new Vector2(0f, 0.5f);
+            drt.anchoredPosition = new Vector2(x + 12f, 0f);
+            drt.sizeDelta = new Vector2(320f, RowH);
+        }
+        keyGuideRoot.SetActive(false);
+    }
+
+    // 새 게임 처음에 한 번 띄운다 (Enter 또는 20초 뒤 닫힘). 예전 세이브(튜토리얼을 끝낸 사람)에는 띄우지 않는다
+    void UpdateKeyGuide()
+    {
+        if (keyGuideRoot == null) return;
+        var d = state.Data;
+        if (!d.keyGuideShown)
+        {
+            d.keyGuideShown = true;
+            if (d.tutorialVer >= 1 && d.tutorialStep >= TutorialDone) return;
+            if (TutorialProgressed()) return;
+            keyGuideRoot.SetActive(true);
+            keyGuideT = 20f;
+        }
+        if (!keyGuideRoot.activeSelf) return;
+        keyGuideT -= Time.deltaTime;
+        if (keyGuideT <= 0f || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))
+            keyGuideRoot.SetActive(false);
+    }
+}
