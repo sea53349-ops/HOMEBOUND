@@ -962,6 +962,7 @@ public partial class GameManager : MonoBehaviour
         for (int i = 0; i < n; i++) cols[i] = MacroTint(pIdx, verts[i].x, verts[i].z);
         mesh.colors = cols;
         mesh.RecalculateNormals();
+        mesh.RecalculateTangents();   // 요철(노멀) 지도용 (GroundSurface.cs)
 
         var go = new GameObject("Terrain_" + def.name);
         go.AddComponent<MeshFilter>().sharedMesh = mesh;
@@ -982,6 +983,8 @@ public partial class GameManager : MonoBehaviour
             mat.EnableKeyword("_DETAIL_MULX2");
         }
         else mat.color = def.tint;
+        // 요철·반복 깨기·행성별 매끈함 (GroundSurface.cs). 지면 셰이더가 없으면 아무것도 하지 않는다
+        ApplyGroundSurface(mat, pIdx, def.mapFile, sprite != null ? sprite.texture : null);
         mr.sharedMaterial = mat;
         return go;
     }

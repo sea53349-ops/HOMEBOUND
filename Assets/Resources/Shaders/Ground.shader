@@ -1,8 +1,12 @@
-// 행성 지면 셰이더 (EnvDetail.cs). 땅과 잔돌이 함께 쓴다.
-// 기존 Standard 재질과 같은 이름의 속성(_MainTex, _Color, _DetailAlbedoMap, _Glossiness)을 쓰고, 세 가지를 더한다:
+// 행성 지면 셰이더 (EnvDetail.cs, GroundSurface.cs). 땅과 잔돌이 함께 쓴다.
+// 기존 Standard 재질과 같은 이름의 속성(_MainTex, _Color, _DetailAlbedoMap, _Glossiness)을 쓰고, 다음을 더한다:
 //  - _GrainTex: 절차로 만든 잔자갈 무늬 (회색 0.5 기준, 2배 곱). 발밑을 가까이서 봐도 땅이 뭉개져 보이지 않는다.
 //  - 정점 색: 땅은 수십 m 크기의 넓은 얼룩, 잔돌은 돌마다 다른 밝기 (0.5 기준, 2배 곱).
 //  - 정점 알파 x _EmissionColor: 결정 싹·불씨 돌의 빛.
+//  - _BumpMap: 지표 그림의 밝기를 높이로 보고 코드로 만든 요철(노멀) 지도. 햇빛이 알갱이마다 그늘을 만든다.
+//  - _GrainBump: 잔자갈 무늬로 만든 잔요철 (가까운 곳에만).
+//  - _AntiTile: 같은 그림을 돌리고 키운 두 번째 사본을 잡음(_NoiseTex)으로 섞어 24m마다 같은 무늬가 반복되는 느낌을 깬다.
+//  잔돌 재질은 요철·섞기를 쓰지 않는다 (기본값: 평평한 노멀, _AntiTile 0).
 Shader "Homebound/Ground"
 {
     Properties
@@ -17,6 +21,12 @@ Shader "Homebound/Ground"
         _MacroStrength ("Macro Strength", Range(0, 1)) = 1
         _Glossiness ("Smoothness", Range(0, 1)) = 0.08
         _EmissionColor ("Emission (x vertex alpha x2)", Color) = (0,0,0,0)
+        [Normal] _BumpMap ("Normal (from albedo)", 2D) = "bump" {}
+        _BumpScale ("Normal Strength", Range(0, 2)) = 1
+        [Normal] _GrainBump ("Grain Normal", 2D) = "bump" {}
+        _GrainBumpScale ("Grain Normal Strength", Range(0, 2)) = 0
+        _NoiseTex ("Anti-tile Noise", 2D) = "grey" {}
+        _AntiTile ("Anti-tile Mix", Range(0, 1)) = 0
     }
     SubShader
     {
@@ -30,6 +40,9 @@ Shader "Homebound/Ground"
         sampler2D _MainTex;
         sampler2D _DetailAlbedoMap;
         sampler2D _GrainTex;
+        sampler2D _BumpMap;
+        sampler2D _GrainBump;
+        sampler2D _NoiseTex;
         fixed4 _Color;
         half _GrainStrength;
         float _GrainNear;
@@ -37,6 +50,9 @@ Shader "Homebound/Ground"
         half _MacroStrength;
         half _Glossiness;
         fixed4 _EmissionColor;
+        half _BumpScale;
+        half _GrainBumpScale;
+        half _AntiTile;
 
         struct Input
         {
@@ -49,14 +65,32 @@ Shader "Homebound/Ground"
 
         void surf (Input IN, inout SurfaceOutputStandard o)
         {
-            fixed3 c = tex2D(_MainTex, IN.uv_MainTex).rgb * _Color.rgb;
+            float2 uv = IN.uv_MainTex;
+            // 반복 깨기: 37도 돌리고 0.61배로 키운 두 번째 좌표. 섞는 비율은 약 9m 크기의 잡음 얼룩
+            const float cs = 0.7986, sn = 0.6018;
+            float2 uv2 = float2(uv.x * cs - uv.y * sn, uv.x * sn + uv.y * cs) * 0.61 + float2(0.37, 0.71);
+            half mixT = 0;
+            if (_AntiTile > 0.001)
+                mixT = smoothstep(0.38, 0.62, tex2D(_NoiseTex, uv * 0.37).r) * _AntiTile;
+
+            fixed3 c = lerp(tex2D(_MainTex, uv).rgb, tex2D(_MainTex, uv2).rgb, mixT) * _Color.rgb;
             c *= tex2D(_DetailAlbedoMap, IN.uv_DetailAlbedoMap).rgb * 2.0;
             fixed3 g = tex2D(_GrainTex, IN.uv_GrainTex).rgb * 2.0;
             // 잔자갈 무늬는 2.4m마다 반복되므로 먼 언덕에서는 격자처럼 보인다: 가까운 곳에만 입히고 멀어질수록 흐리게
             half fade = saturate((_GrainFar - distance(IN.worldPos, _WorldSpaceCameraPos)) / max(_GrainFar - _GrainNear, 0.01));
             c *= lerp(fixed3(1, 1, 1), g, _GrainStrength * fade);
             c *= lerp(fixed3(1, 1, 1), IN.color.rgb * 2.0, _MacroStrength);
+
+            // 요철: 지표 그림에서 만든 노멀(두 좌표를 같은 비율로 섞는다) + 가까운 곳의 잔자갈 노멀
+            half3 n1 = UnpackScaleNormal(tex2D(_BumpMap, uv), _BumpScale);
+            half3 n2 = UnpackScaleNormal(tex2D(_BumpMap, uv2), _BumpScale);
+            half3 n = normalize(lerp(n1, n2, mixT));
+            half gb = _GrainBumpScale * fade;
+            if (gb > 0.001)
+                n = BlendNormals(n, UnpackScaleNormal(tex2D(_GrainBump, IN.uv_GrainTex), gb));
+
             o.Albedo = c;
+            o.Normal = n;
             o.Metallic = 0;
             o.Smoothness = _Glossiness;
             o.Emission = _EmissionColor.rgb * (IN.color.a * 2.0);   // 잔돌 중 결정 싹·불씨 돌만 정점 알파로 빛난다 (땅은 발광색이 검정)
