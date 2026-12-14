@@ -610,5 +610,6 @@ public partial class GameManager
     {
         SpawnGroundScatter(def, p);
         SpawnAmbientParticles(p);
+        SpawnPlanetFx(p);   // 행성별 하늘·지형 특수효과 (PlanetFx.cs)
     }
 }

@@ -33,7 +33,7 @@ public class SaveData
     public int rewardPending;                                        // 아직 고르지 않은 보상 수
     public int fuelLine;                                             // 이번 회차에 노바가 말한 연료 10% 단계 (0~10)
     public int[] runStartLevels;                                     // 이번 회차를 시작할 때의 강화 레벨 (2회차부터 연료 게이지 계산용)
-    public bool finalSeen;                                           // 4회차 엔딩(미지의 행성 → To Be Continued)을 봤는지
+    public bool finalSeen;                                           // 3회차 엔딩(미지의 행성 → 지구 귀환 → 크레딧)을 끝까지 봤는지
 
     // 새 게임 시작 레벨: 엔진과 스캐너는 1레벨로 시작한다
     static int[] StartingLevels()
@@ -77,7 +77,7 @@ public class GameState
         g.Data = d;
         int stage = g.CurrentStage;
         string run = d.expedition > 1 ? "탐사 " + d.expedition + "회차 · " : "";
-        if (d.finalSeen) return d.expedition > Balance.FinalExpedition ? "엔딩 완료 · 자유 탐사 " + d.expedition + "회차" : "엔딩 완료 (To Be Continued)";
+        if (d.finalSeen) return d.expedition > Balance.FinalExpedition ? "엔딩 완료 · 자유 탐사 " + d.expedition + "회차" : "엔딩 완료";
         if (stage >= Balance.Stages.Length) return run + "모든 단계 완료";
         return run + (stage + 1) + "/" + Balance.Stages.Length + "단계 진행 중";
     }

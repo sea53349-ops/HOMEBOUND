@@ -283,7 +283,7 @@ public static class Balance
     public const double RefineGrowth = 1.3, LavaCoreGrowth = 1.2;     // 정제 장치 × 1.3^Lv, 용암 코어 × 1.2^Lv
     public const double DrillBase = 3;      // 시추 1회 기본량 (예전 1: 강화해도 창고 숫자에 티가 안 났다)
     public const double DrillGrowth = 1.45;                           // 시추 설비(보너스): 3 × 1.45^(Lv-1) × 회차 목표 배율
-    public const int FinalExpedition = 4;            // 4회차 귀환 준비가 끝나면 미지의 행성으로 떠나며 엔딩 (To Be Continued)
+    public const int FinalExpedition = 3;            // 3회차 귀환 준비가 끝나면 미지의 행성으로 떠나 엔딩 (UnknownPlanet.cs)
     // 자유 탐사(엔딩 뒤 5회차부터): 표의 마지막 값에서 회차마다 이만큼씩 더 곱한다 (표의 3→4회차 비율과 비슷하게: 목표 ×11.4, 비용 ×20)
     public const double FreeRunGoalGrowth = 11.5;
     public const double FreeRunCostGrowth = 20;

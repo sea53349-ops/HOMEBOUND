@@ -72,8 +72,10 @@ public partial class GameManager
     void SpawnOreShatter(Deposit d)
     {
         if (d == null) return;
-        VfxPop(VfxShatterTex, d.pos + Vector3.up * 0.8f, new Vector2(3.5f, 3.5f), 0.6f, Color.white);   // 광물이 부서지는 빛
         int ore = Mathf.Clamp(d.ore, 0, OreGlow.Length - 1);
+        // 광물이 부서지는 빛: 광물 색, 반투명 (예전: 흰색 그대로라 화면이 번쩍였다)
+        Color pop = OreGlow[ore];
+        VfxPop(VfxShatterTex, d.pos + Vector3.up * 0.8f, new Vector2(3f, 3f), 0.5f, new Color(pop.r, pop.g, pop.b, 0.45f));
         Material rockMat = null;
         if (d.renderers != null)
             foreach (var r in d.renderers) if (r != null && r.sharedMaterial != null) { rockMat = r.sharedMaterial; break; }
@@ -217,7 +219,7 @@ public partial class GameManager
         main.gravityModifier = 0.9f;
         main.startSize = new ParticleSystem.MinMaxCurve(0.025f, 0.06f);
         Color c = OreGlow[ore];
-        main.startColor = new ParticleSystem.MinMaxGradient(Color.Lerp(c, Color.white, 0.55f), c);
+        main.startColor = new ParticleSystem.MinMaxGradient(new Color(c.r, c.g, c.b, 0.75f), Color.Lerp(c, Color.white, 0.2f) * new Color(1f, 1f, 1f, 0.6f));
 
         var emission = ps.emission;
         emission.enabled = false;

@@ -245,7 +245,8 @@ public static class AutoPlayBuild
         // 엔딩 뒤 자유 탐사: 엔딩 기록이 남고, 표를 넘은 회차는 목표·비용 배율이 계속 커진다
         g.Data.expedition = Balance.FinalExpedition;
         double goal4 = g.ExpScale, cost4 = g.CostExpScale;
-        ok &= Check("4회차: 표의 마지막 배율 그대로", goal4 == Balance.ExpeditionGoalMul[Balance.ExpeditionGoalMul.Length - 1]);
+        // 마지막 회차(FinalExpedition)는 표에서 자기 회차 칸의 배율을 쓴다 (회차 표가 더 길어도 된다: 남는 칸은 자유 탐사 초반이 쓴다)
+        ok &= Check("마지막 회차: 표의 자기 회차 배율 그대로", goal4 == Balance.ExpeditionGoalMul[Mathf.Min(Balance.FinalExpedition, Balance.ExpeditionGoalMul.Length) - 1]);
         g.Data.finalSeen = true;
         g.CompleteExpedition();
         ok &= Check("자유 탐사: 5회차가 되고 엔딩 기록 유지", g.Data.expedition == Balance.FinalExpedition + 1 && g.Data.finalSeen && g.IsFreeRun);

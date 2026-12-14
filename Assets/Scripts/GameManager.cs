@@ -228,11 +228,11 @@ public partial class GameManager : MonoBehaviour
 
     // 행성별 조명: 해 색·세기·각도, 하늘/수평/바닥 환경광 (행성마다 공기가 다르게 느껴지도록)
     static readonly Color[] SunColor = { new Color(1f, 0.96f, 0.9f), new Color(0.85f, 0.93f, 1f), new Color(0.95f, 0.85f, 1f), new Color(1f, 0.72f, 0.5f) };
-    static readonly float[] SunIntensity = { 1.15f, 1.1f, 1.0f, 0.95f };
+    static readonly float[] SunIntensity = { 1.15f, 1.1f, 0.6f, 0.95f };   // 크리스탈 행성은 어둡게: 결정·광물의 빛과 번개가 돋보이게 (PlanetFx.cs)
     static readonly Vector3[] SunEuler = { new Vector3(38, -40, 0), new Vector3(30, -60, 0), new Vector3(45, 20, 0), new Vector3(26, -20, 0) };
-    static readonly Color[] AmbSky = { new Color(0.44f, 0.44f, 0.48f), new Color(0.42f, 0.52f, 0.68f), new Color(0.44f, 0.32f, 0.58f), new Color(0.38f, 0.22f, 0.2f) };
-    static readonly Color[] AmbEquator = { new Color(0.32f, 0.31f, 0.32f), new Color(0.32f, 0.4f, 0.5f), new Color(0.32f, 0.24f, 0.42f), new Color(0.34f, 0.18f, 0.12f) };
-    static readonly Color[] AmbGround = { new Color(0.17f, 0.16f, 0.15f), new Color(0.18f, 0.22f, 0.28f), new Color(0.15f, 0.1f, 0.19f), new Color(0.36f, 0.13f, 0.05f) };
+    static readonly Color[] AmbSky = { new Color(0.44f, 0.44f, 0.48f), new Color(0.42f, 0.52f, 0.68f), new Color(0.28f, 0.2f, 0.38f), new Color(0.38f, 0.22f, 0.2f) };
+    static readonly Color[] AmbEquator = { new Color(0.32f, 0.31f, 0.32f), new Color(0.32f, 0.4f, 0.5f), new Color(0.2f, 0.15f, 0.27f), new Color(0.34f, 0.18f, 0.12f) };
+    static readonly Color[] AmbGround = { new Color(0.17f, 0.16f, 0.15f), new Color(0.18f, 0.22f, 0.28f), new Color(0.1f, 0.07f, 0.13f), new Color(0.36f, 0.13f, 0.05f) };
     // 광석 단단함: 채굴 시간 배율 (청색 1.0 → 금빛 1.6 → 보라 2.2 → 용암 2.8)
     static readonly float[] OreHardness = { 1.3f, 1.5f, 2.1f, 2.8f };   // 파랑 < 노랑 < 보라 < 빨강 (사용자: 더 단단하게)   // 단계가 뒤로 갈수록 단단하지만 2~4단계는 조금 빨라졌다
     static readonly Color[] OreGlow = { new Color(0.3f, 0.75f, 1f), new Color(1f, 0.78f, 0.3f), new Color(0.85f, 0.45f, 1f), new Color(1f, 0.62f, 0.3f) };   // 용암 광석: 녹슨 땅과 구분되게 밝게
@@ -475,6 +475,7 @@ public partial class GameManager : MonoBehaviour
         UpdateCamera();
         HbOreMarksUpdate();   // 새 UI 설정 '광물 모양 표시': 드러난 광물 위의 종류별 표식 (HbOreMarks.cs)
         UpdateEnvDetail();   // 대기 파티클 상자가 플레이어를 따라간다 (EnvDetail.cs)
+        UpdatePlanetFx();    // 오로라·번개·화산 분출 (PlanetFx.cs)
         UpdateUI();
         UpdateReturnMarker();
         UpdateDrone(Time.deltaTime);
@@ -1315,6 +1316,7 @@ public partial class GameManager : MonoBehaviour
                 PlaceBottomOnGround(go, pos.x, pos.z, -0.3f);
                 AddObstacle(go);
                 rockPos.Add(pos);
+                decorSpawned.Add((k, go.transform));   // 행성 특수효과가 쓴다: 결정 발광, 용암 분출구 (PlanetFx.cs)
             }
         }
     }
@@ -2056,7 +2058,7 @@ public partial class GameManager : MonoBehaviour
         {
             if (d.glow == null || !d.glow.enabled) continue;
             float s = OreGlowScale[Mathf.Clamp(d.ore, 0, OreGlowScale.Length - 1)];
-            d.glow.intensity = (1.7f + 0.35f * Mathf.Sin(Time.time * 2.5f + d.index)) * s;
+            d.glow.intensity = (1.7f + 0.35f * Mathf.Sin(Time.time * 2.5f + d.index)) * s * (planetIndex == 2 ? CrystalOreGlowBoost : 1f);
         }
     }
 
@@ -2189,7 +2191,7 @@ public partial class GameManager : MonoBehaviour
         foreach (var kv in oreMats)
         {
             int o = Mathf.Clamp(kv.Key, 0, OreGlow.Length - 1);
-            Color c = OreGlow[o] * (k * OreGlowScale[o]);
+            Color c = OreGlow[o] * (k * OreGlowScale[o] * (planetIndex == 2 ? CrystalOreGlowBoost : 1f));
             foreach (var m in kv.Value)
             {
                 if (m == null) continue;
@@ -2297,8 +2299,9 @@ public partial class GameManager : MonoBehaviour
             var col = sparks.colorOverLifetime;
             col.enabled = true;
             var g = new Gradient();
-            g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(new Color(1f, 0.7f, 0.3f), 1f) },
-                      new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0f, 1f) });
+            // 색은 광물 색(시작 색)을 그대로 두고 흐려지기만 한다. 예전: 흰색 → 주황으로 바뀌어 어느 광물이든 하얗게 번쩍였다
+            g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                      new[] { new GradientAlphaKey(0.7f, 0f), new GradientAlphaKey(0.45f, 0.5f), new GradientAlphaKey(0f, 1f) });
             col.color = g;
             var pr = go.GetComponent<ParticleSystemRenderer>();
             pr.sharedMaterial = SparkMat();
@@ -2310,7 +2313,8 @@ public partial class GameManager : MonoBehaviour
         sparks.transform.rotation = Quaternion.LookRotation(Vector3.up);
         var mainM = sparks.main;
         Color oc = OreGlow[Mathf.Clamp(d.ore, 0, OreGlow.Length - 1)];
-        mainM.startColor = new ParticleSystem.MinMaxGradient(Color.white, Color.Lerp(oc, Color.white, 0.3f));
+        // 캐는 광물 색의 반투명 불꽃 (흰색이 섞이면 너무 밝았다)
+        mainM.startColor = new ParticleSystem.MinMaxGradient(new Color(oc.r, oc.g, oc.b, 0.85f), Color.Lerp(oc, Color.white, 0.15f) * new Color(1f, 1f, 1f, 0.7f));
         // 새 UI: 가까이서 캘 때 불꽃이 카메라를 덮지 않게 카메라 반대쪽 위로 튀게 하고 수를 줄인다 (HbStaging.cs)
         sparks.Emit(HbDebrisAim(sparks, d.pos, 18));
     }
@@ -3118,6 +3122,14 @@ public partial class GameManager : MonoBehaviour
     {
         endingFlight = true;
         Sfx.StopAmbience();
+        // 마지막 회차(3회차)를 처음 끝냈을 때: 지구 대신 신호 좌표의 미지의 행성으로 간다 → 엔딩 (FinalEnding).
+        // 엔딩을 이미 본 세이브(자유 탐사)는 다른 회차처럼 지구로 귀환해 탐사 결과 화면으로 간다
+        if (state.IsFinalExpedition && !state.Data.finalSeen)
+        {
+            yield return LiftoffSequence();   // 이륙 대사: "신호 좌표로 출발!" (Story.cs)
+            yield return FinalEnding();
+            yield break;
+        }
         // 엔딩 칸의 ???가 '지구로 귀환'으로 바뀌고, 비행 뒤 타이틀로 돌아간다
         // 귀환 비행의 목적지는 1번 행성이 아니라 VARCO로 만든 지구 모델 (Models/planet_earth.glb)
         var earthTask = LoadGlbTemplate("Models/planet_earth.glb", 40f);
@@ -3125,41 +3137,22 @@ public partial class GameManager : MonoBehaviour
         var earth = earthTask.IsFaulted ? null : earthTask.Result;
         var earthMats = FixEarthMaterials(earth);
         yield return LiftoffSequence();   // 스토리: 기지 옆 탐사선이 이륙하는 장면 + 노바의 대사 (Story.cs)
-        // 4회차도 먼저 지구로 돌아간다. 미지의 행성은 지구에서 '다음 탐사'로 떠날 때 간다 (UnknownPlanetEnding)
         yield return TravelTo(0, "지구로 귀환", earth);
         UnloadEarthReturnScene();   // 지구 귀환 전용 씬을 내린다 (조명은 EnterPlanet이 이미 행성 것으로 되돌렸다)
         if (earth != null) Destroy(earth);
         foreach (var em in earthMats) if (em != null) Destroy(em);   // 지구 재질도 함께 해제한다 (비행 중 쓴 복제본은 이미 사라졌다)
-        // 4회차를 처음 끝냈을 때만: 다음 탐사 화면 없이 바로 미지의 행성 엔딩.
-        // 엔딩을 이미 본 세이브(자유 탐사)는 다른 회차처럼 탐사 결과 화면으로 간다 (예전에는 엔딩만 되풀이됐다)
-        if (state.IsFinalExpedition && !state.Data.finalSeen) { yield return FinalEnding(); yield break; }
         OpenExpeditionPanel();
         ClearFade();             // 비행이 검은 화면으로 끝났다: 결과 창을 띄운 뒤에 걷는다 (행성·HUD가 먼저 비치지 않게)
-        // 지구 도착: 1~3회차는 에너지가 더 필요하다 → 다음 회차, 4회차는 다음 탐사지가 미지의 행성 (Prestige.cs)
+        // 지구 도착: 1~2회차는 에너지가 더 필요하다 → 다음 회차 (Prestige.cs)
     }
 
-    // 4회차 엔딩: 지구 귀환 → 검은 화면에서 노바와 대화 → 미지의 행성으로 비행 → 감사 문구 → 타이틀
-    // 다른 화면(탐사 준비·크레딧·To Be Continued)은 거치지 않는다
+    // 3회차 엔딩: 미지의 행성으로 비행 → 미지의 행성 무대(신호탑 셋 → 앞선 탐사대의 기록) → 지구 귀환 → 노바 → 크레딧 → 자유 탐사
+    // 다른 화면(탐사 준비)은 거치지 않는다. 무대 도중에 끄면 엔딩은 본 것으로 치지 않는다: 이어하면 5를 눌러 다시 떠난다
     System.Collections.IEnumerator FinalEnding()
     {
-        state.Data.finalSeen = true;
-        state.Save();
         hud.SetActive(false);
 
-        // 1) 검은 화면에서 노바와 대화 (노바 대화창은 페이드 위에 뜬다)
-        if (fadeImage != null && fadeImage.color.a < 0.99f) yield return Fade(fadeImage.color.a, 1f, 1.2f);   // 귀환 비행이 이미 검게 끝났으면 그대로 둔다
-        NovaSayNow("지구에 도착했어요. …불빛은 다 들어왔는데, 조용하네요.", 3f);
-        NovaEnqueue("그 신호 좌표, 지도에 없는 곳이에요. 연료는 가득이에요.");
-        NovaEnqueue("이번엔 정말 가요. 같이 가 주실 거죠?");
-        float waited = 0f;
-        while ((novaCur != null || novaQueue.Count > 0) && waited < 90f)
-        {
-            waited += Time.unscaledDeltaTime;
-            yield return null;
-        }
-        HideNova();
-
-        // 2) 미지의 행성으로 비행 (TravelSequence가 검게 → 비행 → 밝아짐을 처리한다)
+        // 1) 미지의 행성으로 비행 (이 장면이 엔딩으로 가는 장면이다)
         var unknownTask = LoadGlbTemplate("Models/planet_unknown.glb", 40f);
         yield return new WaitUntil(() => unknownTask.IsCompleted);
         var planet = !unknownTask.IsFaulted && unknownTask.Result != null ? unknownTask.Result : MakeUnknownPlanet();
@@ -3167,9 +3160,39 @@ public partial class GameManager : MonoBehaviour
         UnloadEarthReturnScene();
         if (planet != null) Destroy(planet);
 
-        // 3) 감사 문구 → 마지막으로 To Be Continued (이어질 이야기 예고) → 타이틀
+        // 2) 미지의 행성 무대 (UnknownPlanet.cs). 검은 화면으로 끝난다
+        yield return UnknownPlanetStage();
+        traveling = false;
+
+        // 3) 지구로 귀환
+        var earthTask = LoadGlbTemplate("Models/planet_earth.glb", 40f);
+        yield return new WaitUntil(() => earthTask.IsCompleted);
+        var earth = earthTask.IsFaulted ? null : earthTask.Result;
+        var earthMats = FixEarthMaterials(earth);
+        yield return TravelTo(0, "지구로 귀환", earth);
+        UnloadEarthReturnScene();
+        if (earth != null) Destroy(earth);
+        foreach (var em in earthMats) if (em != null) Destroy(em);
+        hud.SetActive(false);
+
+        // 4) 검은 화면에서 노바의 마지막 대사 (노바 대화창은 페이드 위에 뜬다)
+        if (fadeImage != null && fadeImage.color.a < 0.99f) yield return Fade(fadeImage.color.a, 1f, 1.2f);
+        NovaSayNow("지구 도착. …이번엔 경보가 아니라 환영 인사가 들려요.", 3f);
+        NovaEnqueue("하모니 호 이야기도 전했어요. 지구가 그 행성에 이름을 붙이기로 했대요. '귀향'이래요.");
+        NovaEnqueue("412일 동안 아무것도 못 찾던 탐사였는데, 집을 찾았네요. 같이 와 줘서 고마워요.");
+        float waited = 0f;
+        while ((novaCur != null || novaQueue.Count > 0) && waited < 90f)
+        {
+            waited += Time.unscaledDeltaTime;
+            yield return null;
+        }
+        HideNova();
+        state.Data.finalSeen = true;   // 엔딩을 끝까지 봤다
+        state.Save();
+
+        // 5) 크레딧 → 감사 문구 → 타이틀
+        yield return CreditsRoll();
         yield return ThanksCard("Thank You for Playing", 3f);
-        yield return ThanksCard("To Be Continued", 4f);
         // 엔딩 뒤 자유 탐사: 이 세이브를 5회차로 넘겨 둔다. 이어하기를 하면 강화·기지가 이어진 채로 계속 캘 수 있다
         double gain = state.CompleteExpedition();
         GameLog.Write("마지막 엔딩 끝: 항성 데이터 +" + gain + " → 자유 탐사 " + state.Data.expedition + "회차");

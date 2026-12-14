@@ -258,7 +258,8 @@ namespace HbUiKit
         {
             for (int i = 0; i < count; i++)
             {
-                Color c = festive ? FestiveColors[i % FestiveColors.Length] : Color.Lerp(color, Color.white, Rand(0f, 0.5f));
+                // 일반 불꽃은 받은 색에 흰색을 조금만 섞고 반투명으로 (채굴 불꽃이 너무 밝았다)
+                Color c = festive ? FestiveColors[i % FestiveColors.Length] : HbUI.A(Color.Lerp(color, Color.white, Rand(0f, 0.15f)), 0.7f);
                 Image img = HbUI.Img("spark", HbHud.FxLayer, HbSprites.Dot, c);
                 img.raycastTarget = false;
                 RectTransform rt = img.rectTransform;
@@ -275,7 +276,7 @@ namespace HbUiKit
                     rt.anchoredPosition = local + dir * o + new Vector2(0f, -fall * k * k);
                     float s = 1f - k * 0.6f;
                     rt.localScale = new Vector3(s, s, 1f);
-                    img.color = HbUI.A(c, 1f - Mathf.Pow(k, 3f));
+                    img.color = HbUI.A(c, c.a * (1f - Mathf.Pow(k, 3f)));
                 }, () => HbUI.Kill(rt.gameObject), HbEase.Linear);
             }
         }

@@ -44,7 +44,7 @@ public partial class GameManager
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
         RefreshExpeditionUI();
-        departLabel.text = "다음 탐사 출발";   // 4회차는 이 화면을 거치지 않고 바로 마지막 엔딩으로 간다 (GameManager.EndingSequence)
+        departLabel.text = "다음 탐사 출발";   // 마지막 회차(3회차)는 이 화면을 거치지 않고 미지의 행성 엔딩으로 간다 (GameManager.EndingSequence)
         var es = UnityEngine.EventSystems.EventSystem.current;
         if (es != null) es.SetSelectedGameObject(departBtn.gameObject);
     }

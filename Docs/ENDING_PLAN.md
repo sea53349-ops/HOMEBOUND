@@ -32,3 +32,13 @@
 - 새 광물 이름·색, 옛 탐사선 이름, 옛 AI 이름
 - 미지의 행성에서 강화가 필요한지 (필요 없으면 창고 광물로 신호탑 복구)
 - 크레딧 내용
+
+## 구현 (2026-12-14)
+- `Balance.FinalExpedition = 3`. 3회차 귀환 준비 후 5 → 이륙("신호 좌표로 출발!") → **미지의 행성으로 비행 (엔딩으로 가는 장면)**
+- 미지의 행성 무대 `Assets/Scripts/UnknownPlanet.cs`: 행성 맵과 떨어진 하늘 위(y 9000)에 따로 만드는 짧은 무대.
+  상호작용 키(F) 길게 눌러 신호탑 셋 복구 → 언덕 너머 앞선 탐사대(하모니 호) 잔해에서 기록 열기 → 노바 대사
+- 이어서 지구 귀환 → 노바 마지막 대사 → 크레딧(`CreditsRoll`) → Thank You for Playing → 자유 탐사(4회차~) → 타이틀
+- `finalSeen`은 엔딩을 끝까지 본 뒤에 켠다. 무대 도중에 끄면 이어하기 뒤 5를 눌러 다시 떠난다
+- 그림·모델: 지면 `Art/surface_unknown_v1.png` (Gemini 나노바나나3), `Models/unknown_pylon.glb`·`unknown_wreck.glb`
+  (Gemini 컨셉 → VARCO Generate3D, PBR 2048). 신호탑·탐사선 잔해·행성 모델은 기존 파일
+- 남은 일 (게임플레이 담당): 회차 배율 표(`ExpeditionGoalMul`·`ExpeditionCostMul`·`EvolveCapByRun`)는 아직 4칸. 3회차 마무리에 맞춘 상한 재분배
