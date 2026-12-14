@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.UI;
+using HbUiKit;
 
 // 탐사선 앞에서 F를 누르면 열리는 행성 이동 목록 (화면 가운데). 1~4는 행성, 5는 지구 귀환 (HandleEndingKey)
 public partial class GameManager
@@ -17,7 +18,7 @@ public partial class GameManager
     const float TravelPanelW = 560f;
     const float TravelPad = 16f;
     const float TravelHeadH = 44f;
-    const float TravelRowH = 72f;
+    static float TravelRowH => HbTheme.FontScale > 1.01f ? 84f : 72f;   // 글자 크기 '크게'에서는 줄을 키운다
     const float TravelRowGap = 8f;
     const float TravelListMaxH = 600f;   // 줄이 더 늘어나면 이 높이에서 멈추고 스크롤한다
     static readonly string[] TravelIconPaths =
@@ -45,7 +46,7 @@ public partial class GameManager
         rt.sizeDelta = new Vector2(TravelPanelW, panelH);
 
         // 머리글 + 강조선
-        var title = MakeText(shipListRoot.transform, 24, TextAnchor.MiddleLeft);
+        var title = MakeText(shipListRoot.transform, HbTheme.Px(24), TextAnchor.MiddleLeft);
         title.supportRichText = true;
         title.text = "<b>행성 이동</b>   <size=17><color=" + HbHolo.TxtSub + ">숫자 키로 출발 · Esc 닫기</color></size>";
         var tr = title.rectTransform;
@@ -134,7 +135,7 @@ public partial class GameManager
             ki.sprite = KeycapSprite();
             ki.raycastTarget = false;
             PlaceRect(ki.rectTransform, new Vector2(12f, 0f), new Vector2(30f, 34f), new Vector2(0f, 0.5f));
-            var kt = MakeText(key.transform, 20, TextAnchor.MiddleCenter);
+            var kt = MakeText(key.transform, HbTheme.Px(20), TextAnchor.MiddleCenter);
             kt.text = k < rows - 1 ? (k + 1).ToString() : EndingKeyNumber.ToString();
             kt.color = new Color(0.12f, 0.14f, 0.18f);
             kt.fontStyle = FontStyle.Bold;
@@ -157,18 +158,30 @@ public partial class GameManager
             travelRowIcon[k] = ii;
 
             // 이름 (가운데 왼쪽), 상태 표 (오른쪽)
-            travelRowText[k] = MakeText(row.transform, 23, TextAnchor.MiddleLeft);
+            travelRowText[k] = MakeText(row.transform, HbTheme.Px(23), TextAnchor.MiddleLeft);
             travelRowText[k].supportRichText = true;
             var trt = travelRowText[k].rectTransform;
             trt.anchorMin = Vector2.zero;
             trt.anchorMax = Vector2.one;
             trt.offsetMin = new Vector2(124f, 0f);
             trt.offsetMax = new Vector2(-150f, 0f);
-            travelRowTag[k] = MakeText(row.transform, 17, TextAnchor.MiddleRight);
+            travelRowTag[k] = MakeText(row.transform, HbTheme.Px(17), TextAnchor.MiddleRight);
             travelRowTag[k].supportRichText = true;
-            PlaceRect(travelRowTag[k].rectTransform, new Vector2(-16f, 0f), new Vector2(150f, 30f), new Vector2(1f, 0.5f));
+            PlaceRect(travelRowTag[k].rectTransform, new Vector2(-16f, 0f), new Vector2(150f, 30f * HbTheme.FontScale), new Vector2(1f, 0.5f));
         }
         shipListRoot.SetActive(false);
+    }
+
+    // 글자 크기 설정이 바뀌었다 (HbMenus.cs HbFontChanged): 같은 자리에 새 크기로 다시 만든다
+    void RebuildTravelPanel()
+    {
+        if (shipListRoot == null) return;
+        var parent = shipListRoot.transform.parent;
+        int index = shipListRoot.transform.GetSiblingIndex();
+        Destroy(shipListRoot);
+        shipListRoot = null;
+        BuildTravelPanel(parent);
+        shipListRoot.transform.SetSiblingIndex(index);
     }
 
     void ToggleTravelPanel()

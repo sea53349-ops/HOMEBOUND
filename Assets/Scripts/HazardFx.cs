@@ -542,6 +542,7 @@ public partial class GameManager
     {
         if (kind < 0 || kind >= hazardIntroShown.Length || hazardIntroShown[kind]) return;
         hazardIntroShown[kind] = true;
+        hazardIntroUntil = Time.time + 7f;   // 큰 안내가 떠 있는 동안 위쪽 경고 띠는 숨긴다 (Hazard.cs)
         ShowBigNotice("<size=40><b><color=#ff8a70>" + Balance.HazardNames[kind] + " 접근</color></b></size>\n"
             + "<size=28>" + Balance.HazardEffects[kind] + "</size>\n"
             + "<size=26><color=#ffd76a>" + Balance.HazardAvoid[kind] + "</color></size>", 7f);

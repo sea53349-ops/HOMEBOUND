@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
+using HbUiKit;
 
 // 강화 창 (새 UI): 기지 근처에서 F를 누르면 전체 화면으로 띄우는 "빌드" 화면.
 //  - 탐사선 강화는 왼쪽, 탐사기지 강화는 오른쪽 패널에 놓인다. 두 패널은 각자 틀(HbHolo.Panel) 안에 줄을 쌓는다.
@@ -24,8 +25,11 @@ public partial class GameManager
     const float BuildColGap = 40f;     // 두 패널 사이
     const float BuildPad = 16f;        // 패널 안쪽 여백
     const float BuildHeadH = 44f;      // 패널 머리글 높이
-    const float BuildRowH = 84f;       // 줄 카드 높이
-    const float BuildRowGap = 8f;      // 줄 사이
+    // 줄 카드 높이·줄 사이: 설정의 '글자 크기: 크게'(1.2배)에서는 카드를 키우고 간격을 줄여 같은 화면에 들어가게 한다
+    static bool BuildLarge => HbTheme.FontScale > 1.01f;
+    static float BuildRowH => BuildLarge ? 96f : 84f;
+    static float BuildRowGap => BuildLarge ? 6f : 8f;
+    static int BF(int size) => HbTheme.Px(size);   // 글자 크기 설정을 따르는 글자 크기
     const float BuildTopY = 136f;      // 화면 위에서 패널 윗변까지
 
     void HbBuildEnsure()
@@ -68,7 +72,7 @@ public partial class GameManager
         // 제목 패널
         var head = HbHolo.BuildPanel(dim.transform, "Header");
         PlaceRect(head.rectTransform, new Vector2(0, -36), new Vector2(1000, 80), new Vector2(0.5f, 1f));
-        var title = MakeText(head.transform, 40, TextAnchor.MiddleCenter);
+        var title = MakeText(head.transform, BF(40), TextAnchor.MiddleCenter);
         title.supportRichText = true;
         title.text = "<b>강화</b>   <size=21><color=" + HbHolo.TxtSub + ">한 번 누르면 설명 · 같은 칸을 다시 누르면 강화 · ↑↓ Enter · Esc 닫기</color></size>";
         HbHolo.Inset(title.rectTransform, 12f);
@@ -84,7 +88,7 @@ public partial class GameManager
             PlaceRect(col.rectTransform, new Vector2(x, -BuildTopY), new Vector2(BuildColW, colH), new Vector2(0.5f, 1f));
 
             // 머리글: 이름 + 아래 강조선
-            var ht = MakeText(col.transform, 26, TextAnchor.MiddleLeft);
+            var ht = MakeText(col.transform, BF(26), TextAnchor.MiddleLeft);
             ht.supportRichText = true;
             ht.text = "<b>" + (c == 0 ? "탐사선" : "탐사기지") + "</b>  <size=17><color=" + HbHolo.TxtSub + ">"
                     + (c == 0 ? probeRows : baseRows) + "종</color></size>";
@@ -119,7 +123,7 @@ public partial class GameManager
         // 아래 설명 패널 (칸 위에 올리거나 고르면 그 강화의 설명)
         var info = HbHolo.BuildPanel(dim.transform, "Info");
         PlaceRect(info.rectTransform, new Vector2(0, 36), new Vector2(BuildColW * 2f + BuildColGap, 104), new Vector2(0.5f, 0f));
-        hbBuildInfo = MakeText(info.transform, 24, TextAnchor.MiddleCenter);
+        hbBuildInfo = MakeText(info.transform, BF(24), TextAnchor.MiddleCenter);
         hbBuildInfo.supportRichText = true;
         HbHolo.Inset(hbBuildInfo.rectTransform, 18f);
 
@@ -159,18 +163,18 @@ public partial class GameManager
         hbBuildIcon[k] = ii;
 
         // 이름 · 레벨 (왼쪽), 상태 표 (오른쪽 위), 비용 + 광물 (오른쪽 아래)
-        hbBuildName[k] = MakeText(go.transform, 24, TextAnchor.UpperLeft);
+        hbBuildName[k] = MakeText(go.transform, BF(24), TextAnchor.UpperLeft);
         hbBuildName[k].supportRichText = true;
-        PlaceRect(hbBuildName[k].rectTransform, new Vector2(92f, -10f), new Vector2(330f, 34f), new Vector2(0f, 1f));
-        hbBuildLv[k] = MakeText(go.transform, 19, TextAnchor.LowerLeft);
+        PlaceRect(hbBuildName[k].rectTransform, new Vector2(92f, -8f), new Vector2(330f, 34f * HbTheme.FontScale), new Vector2(0f, 1f));
+        hbBuildLv[k] = MakeText(go.transform, BF(19), TextAnchor.LowerLeft);
         hbBuildLv[k].supportRichText = true;
-        PlaceRect(hbBuildLv[k].rectTransform, new Vector2(92f, 10f), new Vector2(330f, 30f), new Vector2(0f, 0f));
-        hbBuildTag[k] = MakeText(go.transform, 16, TextAnchor.UpperRight);
+        PlaceRect(hbBuildLv[k].rectTransform, new Vector2(92f, 8f), new Vector2(330f, 30f * HbTheme.FontScale), new Vector2(0f, 0f));
+        hbBuildTag[k] = MakeText(go.transform, BF(16), TextAnchor.UpperRight);
         hbBuildTag[k].supportRichText = true;
-        PlaceRect(hbBuildTag[k].rectTransform, new Vector2(-14f, -10f), new Vector2(180f, 24f), new Vector2(1f, 1f));
-        hbBuildCost[k] = MakeText(go.transform, 24, TextAnchor.LowerRight);
+        PlaceRect(hbBuildTag[k].rectTransform, new Vector2(-14f, -8f), new Vector2(190f, 24f * HbTheme.FontScale), new Vector2(1f, 1f));
+        hbBuildCost[k] = MakeText(go.transform, BF(24), TextAnchor.LowerRight);
         hbBuildCost[k].supportRichText = true;
-        PlaceRect(hbBuildCost[k].rectTransform, new Vector2(-50f, 8f), new Vector2(170f, 34f), new Vector2(1f, 0f));
+        PlaceRect(hbBuildCost[k].rectTransform, new Vector2(-50f, 6f), new Vector2(170f, 34f * HbTheme.FontScale), new Vector2(1f, 0f));
         var oim = HbHolo.Child(go.transform, "Ore");
         oim.preserveAspect = true;
         PlaceRect(oim.rectTransform, new Vector2(-14f, 12f), new Vector2(28f, 28f), new Vector2(1f, 0f));
@@ -211,6 +215,17 @@ public partial class GameManager
         if (hbUpMap != null && (hbBuildSel < 0 || hbBuildSel >= hbUpMap.Length)) hbBuildSel = 0;
         HbBuildInfoFor(hbBuildSel);
         HbBuildRefresh();
+    }
+
+    // 글자 크기 설정이 바뀌었다 (HbMenus.cs HbFontChanged): 새 크기로 다시 만든다. 떠 있었으면 바로 다시 띄운다
+    void HbBuildRebuild()
+    {
+        if (hbBuildRoot == null) return;
+        bool was = hbBuildShown;
+        Destroy(hbBuildRoot);
+        hbBuildRoot = null;
+        hbBuildShown = false;
+        if (was) HbBuildShow();
     }
 
     void HbBuildHide()

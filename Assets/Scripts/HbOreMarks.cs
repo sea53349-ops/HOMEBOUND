@@ -15,9 +15,9 @@ public partial class GameManager
     public static float HbMarkRange = 80f;        // 이 거리 안의 광물에만 표식을 띄운다(m)
     public static float HbMarkFade = 20f;         // 끝 거리에서 이만큼 앞부터 흐려진다(m)
     public static float HbMarkHeight = 1.9f;      // 광물 바닥에서 표식 가운데까지의 높이(m)
-    public static float HbMarkSizeNear = 0.42f;   // 가까울 때의 크기(m)
-    public static float HbMarkSizeFar = 1.7f;     // 멀 때의 최대 크기(m)
-    public static float HbMarkSizePerMeter = 0.03f;   // 거리 1m마다 커지는 크기
+    public static float HbMarkSizeNear = 0.36f;   // 가까울 때의 크기(m)
+    public static float HbMarkSizeFar = 0.95f;    // 멀 때의 최대 크기(m) (1.7이면 하늘에 큰 흰 마름모가 떠 보였다)
+    public static float HbMarkSizePerMeter = 0.018f;  // 거리 1m마다 커지는 크기
 
     const int HbMarkMax = 128;    // 한 번에 그리는 표식 수의 상한
     const int HbMarkCell = 64;    // 표식 한 칸의 크기(px). 2x2로 한 장에 담는다
@@ -114,7 +114,14 @@ public partial class GameManager
         return true;
     }
 
-    // 표식 네 개를 2x2로 그린 그림: 흰 도형 + 어두운 테두리. 칸 순서는 광물 번호(0 왼쪽 아래, 1 오른쪽 아래, 2 왼쪽 위, 3 오른쪽 위)
+    // 광물 색 (청색 결정, 금빛 광석, 보라 성운 결정, 용암 결정): 표식 속을 반투명하게 채운다
+    static readonly Color32[] HbMarkOreCol =
+    {
+        new Color32(90, 175, 255, 255), new Color32(255, 200, 70, 255), new Color32(185, 115, 255, 255), new Color32(255, 120, 50, 255),
+    };
+
+    // 표식 네 개를 2x2로 그린 그림: 흰 윤곽선 + 광물 색 반투명 속 + 바깥 옅은 그늘.
+    // 칸 순서는 광물 번호(0 왼쪽 아래, 1 오른쪽 아래, 2 왼쪽 위, 3 오른쪽 위)
     static Texture2D HbOreMarkTexture()
     {
         const int S = HbMarkCell;
@@ -123,20 +130,28 @@ public partial class GameManager
         tex.wrapMode = TextureWrapMode.Clamp;
         tex.filterMode = FilterMode.Trilinear;
         var px = new Color32[S * 2 * S * 2];
-        const float Outline = 5f;   // 테두리 두께(px)
+        const float Line = 4.5f;   // 흰 윤곽선 두께(px)
+        const float Halo = 4f;     // 바깥 그늘 폭(px): 밝은 얼음 땅에서도 윤곽이 읽히게
         for (int k = 0; k < 4; k++)
         {
             int ox = (k & 1) * S, oy = (k >> 1) * S;
+            Color oc = HbMarkOreCol[k];
             for (int y = 0; y < S; y++)
             {
                 for (int x = 0; x < S; x++)
                 {
                     float fx = x + 0.5f - S * 0.5f, fy = y + 0.5f - S * 0.5f;
                     float d = HbOreMarkDist(k, fx, fy);   // 도형 바깥 테두리까지의 거리 (안쪽이 음수)
-                    float cover = Mathf.Clamp01(0.5f - d);               // 테두리 포함 전체
-                    float inner = Mathf.Clamp01(0.5f - (d + Outline));   // 흰 속
-                    byte c = (byte)Mathf.Lerp(18f, 255f, inner);
-                    px[(oy + y) * S * 2 + ox + x] = new Color32(c, c, (byte)Mathf.Lerp(26f, 255f, inner), (byte)(255f * cover));
+                    // 층: 그늘(바깥) → 광물 색 속(반투명) → 흰 윤곽선
+                    float halo = Mathf.Clamp01(1f - d / Halo) * Mathf.Clamp01(d + 0.5f) * 0.45f;
+                    Color c = new Color(0.02f, 0.04f, 0.08f, halo);
+                    float fill = Mathf.Clamp01(0.5f - d) * 0.55f;
+                    c = Color.Lerp(c, new Color(oc.r, oc.g, oc.b, 1f), fill > 0f ? 1f : 0f);
+                    c.a = Mathf.Max(c.a, fill);
+                    float line = Mathf.Clamp01(0.5f - d) * Mathf.Clamp01(0.5f + d + Line);
+                    c = Color.Lerp(c, Color.white, line);
+                    c.a = Mathf.Max(c.a, line);
+                    px[(oy + y) * S * 2 + ox + x] = c;
                 }
             }
         }
@@ -148,7 +163,7 @@ public partial class GameManager
     // 표식 도형까지의 거리(px). 0 마름모, 1 원, 2 세모(위로 뾰족), 3 네모
     static float HbOreMarkDist(int shape, float x, float y)
     {
-        const float R = 26f;
+        const float R = 24f;
         switch (shape)
         {
             case 0: return (Mathf.Abs(x) + Mathf.Abs(y) - R) * 0.7071f;

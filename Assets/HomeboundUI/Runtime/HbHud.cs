@@ -754,6 +754,9 @@ namespace HbUiKit
             if (hints == null || hints.Length == 0) return;
 
             const float rowH = 34f, keyH = 26f;
+            // 반투명 바탕: 밝은 땅(얼음·암석) 위에서 흐린 글자가 묻혀 읽기 어려웠다
+            var back = HbUI.Img("back", legendRt, null, HbUI.A(HbTheme.PanelFill, 0.62f));
+            back.raycastTarget = false;
             var labels = new Text[hints.Length];
             float maxLabel = 0f;
             for (int i = 0; i < hints.Length; i++)
@@ -761,6 +764,7 @@ namespace HbUiKit
                 labels[i] = HbUI.Label("label", legendRt, hints[i].label, HbTheme.SizeSmall, HbTheme.TextDim);
                 maxLabel = Mathf.Max(maxLabel, Mathf.Ceil(labels[i].preferredWidth));
             }
+            float maxKey = 0f;
             for (int i = 0; i < hints.Length; i++)
             {
                 float y = (hints.Length - 1 - i) * rowH;
@@ -768,7 +772,10 @@ namespace HbUiKit
                 float kw;
                 var key = HbUI.KeyCap(legendRt, hints[i].key, keyH, out kw, true);
                 HbUI.Place(key, HbUI.BR, HbUI.BR, new Vector2(-(maxLabel + 10f), y + 1f), new Vector2(kw, keyH));
+                maxKey = Mathf.Max(maxKey, kw);
             }
+            HbUI.Place(back.rectTransform, HbUI.BR, HbUI.BR, new Vector2(10f, -8f),
+                       new Vector2(maxLabel + maxKey + 40f, hints.Length * rowH + 10f));
         }
 
         // 매 프레임 불려도 쓰레기를 만들지 않도록, 문자열을 합치지 않고 항목끼리 비교합니다.

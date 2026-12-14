@@ -95,6 +95,8 @@ public partial class GameManager
         hbNovaLine = null;                        // 말하던 대사는 다음 프레임에 새 HUD 위에 다시 띄운다
         hbTutCardDirty = true;                    // 튜토리얼 카드 (HbStaging.cs HbTutCardSync)
         hbUpStamp = -1;                           // 강화 창
+        HbBuildRebuild();                         // 전체 화면 강화 창 (HbUpgradeBuild.cs)
+        RebuildTravelPanel();                     // 행성 이동 목록 (TravelPanel.cs)
         if (HbPause.IsVisible) hbPauseTableDirty = true;   // 일시정지 화면은 설정을 닫고 돌아올 때 다시 그린다 (HbInput.cs HbPauseTableRefresh)
         HomeboundUiBridge.OnThemeChanged();
     }

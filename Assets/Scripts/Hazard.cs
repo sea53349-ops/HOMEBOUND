@@ -65,7 +65,8 @@ public partial class GameManager
     {
         // 두 줄: 이름·남은 시간·피하는 법 / 무슨 일이 일어나는지 (예전 한 줄은 설명이 너무 짧았다)
         hazardBg = MakePanel(H, new Vector2(0, 322), new Vector2(900, 88), new Vector2(0.5f, 0.5f));
-        hazardBg.color = new Color(0.35f, 0.05f, 0.03f, 0.82f);
+        if (UseNewUi) { HbHolo.Sliced(hazardBg, HbHolo.Warn()); hazardBg.pixelsPerUnitMultiplier = 1.2f; }   // 새 UI: 홀로그램 경고 틀
+        else hazardBg.color = new Color(0.35f, 0.05f, 0.03f, 0.82f);
         hazardBg.raycastTarget = false;
         hazardBg.gameObject.SetActive(false);
         hazardText = MakeText(H, 24, TextAnchor.MiddleCenter);
@@ -109,10 +110,13 @@ public partial class GameManager
         hazardBeamsHidden = !on;
     }
 
+    // 재해를 처음 만나 가운데 큰 안내가 떠 있는 동안에는 위쪽 띠를 숨긴다 (같은 내용이 두 곳에 동시에 떴다)
+    float hazardIntroUntil = -1f;
+
     void ShowHazardBanner(string text)
     {
         if (hazardText == null) return;
-        bool on = !string.IsNullOrEmpty(text);
+        bool on = !string.IsNullOrEmpty(text) && Time.time >= hazardIntroUntil;
         if (on) hazardText.text = text;
         if (hazardText.gameObject.activeSelf != on) hazardText.gameObject.SetActive(on);
         if (hazardBg.gameObject.activeSelf != on) hazardBg.gameObject.SetActive(on);

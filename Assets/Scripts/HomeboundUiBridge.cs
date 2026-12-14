@@ -165,7 +165,11 @@ namespace HbUiKit
             // 일시정지·설정·보상 고르기·다음 탐사·칸 선택 창이 뜨면 큰 제목 배너를 바로 내립니다.
             // (배너는 맨 위 층에 그려져서, 도착 직후 2~3초 안에 연 창의 글자를 가립니다)
             bool overlay = g.HbOverlayUp;
-            if (overlay && !wasOverlay) HbScreenFx.BannerHide();
+            if (overlay && !wasOverlay)
+            {
+                HbScreenFx.BannerHide();
+                HbToast.ClearAll();   // 떠 있던 알림 카드도 치운다 (일시정지·보상 창 밑에 남아 겹쳐 보였다)
+            }
             wasOverlay = overlay;
 
             // HUD는 원본이 탐사 화면(hud)을 켜 둔 동안에만 보입니다. 이동·컷신·일시정지·보상 창에서는 숨깁니다.
@@ -398,8 +402,8 @@ namespace HbUiKit
             pMask = mask; pIndex = cur;
             var planets = new HbPlanet[n + 1];
             for (int i = 0; i < n; i++)
-                planets[i] = new HbPlanet(g.HbPlanetName(i), g.HbPlanetUnlocked(i), "강화 Lv " + i);
-            planets[n] = new HbPlanet("지구", g.HbEndingReady, "조건 미달");
+                planets[i] = new HbPlanet(g.HbPlanetName(i), g.HbPlanetUnlocked(i), "기지·탐사선 " + i + "단계 강화로 열림");
+            planets[n] = new HbPlanet("지구", g.HbEndingReady, "귀환 조건 미달");
             HbHud.SetPlanets(planets, cur);
         }
 

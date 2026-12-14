@@ -3273,7 +3273,9 @@ public partial class GameManager : MonoBehaviour
         var go = new GameObject("Box", typeof(RectTransform), typeof(Image), typeof(VerticalLayoutGroup));
         go.transform.SetParent(parent, false);
         go.GetComponent<Image>().color = new Color(0.04f, 0.07f, 0.12f, 0.95f);
-        ApplyUiFrame(go.GetComponent<Image>(), "Art/UI/ui_hud_frame_fit.png", UiFrameBorder);
+        // 새 UI: 강화 창·이동 목록과 같은 홀로그램 틀 (HbHolo.cs). 예전 UI: Flow로 만든 HUD 틀
+        if (UseNewUi) HbHolo.Skin(go.GetComponent<Image>(), 1.3f);
+        else ApplyUiFrame(go.GetComponent<Image>(), "Art/UI/ui_hud_frame_fit.png", UiFrameBorder);
         Place(go.GetComponent<RectTransform>(), Vector2.zero, size, new Vector2(0.5f, 0.5f));
         var vlg = go.GetComponent<VerticalLayoutGroup>();
         vlg.padding = new RectOffset(40, 40, 40, 40);
@@ -3744,8 +3746,22 @@ public partial class GameManager : MonoBehaviour
         var go = new GameObject("Button", typeof(RectTransform), typeof(Image), typeof(Button), typeof(LayoutElement));
         go.transform.SetParent(parent, false);
         var btnImg = go.GetComponent<Image>();
-        var btnSprite = LoadUiSprite("Art/UI/ui_button_fit.png", UiButtonBorder);
-        if (btnSprite != null)
+        // 새 UI: 홀로그램 카드 (기본 / 고르면 밝은 시안). 예전 UI: Flow로 만든 버튼 그림
+        var btnSprite = UseNewUi ? HbHolo.CardSprite(HbHolo.Card.Normal) : LoadUiSprite("Art/UI/ui_button_fit.png", UiButtonBorder);
+        if (UseNewUi)
+        {
+            HbHolo.Sliced(btnImg, btnSprite);
+            var hb = go.GetComponent<Button>();
+            hb.transition = Selectable.Transition.SpriteSwap;
+            var sel = HbHolo.CardSprite(HbHolo.Card.Selected);
+            var ss = hb.spriteState;
+            ss.highlightedSprite = selectFx ? btnSprite : sel;
+            ss.selectedSprite = sel;
+            ss.pressedSprite = sel;
+            ss.disabledSprite = HbHolo.CardSprite(HbHolo.Card.Locked);
+            hb.spriteState = ss;
+        }
+        else if (btnSprite != null)
         {
             btnImg.sprite = btnSprite; btnImg.type = Image.Type.Sliced; btnImg.color = Color.white;
             // 키보드로 고르면 밝은 발광 버튼 이미지로 바뀐다. 마우스를 올리면 그 버튼이 선택되므로(UiButtonFx)
@@ -3775,7 +3791,7 @@ public partial class GameManager : MonoBehaviour
             var acc = new GameObject("SelAccent", typeof(RectTransform), typeof(Image));
             acc.transform.SetParent(go.transform, false);
             var ai = acc.GetComponent<Image>();
-            ai.color = new Color(1f, 0.8f, 0.38f, 1f);
+            ai.color = UseNewUi ? HbHolo.Cyan : new Color(1f, 0.8f, 0.38f, 1f);
             ai.raycastTarget = false;
             var art = ai.rectTransform;
             art.anchorMin = new Vector2(0f, 0f);
@@ -3803,6 +3819,19 @@ public partial class GameManager : MonoBehaviour
         // 큰 패널은 Flow로 만든 HUD 틀을 쓴다 (얇은 띠·작은 배경은 색 그대로)
         // 세로로 긴 패널은 세로 틀, 큰 패널은 HUD 틀, 얇은 띠(알림 배너)는 버튼 배경을 쓴다 (작은 띠는 색 그대로)
         Sprite frame = null;
+        if (UseNewUi && size.x >= 120f && size.y >= 120f)
+        {
+            // 새 UI: 큰 판은 홀로그램 틀 (강화 창·이동 목록과 같은 모양)
+            Place(go.GetComponent<RectTransform>(), pos, size, anchor);
+            HbHolo.Skin(img, 1.3f);
+            return img;
+        }
+        if (UseNewUi && size.x >= 200f && size.y <= 60f)
+        {
+            img.sprite = HbHolo.CardSprite(HbHolo.Card.Normal); img.type = Image.Type.Sliced; img.color = Color.white;
+            Place(go.GetComponent<RectTransform>(), pos, size, anchor);
+            return img;
+        }
         if (size.x >= 120f && size.y >= size.x * 1.4f) frame = LoadUiSprite("Art/UI/ui_panel_tall_fit.png", UiFrameBorder);
         else if (size.x >= 120f && size.y >= 120f) frame = LoadUiSprite("Art/UI/ui_hud_frame_fit.png", UiFrameBorder);
         else if (size.x >= 200f && size.y <= 60f) frame = LoadUiSprite("Art/UI/ui_button_fit.png", UiButtonBorder);

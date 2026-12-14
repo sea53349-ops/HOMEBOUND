@@ -68,6 +68,37 @@ public static class HbHolo
         return s;
     }
 
+    // 경고 패널 (재해 띠): 짙은 적갈색 판, 붉은 주황 테두리, 호박색 브래킷
+    static Sprite warn;
+    public static Sprite Warn()
+    {
+        if (warn == null)
+            warn = Make(64, 8, new Color(0.16f, 0.035f, 0.025f, 0.90f), new Color(1f, 0.45f, 0.30f, 0.80f), 1.8f,
+                        new Color(1f, 0.35f, 0.2f, 0.16f), 10f, new Color(1f, 0.78f, 0.38f, 1f), 14, 3.4f, default, false, 30);
+        return warn;
+    }
+
+    // 예전 UI 판(Image)에 홀로그램 틀을 입힌다: 틀 + 안쪽 그라데이션 + 육각 격자.
+    // 레이아웃 그룹이 붙은 판이어도 장식 자식은 배치에서 빠진다(ignoreLayout). 장식은 맨 뒤(첫 자식)에 둔다.
+    // borderScale: 1보다 크면 테두리를 그만큼 얇게 그린다 (작은 판에서 모서리가 눌리지 않게)
+    public static void Skin(Image img, float borderScale = 1f)
+    {
+        if (img == null) return;
+        Sliced(img, Panel());
+        img.pixelsPerUnitMultiplier = borderScale;
+        if (img.transform.Find("HoloShade") != null) return;
+        var g = Child(img.transform, "HoloShade");
+        g.sprite = Gradient();
+        g.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
+        Inset(g.rectTransform, 10f / borderScale);
+        g.transform.SetAsFirstSibling();
+        var h = Child(img.transform, "HoloHex");
+        Tiled(h, Hex(), new Color(Cyan.r, Cyan.g, Cyan.b, 0.045f));
+        h.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
+        Inset(h.rectTransform, 12f / borderScale);
+        h.transform.SetSiblingIndex(1);
+    }
+
     // 썸네일 칸: 짙은 바탕, 깎은 모퉁이, 밝은 브래킷
     public static Sprite Slot()
     {
