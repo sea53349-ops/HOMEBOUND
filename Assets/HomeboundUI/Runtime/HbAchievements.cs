@@ -60,8 +60,8 @@ namespace HbUiKit
             Define(IceStop, "얼음 위의 정지", "얼음 행성에서 화물을 가득 싣고 기지 5m 안에 멈춘다");
             Define(OneScan, "눈 감고도", "크리스탈 행성에서 스캔 한 번에 광물 5개를 캔다", 5);
             Define(NoBurn, "식지 않는", "용암 행성에서 열로 화물을 한 번도 잃지 않는다");
-            Define(Speedrun, "20분", "한 회차를 20분 안에 끝낸다");
-            Define(Runs, "다시, 또다시", "5회차를 끝낸다", 5);
+            Define(Speedrun, "20분", "한 번의 탐사를 20분 안에 끝낸다");
+            Define(Runs, "다시, 또다시", "탐사를 5번 끝낸다", 5);
         }
 
         static Item Find(string id, bool ensure = true)
@@ -200,7 +200,7 @@ namespace HbUiKit
             visible = false;
             Canvas c = canvas;
             canvas = null;
-            HbUI.Fade(group, 0f, 0.15f, () => { if (c != null) HbUI.Kill(c.gameObject); });
+            HbUI.Fade(group, 0f, HbUI.FadeOutTime, () => { if (c != null) HbUI.Kill(c.gameObject); });
             Action cb = onClosed;
             onClosed = null;
             if (cb != null) cb();

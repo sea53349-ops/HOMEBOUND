@@ -173,11 +173,22 @@ public partial class GameManager
     void HbUpgradeMap()
     {
         int n = Balance.Upgrades.Length;
-        hbUpMap = new int[n];
+        hbUpMap = new int[HbUpVisibleCount];
         int k = 0;
-        for (int i = 0; i < n; i++) if (HbUpIsProbe(i)) hbUpMap[k++] = i;
+        for (int i = 0; i < n; i++) if (!Balance.IsRemoved(i) && HbUpIsProbe(i)) hbUpMap[k++] = i;
         hbUpProbeRows = k;
-        for (int i = 0; i < n; i++) if (!HbUpIsProbe(i)) hbUpMap[k++] = i;
+        for (int i = 0; i < n; i++) if (!Balance.IsRemoved(i) && !HbUpIsProbe(i)) hbUpMap[k++] = i;
+    }
+
+    // 창에 보이는 강화 수 (없앤 용암 코어는 뺀다)
+    static int HbUpVisibleCount
+    {
+        get
+        {
+            int c = 0;
+            for (int i = 0; i < Balance.Upgrades.Length; i++) if (!Balance.IsRemoved(i)) c++;
+            return c;
+        }
     }
 
     static bool HbUpIsProbe(int i) => i < Balance.ProbeUpgradeCount || i == (int)Balance.Up.Collect;
@@ -219,13 +230,13 @@ public partial class GameManager
     string HbUpLockNote(int i)
     {
         var def = Balance.Upgrades[i];
-        if (!state.IsOpenInRun(i)) return def.minExpedition + "회차부터";
+        if (!state.IsOpenInRun(i)) return "마지막 탐사부터";
         return Balance.Upgrades[(int)def.prereq].name + " Lv " + def.prereqLevel + " 필요";
     }
 
     HbUpgradeItem[] HbUpgradeItems()
     {
-        if (hbUpMap == null || hbUpMap.Length != Balance.Upgrades.Length) HbUpgradeMap();
+        if (hbUpMap == null || hbUpMap.Length != HbUpVisibleCount) HbUpgradeMap();
         int n = hbUpMap.Length;
         var items = new HbUpgradeItem[n];
         for (int k = 0; k < n; k++)
@@ -244,13 +255,13 @@ public partial class GameManager
             bool maxed = state.IsMaxed(i);
             // 막대 기준: 최대가 있는 강화는 최대 레벨(기지/탐사선 강화는 이번 회차 상한), 무한 강화는 이번 회차 목표 레벨.
             // 무한 강화가 목표에 닿으면 0을 넘긴다: 키트가 '최대'로 보고 구매를 막지 않게 (목표를 넘겨도 계속 살 수 있다)
-            int max = def.infinite ? (lvl < goal ? goal : 0)
-                    : state.MaxLevelNow(i);
+            //   무한 강화도 이제 회차별 최대가 있다 (Balance.RunLevelCap)
+            int max = state.MaxLevelNow(i);
 
             string desc = HbUpDesc(i, def.desc);
             if (maxed)
             {
-                desc += "\n<color=#ffd76a>" + (HbUpRunCapped(i) ? "이번 회차 최대 레벨 · 다음 회차에 더 올릴 수 있습니다" : "최대 레벨입니다") + "</color>";
+                desc += "\n<color=#ffd76a>" + (HbUpRunCapped(i) ? "지금 올릴 수 있는 최대 레벨 · 지구에 다녀오면 더 올릴 수 있습니다" : "최대 레벨입니다") + "</color>";
             }
             else
             {
@@ -298,17 +309,12 @@ public partial class GameManager
             int i = hbUpMap[k];
             var def = Balance.Upgrades[i];
             int lvl = hbUpItems[k].level;
-            if (def.infinite)
-            {
-                int goal = state.GoalLevel(i);
-                HbSetText(row.Find("level"), lvl < goal ? "Lv " + lvl + " / 목표 " + goal : "Lv " + lvl + " · 목표 달성");
-            }
 
             Text cost = HbTextOf(row.Find("cost"));
             if (cost == null) continue;
             if (state.IsMaxed(i))
             {
-                if (HbUpRunCapped(i)) cost.text = "이번 회차 최대";
+                if (HbUpRunCapped(i)) cost.text = "지금 최대";
                 continue;
             }
             string want = Balance.Format(state.Cost(i));

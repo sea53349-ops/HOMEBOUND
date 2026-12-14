@@ -198,7 +198,7 @@ public partial class GameManager : MonoBehaviour
             {
                 tierAgain = false;
                 added = false;
-                for (int t = 0; t <= Mathf.Min(state.EvolveCap, Balance.BaseTiers.Length - 1); t++)
+                for (int t = 0; t <= Balance.EvolveTier(state.EvolveCap); t++)   // 강화 Lv → 외형 단계 (Balance.EvolveTier)
                 {
                     if (tierTried[t]) continue;
                     tierTried[t] = true;
@@ -1951,7 +1951,7 @@ public partial class GameManager : MonoBehaviour
     void MineStep(Deposit target, float dt)
     {
         target.progress += dt / (state.MineTime * OreHardness[Mathf.Clamp(target.ore, 0, OreHardness.Length - 1)]
-                                 * Balance.RunHardness[Mathf.Clamp(state.Data.expedition, 1, 4) - 1]);
+                                 * Balance.RunHardnessAt(state.Data.expedition));
         // 캘수록 광물이 조금씩 줄어든다 (진행이 눈에 보이게)
         if (target.revealT < 0f && target.t != null && !HbSquashing(target))   // 새 UI: 타격으로 찌그러지는 0.12초 동안은 건드리지 않는다
             target.t.localScale = target.baseScale * (1f - 0.35f * Mathf.Clamp01(target.progress));
@@ -1961,7 +1961,7 @@ public partial class GameManager : MonoBehaviour
     void Harvest(Deposit d)
     {
         // 화물칸이 덜 찼으면 이번 채굴량은 용량을 넘어도 전부 싣는다 (넘친 뒤에는 더 캘 수 없다: 위의 가득 참 검사)
-        double amount = state.DepositAmount;   // 채굴량은 정수 (채집 증폭 레벨마다 +1)
+        double amount = state.DepositAmount;   // 채굴량: 회차 기본 양 × (1 + 채굴 팔) × 채집 증폭 %
         state.AddCargo(d.ore, amount);
         state.AddMined(d.ore, amount);
 
@@ -3083,7 +3083,8 @@ public partial class GameManager : MonoBehaviour
 
     // 엔딩 조건: 4단계 완료 + 업그레이드 전부 만렙
     // 인크리멘탈: 무한 업그레이드는 목표 레벨(예전 최대)까지 올리면 된다
-    bool EndingReady() => state.CurrentStage >= Balance.Stages.Length && state.AllGoalsMet;
+    // 지구 귀환 준비: 모든 단계 끝 (마지막 단계 = 용암 결정 채굴 + 기지 4곳). 강화 레벨은 조건이 아니다 (사용자 요청)
+    bool EndingReady() => state.CurrentStage >= Balance.Stages.Length;
 
     void CheckEnding()
     {
@@ -3193,6 +3194,8 @@ public partial class GameManager : MonoBehaviour
         // 5) 크레딧 → 감사 문구 → 타이틀
         yield return CreditsRoll();
         yield return ThanksCard("Thank You for Playing", 3f);
+        // 무한 모드 안내 (사용자 요청): 엔딩 뒤에도 이어하기로 계속 탐사할 수 있다
+        yield return ThanksCard("<b>무한 모드가 열렸습니다</b>\n<size=26><color=#c8d4e0>이어하기를 누르면 지금의 기지·강화를 그대로 가지고 계속 탐사해요.\n목표 광물과 강화 최대 레벨이 끝없이 커집니다.</color></size>", 4.5f);
         // 엔딩 뒤 자유 탐사: 이 세이브를 5회차로 넘겨 둔다. 이어하기를 하면 강화·기지가 이어진 채로 계속 캘 수 있다
         double gain = state.CompleteExpedition();
         GameLog.Write("마지막 엔딩 끝: 항성 데이터 +" + gain + " → 자유 탐사 " + state.Data.expedition + "회차");
@@ -3218,11 +3221,12 @@ public partial class GameManager : MonoBehaviour
         Stretch(bgi.rectTransform);
         var t = MakeText(canvasGo.transform, 44, TextAnchor.MiddleCenter);
         UseHeadFont(t);
+        t.supportRichText = true;
         t.text = message;
         var rt = t.rectTransform;
         rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
         rt.anchoredPosition = Vector2.zero;
-        rt.sizeDelta = new Vector2(1200, 100);
+        rt.sizeDelta = new Vector2(1500, 320);   // 여러 줄 카드(무한 모드 안내)도 들어가게
         GameLog.Write("엔딩 카드: " + message);
         const float FadeIn = 2f, FadeOut = 1.2f;
         for (float k = 0f; k < FadeIn + hold + FadeOut; k += Time.unscaledDeltaTime)
@@ -3634,7 +3638,7 @@ public partial class GameManager : MonoBehaviour
         if (!state.IsPlanetUnlocked(needPlanet))
         {
             int evo = state.Level(Balance.Up.BaseEvolve);
-            return "<color=#ffd76a><b>" + (cur + 1) + "단계 " + (cur == Balance.Stages.Length - 1 ? "기지 완성" : "???") + "</b></color>  <size=17><color=#b4c3d2>기지를 강화하세요</color></size>\n"
+            return "<color=#ffd76a><b>" + (cur + 1) + "단계 " + (cur == Balance.Stages.Length - 1 ? "용암 채굴" : "???") + "</b></color>  <size=17><color=#b4c3d2>기지를 강화하세요</color></size>\n"
                  + "<size=17><color=#9fe8ff>잠금 해제</color>  다음 기지/탐사선 강화 Lv " + needPlanet + " 필요 (현재 " + evo + ")</size>";
         }
 
@@ -3643,14 +3647,11 @@ public partial class GameManager : MonoBehaviour
         string prog = lastSt
             ? (st.ore >= 0 ? Met(state.FinalOreMet, Balance.OreName[st.ore] + " " + Balance.Format(state.Mined(st.ore)) + " / " + Balance.Format(state.StageGoal(cur))) + "    " : "")
               + Met(state.BasesBuilt >= Balance.Planets.Length, "기지 " + state.BasesBuilt + " / " + Balance.Planets.Length)
-              + "    " + Met(state.Level(Balance.Up.BaseEvolve) >= state.FinalBaseLevel, "강화 Lv " + state.Level(Balance.Up.BaseEvolve) + " / " + state.FinalBaseLevel)
             : st.ore >= 0
             ? Met(state.Mined(st.ore) >= state.StageGoal(cur), Balance.OreName[st.ore] + " " + Balance.Format(state.Mined(st.ore)) + " / " + Balance.Format(state.StageGoal(cur)))
-              + (st.probeLevel > 0 ? "    " + Met(state.ProbeLevel >= st.probeLevel, "탐사선 Lv " + state.ProbeLevel) : "")   // 최대치(/ N)는 표기하지 않는다
               + (cur == 0 ? "    " + (state.IsBaseBuilt(0) ? Met(true, "기지 완료") : "기지 <color=#ffd76a>B</color>로 건설") : "")
-            : Met(state.BasesBuilt >= Balance.Planets.Length, "기지 " + state.BasesBuilt + " / " + Balance.Planets.Length)
-              + "    " + Met(state.Level(Balance.Up.BaseEvolve) >= state.FinalBaseLevel, "기지/탐사선 강화 Lv " + state.Level(Balance.Up.BaseEvolve) + " / " + state.FinalBaseLevel);
-        string run = state.Data.expedition > 1 ? "<color=#9fe8ff>[" + state.Data.expedition + "회차]</color> " : "";   // 인크리멘탈: 탐사 회차
+            : Met(state.BasesBuilt >= Balance.Planets.Length, "기지 " + state.BasesBuilt + " / " + Balance.Planets.Length);
+        string run = "";   // 회차는 화면에 적지 않는다 (사용자 요청)
         // 제목(금색)이 먼저 읽히도록 목표 설명은 한 단계 흐린 색으로 둔다
         return run + "<color=#ffd76a><b>" + st.title + "</b></color>  <size=17><color=#b4c3d2>" + string.Format(state.Data.expedition > 1 ? st.goal.Replace("기지를 세우고 ", "") : st.goal, st.ore >= 0 ? Balance.Format(state.StageGoal(cur)) : state.EvolveCap.ToString(), state.EvolveCap.ToString()) + "</color></size>\n<size=17><color=#9fe8ff>진행</color>  " + prog + "</size>";
     }

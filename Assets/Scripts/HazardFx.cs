@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.UI;
 
 // 환경 재해 이펙트 (Hazard.cs의 규칙 위에 얹는 연출).
 //  유성우: 실제 바위 모델(행성의 작은 바위)에 불덩이·꼬리·불티·빛을 입혀 하늘에서 떨어뜨린다.
@@ -246,13 +247,17 @@ public partial class GameManager
         meteorPool.Push(m);
     }
 
+    // ResetHazard(행성을 떠날 때·새 판)에서 부른다: 운석과 함께 용암 분출·눈보라 잔여물도 치운다
     void ClearMeteors()
     {
         for (int i = meteors.Count - 1; i >= 0; i--) RetireMeteor(i);
+        ClearLavaFx3D();          // 용암 기둥·덩어리·방울·연기 (LavaFx3D.cs)
+        ClearBlizzardLeftovers(); // 눈 입자·서리 화면 (아래)
     }
 
     void UpdateMeteors(float dt)
     {
+        UpdateLavaFx3D(dt);   // 분출 기둥·튄 용암 덩어리·분출구 덩어리가 식고 가라앉는다 (LavaFx3D.cs). 재해가 없을 때도 돈다
         for (int i = meteors.Count - 1; i >= 0; i--)
         {
             var m = meteors[i];
@@ -441,11 +446,18 @@ public partial class GameManager
         if (lgo != null) Destroy(lgo);
     }
 
-    // ---------- 용암 분수 (분출) ----------
+    // ---------- 용암 분출 (분출) ----------
 
+    // 분출 순간 (Hazard.cs). 3D 용암 기둥 + 튀는 덩어리 + 방울 + 연기 + 식는 균열 (LavaFx3D.cs).
+    // 3D 재질을 만들 수 없을 때만 예전 판 그림(용암 분수)으로 대신한다
     void SpawnLavaFountain(Vector3 at, float radius)
     {
         EnsureHazardParticles();
+        if (LavaBurstErupt(at, radius))
+        {
+            EmitBurst(hazardEmbers, at + Vector3.up * 0.4f, 30, radius * 0.35f, new Vector2(5f, 12f), new Vector2(1f, 4f));
+            return;
+        }
         EmitBurst(hazardDebris, at + Vector3.up * 0.3f, 55, radius * 0.4f, new Vector2(8f, 16f), new Vector2(1f, 5f));
         var m = FxMat(FxLavaFountainTex, null);
         if (m == null) return;
@@ -474,39 +486,125 @@ public partial class GameManager
         if (t != null) Destroy(t.gameObject);
     }
 
-    // 분출 직전: 균열에서 열기 불티가 올라온다
+    // 분출 직전: 땅 균열이 달아오르고 (LavaFx3D.cs) 열기 불티가 올라온다
     void EruptWarnEmbers(Vector3 at, float k)
     {
         EnsureHazardParticles();
+        LavaBurstWarn(at, k);
         if (Random.value < 0.3f + 0.6f * k) EmitBurst(hazardEmbers, at + Vector3.up * 0.15f, 1, 1.4f, new Vector2(1.5f, 4f), new Vector2(0f, 0.6f));
     }
 
     // ---------- 눈보라 ----------
+    // 규칙(속도 배율·안개 기준값·시간)은 Hazard.cs와 Balance가 정한다. 여기서는 보이는 것만:
+    //  가는 눈 + 굵은 눈 두 겹(바람 방향으로 비스듬히), 화면 가장자리 서리, 바람에 밀리는 지면 눈안개 띠,
+    //  안개 농도·색의 오르내림, 아주 약한 카메라 흔들림(화면 흔들림 설정을 따른다). k가 2.5초에 걸쳐 오르내리므로 끝날 때 서서히 걷힌다
+    public static float BlizzardFineRate = 900f;     // 가는 눈 (초당, 최대 세기에서)
+    public static float BlizzardCoarseRate = 150f;   // 굵은 눈 (초당)
+    public static float BlizzardWindSpeed = 15f;     // 바람 세기 (m/s)
+    public static float BlizzardFrostAlpha = 0.8f;   // 화면 가장자리 서리 최대 진하기
+    public static float BlizzardMistAlpha = 0.38f;   // 지면 눈안개 띠 진하기
+    public static float BlizzardFogPulse = 0.22f;    // 안개 농도가 오르내리는 폭 (기준값의 비율)
+    public static float BlizzardSway = 0.35f;        // 카메라 흔들림 (도)
+    const int BlizzardMistBands = 9;
+
+    ParticleSystem blizzardSnowBig;
+    readonly List<Transform> blizzardMist = new List<Transform>();
+    readonly List<MeshRenderer> blizzardMistMr = new List<MeshRenderer>();
+    float[] blizzardMistAge, blizzardMistH;
+    Material blizzardMistMat;
+    GameObject blizzardFrostGo;
+    FadeOverlayIfStale blizzardFrostFade;
+    float blizzardSwayK, blizzardGust = 1f;
+    int blizzardSwayFrame = -10;
+    static Texture2D frostTex, mistTex;
+
+    // 바람: 천천히 방향을 틀고, 몇 초마다 세게 몰아친다. gust = 세기 배율(약 0.7~1.4)
+    Vector3 BlizzardWind(float t, out float gust)
+    {
+        gust = 0.7f + 0.45f * Mathf.PerlinNoise(t * 0.35f, 3.1f) + 0.25f * Mathf.Max(0f, Mathf.Sin(t * 0.9f));
+        float yaw = -110f + 25f * (Mathf.PerlinNoise(t * 0.05f, 9.7f) - 0.5f);
+        var dir = Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
+        return dir * (BlizzardWindSpeed * gust) + Vector3.down * 3.2f;
+    }
+
+    static int StochasticRound(float x) => Mathf.FloorToInt(x + Random.value);
+
+    void EnsureBlizzardParticles()
+    {
+        if (blizzardSnow == null)
+        {
+            // 가는 눈: 빠르고 많고, 바람 방향으로 길게 늘어난다
+            blizzardSnow = MakeHazardParticles("BlizzardSnow", 0f, new Vector2(1.2f, 2f), new Vector2(0.04f, 0.1f),
+                                               new Color(1f, 1f, 1f, 0.85f), new Color(0.85f, 0.92f, 1f, 0.65f), true);
+            var main = blizzardSnow.main;
+            main.maxParticles = 3200;
+            var pr = blizzardSnow.GetComponent<ParticleSystemRenderer>();
+            pr.sharedMaterial = VfxAdditiveMat("Art/VFX/fx_amb_snow.png", pr.sharedMaterial);
+            pr.velocityScale = 0.045f;
+        }
+        if (blizzardSnowBig == null)
+        {
+            // 굵은 눈: 느리고 크며, 펄럭이며 날린다 (알파 섞기라 흰 땅 위에서도 송이가 보인다)
+            blizzardSnowBig = MakeHazardParticles("BlizzardSnowBig", 0f, new Vector2(1.8f, 2.8f), new Vector2(0.12f, 0.26f),
+                                                  new Color(1f, 1f, 1f, 0.95f), new Color(0.88f, 0.93f, 1f, 0.8f), true);
+            var main = blizzardSnowBig.main;
+            main.maxParticles = 900;
+            main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+            var nz = blizzardSnowBig.noise;
+            nz.enabled = true; nz.strength = 1.2f; nz.frequency = 0.5f; nz.scrollSpeed = 0.4f; nz.quality = ParticleSystemNoiseQuality.Low;
+            var pr = blizzardSnowBig.GetComponent<ParticleSystemRenderer>();
+            pr.sharedMaterial = AmbientMat(false, AmbSnowTex);
+            pr.velocityScale = 0.015f;
+            pr.lengthScale = 1.2f;
+        }
+    }
 
     void UpdateBlizzardFx(float k)
     {
         if (cam == null) return;
-        if (blizzardSnow == null)
-        {
-            blizzardSnow = MakeHazardParticles("BlizzardSnow", 0f, new Vector2(1.2f, 2f), new Vector2(0.05f, 0.14f),
-                                               new Color(1f, 1f, 1f, 0.9f), new Color(0.85f, 0.92f, 1f, 0.7f), true);
-            var pr = blizzardSnow.GetComponent<ParticleSystemRenderer>();
-            pr.sharedMaterial = VfxAdditiveMat("Art/VFX/fx_amb_snow.png", pr.sharedMaterial);
-            pr.velocityScale = 0.04f;
-        }
-        // 카메라 주변 상자 안에 바람 방향으로 날리는 눈발을 뿌린다
-        int n = Mathf.RoundToInt(700f * k * Time.deltaTime);
+        float kv = k * k * (3f - 2f * k);   // 부드럽게 짙어지고 걷힌다
+        float t = Time.time, dt = Time.deltaTime;
+        Vector3 wind = BlizzardWind(t, out blizzardGust);
+        EnsureBlizzardParticles();
+
+        // 카메라 주변 상자 (바람이 불어오는 쪽으로 밀어 둔다) 안에 눈발을 뿌린다
+        Vector3 c = cam.transform.position + cam.transform.forward * 7f;
+        Vector3 flat = new Vector3(wind.x, 0f, wind.z);
+        Vector3 upwind = flat.sqrMagnitude > 1e-4f ? -flat.normalized : Vector3.zero;
         var ep = new ParticleSystem.EmitParams { applyShapeToPosition = false };
-        Vector3 c = cam.transform.position + cam.transform.forward * 8f;
-        Vector3 wind = new Vector3(-14f, -3.5f, -5f);
+        int n = StochasticRound(BlizzardFineRate * kv * blizzardGust * dt);
         for (int i = 0; i < n; i++)
         {
-            ep.position = c + new Vector3(Random.Range(-16f, 16f), Random.Range(-4f, 9f), Random.Range(-16f, 16f)) - wind * 0.35f;
-            ep.velocity = wind * Random.Range(0.75f, 1.25f) + Random.insideUnitSphere * 1.5f;
+            ep.position = c + new Vector3(Random.Range(-16f, 16f), Random.Range(-3.5f, 8f), Random.Range(-16f, 16f)) + upwind * 6f;
+            ep.velocity = wind * Random.Range(0.85f, 1.2f) + Random.insideUnitSphere * 1.5f;
             blizzardSnow.Emit(ep, 1);
         }
+        n = StochasticRound(BlizzardCoarseRate * kv * Mathf.Lerp(1f, blizzardGust, 0.5f) * dt);
+        for (int i = 0; i < n; i++)
+        {
+            ep.position = c + new Vector3(Random.Range(-12f, 12f), Random.Range(-3f, 6f), Random.Range(-12f, 12f)) + upwind * 5f;
+            ep.velocity = wind * Random.Range(0.5f, 0.75f) + Random.insideUnitSphere * 2.5f;
+            blizzardSnowBig.Emit(ep, 1);
+        }
 
-        // 카메라 앞을 스치는 큰 눈바람 판
+        // 안개가 바람결에 짙어졌다 옅어진다. Hazard.cs가 매 프레임 기준값을 다시 넣은 뒤라 쌓이지 않는다
+        float fp = (Mathf.PerlinNoise(t * 0.45f, 1.7f) - 0.5f) * 2f;
+        float mul = 1f + BlizzardFogPulse * kv * (fp + 0.6f * (blizzardGust - 1f));
+        RenderSettings.fogDensity *= Mathf.Max(0.5f, mul);
+        RenderSettings.fogColor = Color.Lerp(RenderSettings.fogColor, new Color(0.76f, 0.83f, 0.92f), 0.25f * kv * Mathf.Clamp01(fp * 0.5f + 0.5f));
+
+        UpdateBlizzardGusts(kv);
+        UpdateBlizzardMist(kv, flat, dt);
+        UpdateBlizzardFrost(kv);
+
+        // 카메라 흔들림은 UpdateCamera 뒤에 얹는다 (ApplyBlizzardCamSway, PlanetFx.UpdatePlanetFx에서 부른다)
+        blizzardSwayK = kv * blizzardGust;
+        blizzardSwayFrame = Time.frameCount;
+    }
+
+    // 카메라 앞을 스치는 큰 눈바람 판 (그림 파일이 있을 때)
+    void UpdateBlizzardGusts(float k)
+    {
         var gm = FxMat(FxBlizzardGustTex, null);
         if (gm == null) return;
         if (gustQuads.Count == 0)
@@ -518,23 +616,212 @@ public partial class GameManager
         for (int i = 0; i < gustQuads.Count; i++)
         {
             var q = gustQuads[i];
+            if (q == null) continue;
             q.gameObject.SetActive(k > 0.01f);
             if (k <= 0.01f) continue;
-            float ph = Mathf.Repeat(Time.time * (0.22f + 0.05f * i) + i * 0.37f, 1f);
+            float ph = Mathf.Repeat(Time.time * (0.22f + 0.05f * i) * Mathf.Lerp(1f, blizzardGust, 0.6f) + i * 0.37f, 1f);
             Vector3 right = cam.transform.right, up = cam.transform.up, fwd = cam.transform.forward;
             q.position = cam.transform.position + fwd * (4f + i * 1.6f) + right * Mathf.Lerp(9f, -9f, ph) + up * ((i % 3) - 1) * 1.6f;
             q.rotation = cam.transform.rotation * Quaternion.Euler(0f, 0f, -12f + i * 5f);
             float s = 6f + i * 1.5f;
             q.localScale = new Vector3(s * 1.8f, s, 1f);
             var mr = q.GetComponent<MeshRenderer>();
-            gustMpb.SetColor("_TintColor", new Color(0.9f, 0.95f, 1f, 0.22f * k * Mathf.Sin(ph * Mathf.PI)));
+            gustMpb.SetColor("_TintColor", new Color(0.9f, 0.95f, 1f, 0.22f * k * blizzardGust * Mathf.Sin(ph * Mathf.PI)));
             mr.SetPropertyBlock(gustMpb);
         }
     }
 
+    // 지면 눈안개 띠: 땅에 붙은 긴 흰 띠들이 바람에 밀려 흘러간다. 멀어지면 바람이 불어오는 쪽에서 다시 생긴다
+    void UpdateBlizzardMist(float kv, Vector3 flatWind, float dt)
+    {
+        if (probe == null) return;
+        if (blizzardMistMat == null)
+        {
+            var tex = MistBandTex();
+            if (EnsureSkyFxShaders())
+            {
+                blizzardMistMat = new Material(skyFxShader) { name = "BlizzardMist", mainTexture = tex };
+                blizzardMistMat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                blizzardMistMat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            }
+            else
+            {
+                var sh = Shader.Find("Sprites/Default");
+                if (sh != null) blizzardMistMat = new Material(sh) { name = "BlizzardMist", mainTexture = tex };
+            }
+            if (blizzardMistMat == null) return;
+        }
+        if (blizzardMist.Count == 0)
+        {
+            if (hazardRoot == null) hazardRoot = new GameObject("HazardFx").transform;
+            blizzardMistAge = new float[BlizzardMistBands];
+            blizzardMistH = new float[BlizzardMistBands];
+            for (int i = 0; i < BlizzardMistBands; i++)
+            {
+                var q = FxQuad(hazardRoot, blizzardMistMat, out var mr);
+                q.name = "BlizzardMist";
+                blizzardMist.Add(q);
+                blizzardMistMr.Add(mr);
+                PlaceMistBand(i, flatWind, true);
+            }
+        }
+        if (gustMpb == null) gustMpb = new MaterialPropertyBlock();
+        Vector3 pp = probe.position;
+        Vector3 cp = cam.transform.position;
+        float dens = RenderSettings.fogDensity * 0.7f;
+        bool on = kv > 0.01f;
+        for (int i = 0; i < blizzardMist.Count; i++)
+        {
+            var q = blizzardMist[i];
+            if (q == null) continue;
+            if (q.gameObject.activeSelf != on) q.gameObject.SetActive(on);
+            if (!on) continue;
+            blizzardMistAge[i] += dt;
+            Vector3 p = q.position + flatWind * ((0.45f + 0.08f * (i % 3)) * dt);
+            Vector3 d = p - pp; d.y = 0f;
+            if (d.sqrMagnitude > 30f * 30f) { PlaceMistBand(i, flatWind, false); p = q.position; }
+            p.y = SurfaceY(p.x, p.z) + blizzardMistH[i];
+            q.position = p;
+            FaceCamUpright(q);
+            float dist = Vector3.Distance(p, cp);
+            float fog = Mathf.Exp(-(dens * dist) * (dens * dist));
+            float near = Mathf.Clamp01((dist - 2f) / 5f);   // 바로 앞에서는 흐리게 (화면을 가리지 않게)
+            float born = Mathf.Clamp01(blizzardMistAge[i] / 1.5f);
+            float a = BlizzardMistAlpha * kv * fog * near * born * (0.75f + 0.25f * Mathf.Sin(Time.time * 0.6f + i * 1.7f));
+            gustMpb.Clear();
+            gustMpb.SetColor("_TintColor", new Color(0.93f, 0.96f, 1f, a));
+            gustMpb.SetColor("_Color", new Color(0.93f, 0.96f, 1f, a));
+            blizzardMistMr[i].SetPropertyBlock(gustMpb);
+        }
+        gustMpb.Clear();
+    }
+
+    // first: 처음에는 플레이어 둘레에 고루, 이후에는 바람이 불어오는 쪽 가장자리에 놓는다
+    void PlaceMistBand(int i, Vector3 flatWind, bool first)
+    {
+        var q = blizzardMist[i];
+        if (q == null || probe == null) return;
+        Vector3 up = flatWind.sqrMagnitude > 1e-4f ? -flatWind.normalized : Vector3.forward;
+        Vector3 side = new Vector3(up.z, 0f, -up.x);
+        Vector3 p = first
+            ? probe.position + new Vector3(Random.Range(-24f, 24f), 0f, Random.Range(-24f, 24f))
+            : probe.position + up * Random.Range(20f, 27f) + side * Random.Range(-22f, 22f);
+        blizzardMistH[i] = Random.Range(0.5f, 1.1f);
+        p.y = SurfaceY(p.x, p.z) + blizzardMistH[i];
+        q.position = p;
+        q.localScale = new Vector3(Random.Range(12f, 20f), Random.Range(1.8f, 2.8f), 1f);
+        blizzardMistAge[i] = 0f;
+    }
+
+    // 화면 가장자리 서리: 화면 전체를 덮는 캔버스 (HUD 아래). 세질수록 가장자리에서 안쪽으로 번진다
+    void UpdateBlizzardFrost(float kv)
+    {
+        if (blizzardFrostGo == null)
+        {
+            blizzardFrostGo = new GameObject("BlizzardFrost");
+            var canvas = blizzardFrostGo.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = -5;   // 게임 HUD 캔버스(0)보다 먼저 그린다
+            var imgGo = new GameObject("Frost", typeof(RectTransform), typeof(RawImage));
+            imgGo.transform.SetParent(blizzardFrostGo.transform, false);
+            var rt = (RectTransform)imgGo.transform;
+            rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
+            var img = imgGo.GetComponent<RawImage>();
+            img.texture = FrostVignetteTex();
+            img.raycastTarget = false;
+            img.color = new Color(1f, 1f, 1f, 0f);
+            img.enabled = false;
+            blizzardFrostFade = blizzardFrostGo.AddComponent<FadeOverlayIfStale>();
+            blizzardFrostFade.img = img;
+        }
+        if (blizzardFrostFade != null)
+            blizzardFrostFade.Feed(BlizzardFrostAlpha * kv * (0.88f + 0.12f * Mathf.Clamp01(blizzardGust - 0.6f)), kv);
+    }
+
+    // PlanetFx.UpdatePlanetFx에서 부른다 (UpdateCamera가 시선을 정한 뒤). 이번 프레임에 눈보라가 돌았을 때만
+    void ApplyBlizzardCamSway()
+    {
+        if (cam == null || blizzardSwayFrame != Time.frameCount || blizzardSwayK <= 0.001f) return;
+        if (HbShakeOff) return;
+        float amp = BlizzardSway * blizzardSwayK * HbShakeMul;
+        if (amp <= 0.0001f) return;
+        float t = Time.time;
+        float px = (Mathf.PerlinNoise(t * 1.7f, 0.3f) - 0.5f) * 2f;
+        float py = (Mathf.PerlinNoise(0.8f, t * 1.3f) - 0.5f) * 2f;
+        float pr = (Mathf.PerlinNoise(t * 1.1f, 5.5f) - 0.5f) * 2f;
+        cam.transform.rotation = cam.transform.rotation * Quaternion.Euler(px * amp * 0.6f, py * amp, pr * amp * 1.2f);
+    }
+
+    // 재해가 끝날 때마다 (EndHazardEffects). 이미 k가 0까지 내려온 뒤라 남은 것만 숨긴다
     void HideBlizzardFx()
     {
         foreach (var q in gustQuads) if (q != null) q.gameObject.SetActive(false);
+        foreach (var q in blizzardMist) if (q != null) q.gameObject.SetActive(false);
+        blizzardSwayK = 0f;
+        // 서리 화면은 신호가 끊기면 스스로 걷힌다 (FadeOverlayIfStale)
+    }
+
+    // 행성을 떠날 때 (ClearMeteors): 날리던 눈과 서리를 바로 치운다
+    void ClearBlizzardLeftovers()
+    {
+        HideBlizzardFx();
+        if (blizzardSnow != null) blizzardSnow.Clear();
+        if (blizzardSnowBig != null) blizzardSnowBig.Clear();
+        if (blizzardFrostFade != null) blizzardFrostFade.HideNow();
+    }
+
+    // 서리 비네트 그림 (256): 둥근 네모 가장자리에 얼음 결정 무늬. 가운데는 투명
+    static Texture2D FrostVignetteTex()
+    {
+        if (frostTex != null) return frostTex;
+        const int n = 256;
+        frostTex = new Texture2D(n, n, TextureFormat.RGBA32, false) { name = "FrostVignette", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+        var px = new Color32[n * n];
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                float u = (x + 0.5f) / n * 2f - 1f, v = (y + 0.5f) / n * 2f - 1f;
+                float r = Mathf.Sqrt(u * u + v * v) * 0.7071f;
+                float sq = Mathf.Max(Mathf.Abs(u), Mathf.Abs(v));
+                float d = Mathf.Lerp(r, sq, 0.55f);                  // 둥근 네모 거리 (가운데 0, 가장자리 1)
+                float e = Mathf.Clamp01((d - 0.58f) / 0.42f);
+                float baseA = e * e * (3f - 2f * e);
+                // 결정 무늬: 굵은 얼룩 + 가는 깃털 무늬
+                float n1 = Mathf.PerlinNoise(u * 3.1f + 11f, v * 3.1f + 7f);
+                float n2 = Mathf.PerlinNoise(u * 14f + 3f, v * 14f + 5f);
+                float feather = Mathf.Abs(n2 - 0.5f) * 2f;
+                feather = 1f - Mathf.Clamp01(feather * 2.2f);        // 무늬 경계선이 가는 결정 줄기처럼
+                float a = Mathf.Clamp01(baseA * (0.65f + 0.7f * (n1 - 0.5f)) + baseA * 0.45f * feather);
+                a = Mathf.Clamp01(a * 1.15f);
+                float w = 0.86f + 0.14f * feather;
+                px[y * n + x] = new Color32((byte)(255f * w * 0.9f), (byte)(255f * w * 0.95f), 255, (byte)(255f * a));
+            }
+        frostTex.SetPixels32(px);
+        frostTex.Apply(false, true);
+        return frostTex;
+    }
+
+    // 눈안개 띠 그림 (128x32): 가로로 긴 흐린 띠, 아래가 진하고 위로 갈수록 옅다. 가로 결 무늬
+    static Texture2D MistBandTex()
+    {
+        if (mistTex != null) return mistTex;
+        const int w = 128, h = 32;
+        mistTex = new Texture2D(w, h, TextureFormat.RGBA32, false) { name = "BlizzardMistBand", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+        var px = new Color32[w * h];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                float u = (x + 0.5f) / w, v = (y + 0.5f) / h;
+                float ends = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(u / 0.3f)) * Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((1f - u) / 0.3f));
+                float vert = Mathf.Exp(-Mathf.Pow((v - 0.35f) / 0.3f, 2f));
+                float streak = 0.55f + 0.45f * Mathf.PerlinNoise(u * 6f + 2f, v * 22f + 9f);
+                float a = Mathf.Clamp01(ends * vert * streak);
+                px[y * w + x] = new Color32(255, 255, 255, (byte)(255f * a));
+            }
+        mistTex.SetPixels32(px);
+        mistTex.Apply(false, true);
+        return mistTex;
     }
 
     // 재해를 처음 만나면 무엇이 일어나고 어떻게 피하는지 크게 한 번 알려 준다 (이번에 게임을 켠 뒤 종류마다 한 번)
@@ -546,5 +833,44 @@ public partial class GameManager
         ShowBigNotice("<size=40><b><color=#ff8a70>" + Balance.HazardNames[kind] + " 접근</color></b></size>\n"
             + "<size=28>" + Balance.HazardEffects[kind] + "</size>\n"
             + "<size=26><color=#ffd76a>" + Balance.HazardAvoid[kind] + "</color></size>", 7f);
+    }
+}
+
+// 화면 덮개(서리 등)를 매 프레임 받은 값으로 보여 주고, 값이 끊기면(재해 끝, 일시정지, 이동, 타이틀) 스스로 걷힌다.
+// 덮개가 화면에 남아 버리는 일이 없도록 게임 코드와 따로 돈다
+public class FadeOverlayIfStale : MonoBehaviour
+{
+    public RawImage img;
+    public float fadeSpeed = 1.2f;      // 초당 알파 변화
+    public float scaleAtZero = 1.15f;   // 약할 때는 덮개를 키워 가장자리 밖으로 밀어낸다 (세질수록 안쪽으로 번진다)
+    float target, cur, strength, curStrength;
+    int fedFrame = -10;
+
+    public void Feed(float alpha, float k)
+    {
+        target = Mathf.Clamp01(alpha);
+        strength = Mathf.Clamp01(k);
+        fedFrame = Time.frameCount;
+    }
+
+    public void HideNow()
+    {
+        target = cur = strength = curStrength = 0f;
+        fedFrame = -10;
+        if (img != null) { img.color = new Color(1f, 1f, 1f, 0f); img.enabled = false; }
+    }
+
+    void Update()
+    {
+        if (img == null) return;
+        if (Time.frameCount - fedFrame > 2) { target = 0f; strength = 0f; }
+        float dt = Time.unscaledDeltaTime;
+        cur = Mathf.MoveTowards(cur, target, dt * fadeSpeed);
+        curStrength = Mathf.MoveTowards(curStrength, strength, dt * fadeSpeed);
+        bool on = cur > 0.002f;
+        if (img.enabled != on) img.enabled = on;
+        if (!on) return;
+        img.color = new Color(1f, 1f, 1f, cur);
+        img.rectTransform.localScale = Vector3.one * Mathf.Lerp(scaleAtZero, 1f, curStrength);
     }
 }

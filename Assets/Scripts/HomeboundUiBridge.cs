@@ -402,7 +402,7 @@ namespace HbUiKit
             pMask = mask; pIndex = cur;
             var planets = new HbPlanet[n + 1];
             for (int i = 0; i < n; i++)
-                planets[i] = new HbPlanet(g.HbPlanetName(i), g.HbPlanetUnlocked(i), "기지·탐사선 " + i + "단계 강화로 열림");
+                planets[i] = new HbPlanet(g.HbPlanetName(i), g.HbPlanetUnlocked(i), "기지·탐사선 Lv " + i + " 강화로 열림");
             planets[n] = new HbPlanet("지구", g.HbEndingReady, "귀환 조건 미달");
             HbHud.SetPlanets(planets, cur);
         }

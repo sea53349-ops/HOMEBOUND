@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using HbUiKit;
@@ -260,20 +260,14 @@ public partial class GameManager
         rows.Clear();
         int cur = state.CurrentStage;
         int run = state.Data.expedition;
-        string runTag = run > 1 ? run + "회차 · " : "";
+        string runTag = "";   // 회차는 화면에 적지 않는다 (사용자 요청)
         bool baseHintMerged = false;
 
         if (cur >= Balance.Stages.Length)
         {
             title = runTag + "모든 행성 탐사기지 완성";
-            int open = 0, met = 0;
-            for (int i = 0; i < Balance.Upgrades.Length; i++)
-            {
-                if (!state.IsOpenInRun(i)) continue;
-                open++;
-                if (state.IsGoalMet(i)) met++;
-            }
-            rows.Add(HbGoalOf("강화 목표 (귀환 조건)", met, open, met + " / " + open));
+            // 귀환 조건(용암 결정 채굴)을 다 채웠다: 지구로 출발하라는 한 줄
+            rows.Add(HbGoalOf("지구 귀환 준비 완료", 1, 1, "5 키로 출발"));
         }
         else
         {
@@ -284,7 +278,7 @@ public partial class GameManager
             {
                 // 이 단계의 행성이 아직 잠겨 있다: 이름은 가리고, 기지 강화부터 하라고 알린다
                 int evo = state.Level(Balance.Up.BaseEvolve);
-                title = runTag + (cur + 1) + "단계 · " + (last ? "기지 완성" : "???");
+                title = runTag + (cur + 1) + "단계 · " + (last ? "용암 채굴" : "???");
                 rows.Add(HbGoalOf("기지/탐사선 강화 (행성 해금)", evo, needPlanet, "Lv " + evo + " / " + needPlanet));
             }
             else
@@ -294,8 +288,11 @@ public partial class GameManager
                 if (st.ore >= 0 && !last)
                 {
                     rows.Add(HbGoalOf(Balance.OreName[st.ore] + " 채굴", state.Mined(st.ore), state.StageGoal(cur)));
-                    if (st.probeLevel > 0)
-                        rows.Add(HbGoalOf("탐사선 레벨", state.ProbeLevel, st.probeLevel, "Lv " + state.ProbeLevel + " / " + st.probeLevel));
+                    // 탐사선 레벨 = 기지/탐사선 강화 레벨 (강화 1번에 +1, 최대 12)
+                    {
+                        int evoLv = state.Level(Balance.Up.BaseEvolve);
+                        rows.Add(HbGoalOf("기지·탐사선 레벨", evoLv, state.EvolveCap, "Lv " + evoLv + " / " + Balance.EvolveMaxLevel));
+                    }
                     if (cur == 0)
                     {
                         // 1단계는 첫 기지 건설까지가 목표다
@@ -309,7 +306,7 @@ public partial class GameManager
                     if (st.ore >= 0) rows.Add(HbGoalOf(Balance.OreName[st.ore] + " 채굴", state.Mined(st.ore), state.StageGoal(cur)));   // 마지막 단계도 용암 결정을 직접 캔다
                     rows.Add(HbGoalOf("탐사기지", state.BasesBuilt, Balance.Planets.Length, state.BasesBuilt + " / " + Balance.Planets.Length));
                     int lv = state.Level(Balance.Up.BaseEvolve);
-                    rows.Add(HbGoalOf("기지/탐사선 강화", lv, state.FinalBaseLevel, "Lv " + lv + " / " + state.FinalBaseLevel));
+                    rows.Add(HbGoalOf("기지·탐사선 레벨", lv, state.EvolveCap, "Lv " + lv + " / " + Balance.EvolveMaxLevel));
                 }
             }
         }

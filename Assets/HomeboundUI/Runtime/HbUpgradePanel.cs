@@ -279,7 +279,7 @@ namespace HbUiKit
         {
             if (canvas == null) return;
             visible = false;
-            HbUI.Fade(group, 0f, 0.18f);
+            HbUI.Fade(group, 0f, HbUI.FadeOutTime);
         }
 
         /// <summary>선택을 위(-1)나 아래(+1)로 옮깁니다. 끝에서 멈춥니다.</summary>

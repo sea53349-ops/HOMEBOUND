@@ -34,6 +34,7 @@ public class SaveData
     public int fuelLine;                                             // 이번 회차에 노바가 말한 연료 10% 단계 (0~10)
     public int[] runStartLevels;                                     // 이번 회차를 시작할 때의 강화 레벨 (2회차부터 연료 게이지 계산용)
     public bool finalSeen;                                           // 3회차 엔딩(미지의 행성 → 지구 귀환 → 크레딧)을 끝까지 봤는지
+    public bool[] hazardSeen = new bool[Balance.HazardNames.Length]; // 재해 종류별로 큰 안내를 이미 봤는지 (Hazard.cs)
 
     // 새 게임 시작 레벨: 엔진과 스캐너는 1레벨로 시작한다
     static int[] StartingLevels()
@@ -76,8 +77,8 @@ public class GameState
         var g = new GameState();
         g.Data = d;
         int stage = g.CurrentStage;
-        string run = d.expedition > 1 ? "탐사 " + d.expedition + "회차 · " : "";
-        if (d.finalSeen) return d.expedition > Balance.FinalExpedition ? "엔딩 완료 · 자유 탐사 " + d.expedition + "회차" : "엔딩 완료";
+        string run = "";   // 회차는 화면에 적지 않는다 (사용자 요청)
+        if (d.finalSeen) return d.expedition > Balance.FinalExpedition ? "엔딩 완료 · 무한 모드" : "엔딩 완료";
         if (stage >= Balance.Stages.Length) return run + "모든 단계 완료";
         return run + (stage + 1) + "/" + Balance.Stages.Length + "단계 진행 중";
     }
@@ -111,22 +112,17 @@ public class GameState
     // 행성 p에서 보이는 기지·탐사선 외형 단계: 행성 단계에 다음 기지/탐사선 강화 레벨을 더한다 (최대 마지막 단계)
     // 행성 단계 + 강화 레벨. 이번 회차의 강화 최대 레벨(3 → 6 → 9)을 넘는 모습은 보이지 않는다
     // 탐사선은 한 대뿐이라 행성과 상관없이 강화 레벨 그대로의 모습 (예전엔 행성 번호만큼 한 단계씩 밀려 보였다)
-    public int ProbeTier => Mathf.Min(Mathf.Min(Level(Balance.Up.BaseEvolve), EvolveCap), Balance.ProbeTiers.Length - 1);
-    public int VisualTier(int p) => Mathf.Min(Mathf.Min(p + Level(Balance.Up.BaseEvolve), EvolveCap), Balance.BaseTiers.Length - 1);
+    //   강화 레벨 0~12를 외형 0~9단계로 옮긴다 (Balance.EvolveTier)
+    public int ProbeTier => Mathf.Min(Balance.EvolveTier(Mathf.Min(Level(Balance.Up.BaseEvolve), EvolveCap)), Balance.ProbeTiers.Length - 1);
+    public int VisualTier(int p) => Mathf.Min(Mathf.Min(p + Balance.EvolveTier(Level(Balance.Up.BaseEvolve)), Balance.EvolveTier(EvolveCap)), Balance.BaseTiers.Length - 1);
 
     // 이번 회차에 올릴 수 있는 기지/탐사선 강화 최대 레벨
     public int EvolveCap => Balance.EvolveCapByRun[Mathf.Clamp(Data.expedition - 1, 0, Balance.EvolveCapByRun.Length - 1)];
 
     // 목표 레벨: 기지/탐사선 강화는 회차별 최대, 나머지는 maxLevel
     // 강화 레벨이 회차를 넘어 이어지므로, 핵심 강화의 귀환 목표는 회차마다 GoalLevelsPerRun씩 높아진다
-    public int GoalLevel(int i)
-    {
-        if (i == (int)Balance.Up.BaseEvolve) return EvolveCap;
-        var d = Balance.Upgrades[i];
-        if (d.capByRun != null) return MaxLevelNow(i);
-        if (!d.infinite) return Math.Min(d.maxLevel, Balance.FixedGoalLevel);
-        return d.maxLevel + Balance.GoalLevelsPerRun * (Math.Max(1, Data.expedition) - 1);
-    }
+    //   강화는 더 이상 귀환 조건이 아니다 (귀환은 용암 결정 채굴). 목표 레벨 = 이번 회차 최대 레벨 (업그레이드 창 표시·게이지용)
+    public int GoalLevel(int i) => MaxLevelNow(i);
     // 10레벨마다 ×2
     public static double Milestone(int lv) => Math.Pow(2, lv / Balance.MilestoneEvery);
     // 항성 데이터(누적) 영구 배율: 모든 생산에 곱한다
@@ -206,7 +202,8 @@ public class GameState
     public bool StageDone(int s)
     {
         // 마지막 단계: 4행성 기지 + 다음 기지/탐사선 강화 Lv 3까지 해야 끝난다 (4단계 목표 문구와 같은 조건) (기지만 세우면 1분 만에 끝났다)
-        if (s == Balance.Stages.Length - 1) return BasesBuilt >= Balance.Planets.Length && Level(Balance.Up.BaseEvolve) >= FinalBaseLevel && FinalOreMet;
+        //   강화 레벨 조건은 뺐다: 행성 4곳 기지 + 용암 결정 채굴이면 귀환 준비 끝
+        if (s == Balance.Stages.Length - 1) return BasesBuilt >= Balance.Planets.Length && FinalOreMet;
         var st = Balance.Stages[s];
         // 1단계는 첫 기지 건설까지 목표에 넣는다 (B 키를 모르면 제출·업그레이드를 못 해서 2단계에서 막혔다)
         if (s == 0 && !IsBaseBuilt(0)) return false;
@@ -241,7 +238,7 @@ public class GameState
             {
                 double f;
                 if (s == Balance.Stages.Length - 1)
-                    f = (Math.Min(1.0, BasesBuilt / (double)Balance.Planets.Length) + Math.Min(1.0, Level(Balance.Up.BaseEvolve) / (double)FinalBaseLevel) + FinalOreFrac) / 3.0;
+                    f = (Math.Min(1.0, BasesBuilt / (double)Balance.Planets.Length) + FinalOreFrac) / 2.0;
                 else
                 {
                     var st = Balance.Stages[s];
@@ -252,18 +249,9 @@ public class GameState
                 stagePart += f;
             }
             stagePart /= Balance.Stages.Length;
-            // 단계 50% + 강화 목표 50%. 예전 80:20은 단계를 다 끝낸 순간 90%를 넘겨, 남은 강화를 사는 동안(1회차의 15~20%)
-            // 게이지가 90%에 멈춰 있었다. 강화는 새 게임 시작 레벨(엔진·스캐너 Lv1)부터 센다.
-            double up = 0, goal = 0;
-            for (int i = 0; i < Balance.Upgrades.Length; i++)
-            {
-                if (!IsOpenInRun(i)) continue;   // 아직 열리지 않은 강화는 목표에 넣지 않는다
-                int start = i == (int)Balance.Up.Engine || i == (int)Balance.Up.Scanner ? 1 : 0;
-                up += Math.Max(0, Math.Min(Data.levels[i], GoalLevel(i)) - start);
-                goal += Math.Max(0, GoalLevel(i) - start);
-            }
-            double p = 0.5 * stagePart + 0.5 * (up / Math.Max(1.0, goal));
-            if (CurrentStage < Balance.Stages.Length || !AllGoalsMet) p = Math.Min(p, 0.99);
+            // 강화 목표는 게이지에 넣지 않는다 (귀환 조건이 아니다)
+            double p = stagePart;
+            if (CurrentStage < Balance.Stages.Length) p = Math.Min(p, 0.99);
             return p;
         }
     }
@@ -279,18 +267,9 @@ public class GameState
             var st = Balance.Stages[s];
             sum += Math.Min(1.0, Data.mined[st.ore] / Math.Max(1, StageGoal(s)));
         }
-        double need = 0, got = 0;
-        for (int i = 0; i < Balance.Upgrades.Length; i++)
-        {
-            int start = Data.runStartLevels != null && i < Data.runStartLevels.Length ? Data.runStartLevels[i] : 0;
-            int goal = GoalLevel(i);
-            if (!IsOpenInRun(i) || goal <= start) continue;
-            need += goal - start;
-            got += Math.Max(0, Math.Min(Data.levels[i], goal) - start);
-        }
-        sum += 0.5 * (need > 0 ? got / need : 1.0) + 0.5 * FinalOreFrac;   // 4번째 행성: 강화 절반 + 용암 결정 채굴 절반
+        sum += FinalOreFrac;   // 4번째 행성: 용암 결정 채굴 (강화는 귀환 조건이 아니다)
         double p = sum / 4.0;
-        if (CurrentStage < Balance.Stages.Length || !AllGoalsMet) p = Math.Min(p, 0.99);
+        if (CurrentStage < Balance.Stages.Length) p = Math.Min(p, 0.99);
         return p;
     }
 
@@ -337,7 +316,7 @@ public class GameState
     }
 
     // 이 회차에 열려 있는지 (광역 채굴처럼 특정 회차부터 열리는 강화)
-    public bool IsOpenInRun(int i) => Balance.Upgrades[i].minExpedition <= Data.expedition;
+    public bool IsOpenInRun(int i) => !Balance.IsRemoved(i) && Balance.Upgrades[i].minExpedition <= Data.expedition;
 
     public bool IsUnlocked(int i)
     {
@@ -348,18 +327,18 @@ public class GameState
     }
 
     // 최대 레벨: 무한 업그레이드는 최대가 없다
-    public bool IsMaxed(int i) => !Balance.Upgrades[i].infinite && Data.levels[i] >= MaxLevelNow(i);
-    // 이번 회차에 올릴 수 있는 최대 레벨 (기지/탐사선 강화와 회차별 상한이 있는 강화는 회차마다 다르다)
+    //   무한 강화도 회차마다 최대가 있다 (Balance.RunLevelCap: 강화 광물이 용암에 닿는 레벨까지)
+    public bool IsMaxed(int i) => Data.levels[i] >= MaxLevelNow(i);
+    // 이번 회차에 올릴 수 있는 최대 레벨: 기지/탐사선 강화는 4 → 8 → 12, 나머지는 Lv8 → 16 → 20 → +4 (자기 최대 레벨을 넘지 않는다)
     public int MaxLevelNow(int i)
     {
         if (i == (int)Balance.Up.BaseEvolve) return EvolveCap;
         var d = Balance.Upgrades[i];
-        if (d.capByRun != null && d.capByRun.Length > 0)
-            return Math.Min(d.maxLevel, d.capByRun[Mathf.Clamp(Data.expedition - 1, 0, d.capByRun.Length - 1)]);
-        return d.maxLevel;
+        int cap = Balance.RunLevelCap(Data.expedition);
+        return d.infinite ? cap : Math.Min(d.maxLevel, cap);
     }
-    // 이번 회차 최대가 마지막 최대보다 낮은지 (다음 회차에 더 올릴 수 있다)
-    public bool IsRunCapped(int i) => !Balance.Upgrades[i].infinite && MaxLevelNow(i) < Balance.Upgrades[i].maxLevel;
+    // 이번 회차 최대가 마지막 최대보다 낮은지 (다음 탐사에 더 올릴 수 있다)
+    public bool IsRunCapped(int i) => Balance.Upgrades[i].infinite || MaxLevelNow(i) < Balance.Upgrades[i].maxLevel;
     // 목표 레벨(귀환 조건)에 닿았는지: 무한 업그레이드도 예전 최대 레벨까지는 올려야 한다
     public bool IsGoalMet(int i) => Data.levels[i] >= GoalLevel(i);
 
@@ -395,16 +374,17 @@ public class GameState
             //   비용 = 1레벨 비용(표 첫 칸) × 광물 배율(1 / 1.5 / 2 / 3) × 성장률^레벨 × 회차 배율
             //   표의 둘째 칸부터는 쓰지 않는다 (광물 종류는 tierOre, 개수는 이 곡선)
             // 필요 개수는 예전 곡선 그대로: Lv9부터는 가장 비싼 광물(용암) 배율을 쓴다. 바뀌는 것은 광물 종류뿐이다 (CostOre)
-            int ore = lv < 8 ? TierOreAt(def.tierOre, lv) : Balance.OreCostMul.Length - 1;
+            // 늦게 열리는 기술(광역 채굴 등)은 그 회차 강화들과 값이 맞게, 앞 회차 최대 레벨부터 센 것처럼 매긴다
+            //   (예전에는 Lv0 값이라 같은 회차의 다른 강화보다 천 배 넘게 쌌다)
+            int lvC = lv + LateTechLevels(i);
+            int ore = lvC < 8 ? TierOreAt(def.tierOre, lvC) : Balance.OreCostMul.Length - 1;
             double g = def.costGrowth > 0 ? def.costGrowth : def.infinite ? 1.55 : Balance.FixedCostGrowth;
             c = def.tierCost[0] * Balance.OreCostMul[Math.Max(0, Math.Min(ore, Balance.OreCostMul.Length - 1))]
-                * Math.Pow(g, lv) * Balance.CostScale * CostExpScale;
+                * Math.Pow(g, lvC) * Balance.CostScale * CostExpScale;
         }
-        else c = def.baseCost * Math.Pow(def.growth, lv) * Balance.CostScale * CostExpScale;
+        else c = def.baseCost * Math.Pow(def.growth, lv + LateTechLevels(i)) * Balance.CostScale * CostExpScale;
         if (def.runCostMul != null && def.runCostMul.Length > 0)
             c *= def.runCostMul[Mathf.Clamp(Data.expedition - 1, 0, def.runCostMul.Length - 1)];
-        // 이번 회차 목표를 넘은 무한 강화: 넘은 레벨마다 ×3 (다음 회차에는 목표가 3레벨 오르므로 다시 제값이 된다)
-        if (def.infinite && lv >= GoalLevel(i)) c *= Math.Pow(Balance.OverGoalCostMul, lv - GoalLevel(i) + 1);
         // 1회차에만: 금색 이상 광석으로 사는 강화는 더 비싸다 (2~4회차는 원래 비용)
         if (Data.expedition == 1 && def.tierCost != null && def.tierCost.Length > 0
             && (lv >= 8 || TierOreAt(def.tierOre, lv) >= 1)) c *= Balance.Run1GoldPlusCostMul;
@@ -412,7 +392,14 @@ public class GameState
     }
 
     // 다음 레벨이 이번 회차 목표를 넘는 무한 강화인지 (업그레이드 창 안내용)
-    public bool IsOverGoal(int i) => Balance.Upgrades[i].infinite && Data.levels[i] >= GoalLevel(i);
+    //   회차별 최대 레벨이 생겨 목표를 넘을 수 없다 (늘 false)
+    public bool IsOverGoal(int i) => false;
+    // 늦게 열리는 기술의 비용 레벨 덧셈: minExpedition 회차에 열리면 앞 회차 최대 레벨만큼 (광역 채굴 3회차 → +16)
+    static int LateTechLevels(int i)
+    {
+        int m = Balance.Upgrades[i].minExpedition;
+        return m > 1 ? Balance.RunLevelCap(m - 1) : 0;
+    }
 
     // 구매 비용 광물: 단계형 비용이면 레벨별 표 (예: 엔진 Lv1~2 파랑 → Lv3~4 금빛 → Lv5~6 보라), 아니면 고정 광물
     public int CostOre(int i)
@@ -519,10 +506,14 @@ public class GameState
 
     // 기지 수치
     public double RefineMultiplier => RefineAt(Level(Balance.Up.Refine), Level(Balance.Up.LavaCore));
-    public double RefineAt(int refine, int lava) => Math.Pow(Balance.RefineGrowth, refine) * Milestone(refine) * Math.Pow(Balance.LavaCoreGrowth, lava) * Milestone(lava) * PerkBonus(1) * RewardBonus(2);
+    //   용암 코어는 없앴다: lava는 더 이상 효과가 없다 (예전 세이브의 레벨이 남아 있어도 무시)
+    public double RefineAt(int refine, int lava) => Math.Pow(Balance.RefineGrowth, refine) * Milestone(refine) * PerkBonus(1) * RewardBonus(2);
     // 매장지 1곳 채굴량: 기본 6 × 1.35^채집 증폭 레벨 × 10레벨마다 ×2 × 연구·보상·항성 데이터 배율
+    //   기본 양(회차별 3·6·9…) × (1 + 채굴 팔 레벨) × (1 + 채집 증폭 25% × 레벨) × 연구·보상·항성 데이터
     public double DepositAmount => DepositAt(Level(Balance.Up.Collect));
-    public double DepositAt(int lv) => Math.Round(Balance.DepositYield * Math.Pow(Balance.CollectGrowth, lv) * Milestone(lv) * PerkBonus(0) * RewardBonus(0) * StarMul);
+    public double DepositAt(int lv) => DepositAt(lv, Level(Balance.Up.Mining));
+    public double DepositAt(int collectLv, int armLv) => Math.Max(1, Math.Round(Balance.BaseYield(Data.expedition) * (1 + Math.Max(0, armLv))
+        * (1 + Balance.CollectPerLevel * Math.Max(0, collectLv)) * PerkBonus(0) * RewardBonus(0) * StarMul));
 
     // 시추 설비 한 번에 쌓는 양: 3 × 1.45^(Lv-1) × 10레벨마다 ×2 (Lv1 3, Lv5 13, Lv8 40, Lv10 ~170). 시추 효율 연구로 더 늘어난다
     // 회차 목표 배율도 곱한다: 비용이 회차마다 커지는데 시추량만 그대로라 2회차부터 쓸모가 없어졌다
@@ -536,7 +527,8 @@ public class GameState
         switch ((Balance.Up)i)
         {
             case Balance.Up.Cargo:   return "화물 " + Balance.Format(CargoCapAt(lv)) + " → " + Balance.Format(CargoCapAt(lv + 1));
-            case Balance.Up.Collect: return "채집 " + Balance.Format(DepositAt(lv)) + " → " + Balance.Format(DepositAt(lv + 1));
+            case Balance.Up.Collect: return "채집량 +" + (lv * Balance.CollectPerLevel * 100).ToString("0") + "% → +" + ((lv + 1) * Balance.CollectPerLevel * 100).ToString("0") + "%";
+            case Balance.Up.Mining:  return "채굴량 " + Balance.Format(DepositAt(Level(Balance.Up.Collect), lv)) + " → " + Balance.Format(DepositAt(Level(Balance.Up.Collect), lv + 1));
             case Balance.Up.Drill:   return "시추 " + Balance.Format(DrillAt(Math.Max(1, lv))) + " → " + Balance.Format(DrillAt(lv + 1));
             case Balance.Up.Refine:  return "제출 ×" + RefineAt(lv, Level(Balance.Up.LavaCore)).ToString("0.0") + " → ×" + RefineAt(lv + 1, Level(Balance.Up.LavaCore)).ToString("0.0");
             case Balance.Up.LavaCore:return "제출 ×" + RefineAt(Level(Balance.Up.Refine), lv).ToString("0.0") + " → ×" + RefineAt(Level(Balance.Up.Refine), lv + 1).ToString("0.0");
@@ -611,6 +603,7 @@ public class GameState
             droneHintShown = old.droneHintShown,
             areaHintShown = old.areaHintShown,
             keyGuideShown = old.keyGuideShown,
+            hazardSeen = old.hazardSeen != null ? (bool[])old.hazardSeen.Clone() : new bool[Balance.HazardNames.Length],   // 한 번 크게 본 재해 안내는 다음 탐사에도 작게
             hopHintShown = old.hopHintShown,
         };
         // 강화 레벨 전부와 화물칸의 광물은 다음 회차로 이어진다. 기지도 남는다 (2회차부터 기지를 다시 세우지 않는다)
@@ -713,6 +706,7 @@ public class GameState
         Data.novaSaid = FixLength(Data.novaSaid, SaveData.NovaLineCount);
         Data.perks = FixLength(Data.perks, Balance.Perks.Length);
         Data.rewards = FixLength(Data.rewards, Balance.Rewards.Length);
+        Data.hazardSeen = FixLength(Data.hazardSeen, Balance.HazardNames.Length);
         if (Data.expedition < 1) Data.expedition = 1;
         // 캔 매장지 기록은 그대로 불러온다. 다시 자라는 시간은 GameManager.ResetRunSession이 불러온 시점부터 새로 잰다.
         // (예전에는 불러올 때 전부 다시 자란 것으로 쳐서, 저장하고 이어하기만 하면 재생 대기 없이 광물이 가득 찼다)

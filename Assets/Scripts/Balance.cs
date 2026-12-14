@@ -9,8 +9,9 @@ public static class Balance
     static readonly string[] OreRunName = { "blue", "gold", "violet", "lava" };
     // 회차별 모델 (사용자 지정): 1회차 = 새 1단계(r1), 2회차 = 원래 광물(OreModel), 3·4회차 = 새 2단계(r2)
     //   (VARCO 3·4단계는 모델이 깨져서 쓰지 않는다)
+    //   용암 결정은 3회차부터 전용 모델 ore_lava_r3.glb (r2 용암 모델이 깨져 보였다). 파일이 없으면 null → 기본 모델을 크기만 바꿔 쓴다
     public static string OreRunModel(int ore, int run) =>
-        run == 2 ? OreModel[ore] : "Models/ore_" + OreRunName[ore] + "_r" + (run <= 1 ? 1 : 2) + ".glb";
+        run == 2 ? OreModel[ore] : ore == 3 && run >= 3 ? "Models/ore_lava_r3.glb" : "Models/ore_" + OreRunName[ore] + "_r" + (run <= 1 ? 1 : 2) + ".glb";
     // 광물 크기: 1회차 파랑 1.3m에서 4회차 빨강 1.8m까지 천천히 커진다
     public static float OreSize(int ore, int run)
     {
@@ -18,11 +19,16 @@ public static class Balance
         return 1.3f + (1.8f - 1.3f) * k / 15f;   // 1회차 파랑 1.3m → 4회차 빨강 1.8m
     }
     // 회차별 단단함: 같은 채굴 속도라도 뒤 회차 광물은 더 오래 걸린다
-    public static readonly float[] RunHardness = { 1f, 1.6f, 2.4f, 3.5f };   // 회차별 단단함 (사용자: 더 단단하게)
+    public static readonly float[] RunHardness = { 1f, 1.8f, 2.8f, 4.0f };   // 회차별 단단함 (사용자: 회차마다 더 단단하게)
+    // 회차별 단단함 (표를 넘은 무한 모드는 회차마다 +1.2)
+    public static float RunHardnessAt(int run) => run <= RunHardness.Length ? RunHardness[UnityEngine.Mathf.Max(1, run) - 1] : RunHardness[RunHardness.Length - 1] + 1.2f * (run - RunHardness.Length);
     public static readonly string[] OreModel = { "Models/ore_crystal_blue.glb", "Models/ore_crystal_gold.glb", "Models/ore_crystal_violet.glb", "Models/ore_crystal_lava.glb" };
 
     // 채굴 1회당 얻는 자원 양
-    public const double DepositYield = 6;   // 매장지 1곳당 기본 채굴량 (암석 행성 320곳 × 6 = 1,920). 여기에 채집 증폭·보상·연구·항성 데이터 배율이 곱해진다 (GameState.DepositAt)
+    // 광물 한 번 캘 때의 기본 양: 1회차 3, 2회차 6, 3회차 9 … 회차마다 +3 (사용자 요청). 채굴 팔 1레벨마다 이 기본 양만큼 더 나온다
+    public static double BaseYield(int run) => 3.0 * UnityEngine.Mathf.Max(1, run);
+    public const double CollectPerLevel = 0.25;   // 채집 증폭: 레벨마다 채집량 +25% (더하기)
+    public const double DepositYield = 6;   // (예전 고정 기본량. 지금은 BaseYield)   // 매장지 1곳당 기본 채굴량 (암석 행성 320곳 × 6 = 1,920). 여기에 채집 증폭·보상·연구·항성 데이터 배율이 곱해진다 (GameState.DepositAt)
 
     // 화물칸 기본 용량. 레벨마다 ×CargoGrowth (GameState.CargoCapAt)
     public const int CargoBase = 30;
@@ -127,10 +133,12 @@ public static class Balance
     public static readonly StageDef[] Stages =
     {
         new StageDef { title = "1단계 첫 착륙",   goal = "기지를 세우고 청색 결정 {0}개 채굴",              ore = 0,  oreAmount = 200, probeLevel = 0 },
-        new StageDef { title = "2단계 얼음 탐사", goal = "금빛 광석 {0}개 채굴, 탐사선 Lv 3",              ore = 1,  oreAmount = 1200, probeLevel = 3 },
-        new StageDef { title = "3단계 결정 채집", goal = "보라 성운 결정 {0}개 채굴, 탐사선 Lv 6",               ore = 2,  oreAmount = 3000, probeLevel = 6 },
+        // 강화 레벨 조건은 뺐다 (사용자: 귀환은 광물 채굴로만). 다음 행성은 기지/탐사선 강화로 연다
+        new StageDef { title = "2단계 얼음 탐사", goal = "금빛 광석 {0}개 채굴",              ore = 1,  oreAmount = 1200, probeLevel = 0 },
+        new StageDef { title = "3단계 결정 채집", goal = "보라 성운 결정 {0}개 채굴",               ore = 2,  oreAmount = 3000, probeLevel = 0 },
         // 4단계에도 용암 결정 채굴을 넣는다: 예전에는 용암을 직접 캘 목표가 없어 시추 설비만 세우고 넘어가는 경우가 많았다 (시추량은 단계 목표에 들어가지 않는다)
-        new StageDef { title = "4단계 기지 완성", goal = "용암 결정 {0}개 채굴, 행성 4곳에 탐사기지, 기지/탐사선 강화 Lv {1}", ore = 3, oreAmount = 600,  probeLevel = 0 },
+        // 지구 귀환 조건: 용암 결정 채굴 (+ 행성 4곳 기지). 강화 레벨 조건은 없다
+        new StageDef { title = "4단계 용암 채굴", goal = "용암 결정 {0}개 채굴, 행성 4곳에 탐사기지", ore = 3, oreAmount = 600,  probeLevel = 0 },
     };
 
     // 업그레이드 순서: 앞 6개(ProbeUpgradeCount)가 탐사선, 그 뒤는 기지 쪽. 세이브의 levels 배열 순서와 같으므로 중간에 끼워 넣지 않는다
@@ -145,8 +153,16 @@ public static class Balance
     public static readonly string[] ProbeTiers = { "Models/probe_stage1.glb", "Models/probe_ship.glb", "Models/probe_stage3.glb", "Models/probe_stage4.glb",
         "Models/probe_stage5.glb", "Models/probe_stage6.glb", "Models/probe_stage7.glb", "Models/probe_stage8.glb", "Models/probe_stage9.glb", "Models/probe_stage10.glb" };
 
-    // 회차별 기지/탐사선 강화 최대 레벨: 1회차 3, 2회차 6, 3회차부터 9 (강화 레벨과 기지는 회차가 바뀌어도 남는다)
-    public static readonly int[] EvolveCapByRun = { 3, 6, 9, 9 };
+    // 회차별 기지/탐사선 강화 최대 레벨: 1회차 4, 2회차 8, 3회차부터 12 (강화 1번 = Lv 1. 강화 레벨과 기지는 회차가 바뀌어도 남는다)
+    public static readonly int[] EvolveCapByRun = { 4, 8, 12 };
+    public const int EvolveMaxLevel = 12;
+    // 강화 레벨(0~12) → 외형 모델 단계(0~9): Lv4 = 3단계, Lv8 = 6단계, Lv12 = 9단계 (예전 회차 최대 3·6·9와 같은 모습)
+    public static int EvolveTier(int lv) => Mathf.Clamp(lv * 3 / 4, 0, BaseTiers.Length - 1);
+
+    // 회차별 일반 강화 최대 레벨: 강화 광물이 용암에 닿는 레벨까지 (사용자 요청).
+    //   1회차 Lv8 (Lv7~8 용암), 2회차 Lv16 (Lv15~16 용암), 3회차 Lv20 (Lv20 용암), 그 뒤(무한 모드)는 4레벨마다 용암이라 회차마다 +4
+    //   예전에는 용암 다음 레벨이 다시 파랑 광석으로 싸져서 한 회차 안에서 끝없이 올랐다
+    public static int RunLevelCap(int run) => run <= 1 ? 8 : run == 2 ? 16 : 20 + 4 * (run - 3);
 
     // 기지/탐사선 강화 보상: 강화할 때마다 셋 중 하나를 고른다 (영구, 회차가 바뀌어도 남는다)
     public struct RewardDef
@@ -219,8 +235,11 @@ public static class Balance
     //   강화 레벨·화물은 이어지고, 항성 데이터가 모든 생산에 곱해지는 영구 배율이 되어 벽을 넘는다.
     //   예전에는 목표·비용 모두 회차마다 ×10이었는데, 이어진 정제·용암 코어·채집 배율(10레벨마다 ×2 포함)이 훨씬 빨리 커져
     //   시뮬레이션에서 2~4회차가 각각 3~4분 만에 끝났다(첫 화물 한 번 제출로 강화 대부분을 샀다). 회차당 10~13분이 되게 표로 맞췄다.
-    public static readonly double[] ExpeditionGoalMul = { 1, 60, 700, 8000 };       // 단계 목표 광물량 배율 (1~4회차)
-    public static readonly double[] ExpeditionCostMul = { 1, 250, 5000, 100000 };   // 강화 비용 배율 (1~4회차)
+    // 2026-12-14 채굴량 구조 변경(회차 기본량 3·6·9, 채굴 팔 더하기, 채집 %)에 맞춰 다시 맞췄다. 진행 시뮬레이션 기준
+    //   (숙련 플레이 약 14 → 11 → 7분, 실제로는 약 1.5배): 뒤 회차일수록 빨리 끝난다 (사용자 요청)
+    public static readonly double[] ExpeditionGoalMul = { 1, 12, 40, 320 };         // 단계 목표 광물량 배율 (1~4회차)
+    // 강화 비용 배율 (1~4회차). 채굴량이 크게 줄어 함께 낮췄다. 늦게 열리는 기술은 GameState.LateTechLevels로 그 회차 값에 맞춘다
+    public static readonly double[] ExpeditionCostMul = { 1, 60, 800, 16000 };
     // 이번 회차 목표 레벨을 넘은 무한 강화는 넘은 레벨마다 비용 ×3: 채집·정제·용암 코어가 서로를 키워 한 회차 안에서 끝없이 오르던 것을 막는다
     public const double OverGoalCostMul = 3.0;
     public const int GoalLevelsPerRun = 3;             // 회차마다 핵심 강화의 귀환 목표 레벨 +3 (강화가 이어지므로)
@@ -278,9 +297,12 @@ public static class Balance
     public const int MilestoneEvery = 10;              // 10레벨마다 효과 ×2 (시추는 보너스라 같은 ×2)
 
     // 인크리멘탈 성장률: 효과는 레벨마다 곱 (+10레벨마다 ×2), 비용은 효과보다 빠르게 곱으로 커진다
-    public const double CargoGrowth = 1.35;                           // 화물칸: 30 × 1.35^Lv
+    public const double CargoGrowth = 1.5;                            // 화물칸: 30 × 1.5^Lv (사용자: 가방 강화량을 늘려 달라. 예전 1.35)
     public const double CollectGrowth = 1.35;                         // 채집 증폭: 매장지 채집량 × 1.35^Lv
-    public const double RefineGrowth = 1.3, LavaCoreGrowth = 1.2;     // 정제 장치 × 1.3^Lv, 용암 코어 × 1.2^Lv
+    // 정제 장치 × 1.45^Lv. 용암 코어는 없앴다 (사용자: 제출량을 늘리는 강화를 하나로). 빠진 몫만큼 정제 성장을 1.3 → 1.45로 올렸다
+    public const double RefineGrowth = 1.45, LavaCoreGrowth = 1.2;
+    // 없앤 강화: 세이브의 레벨 배열 순서를 지키려고 자리는 남기고 창·구매·효과에서 뺀다
+    public static bool IsRemoved(int i) => i == (int)Up.LavaCore;
     public const double DrillBase = 3;      // 시추 1회 기본량 (예전 1: 강화해도 창고 숫자에 티가 안 났다)
     public const double DrillGrowth = 1.45;                           // 시추 설비(보너스): 3 × 1.45^(Lv-1) × 회차 목표 배율
     public const int FinalExpedition = 3;            // 3회차 귀환 준비가 끝나면 미지의 행성으로 떠나 엔딩 (UnknownPlanet.cs)
@@ -342,9 +364,9 @@ public static class Balance
         // 채굴 팔: 무한 강화에서 최대 Lv16으로 바꿨다. 1회차엔 Lv8까지, 2회차에 Lv16까지 올려야 귀환할 수 있다 (2회차 마무리에 완성).
         // 2회차 비용 ×15: 시뮬레이션에서 ×1이면 2회차 시작 7분 만에 Lv16이 되어, 귀환 직전(시작 약 16분 뒤)에 완성되게 늘렸다.
         // 레벨에 따라 손에 든 도구가 바뀐다 (Balance.MiningTools)
-        new UpgradeDef { name = "채굴 팔",     desc = "채굴 속도 증가 (Lv4·8·12·16에서 새 도구, Lv16 드릴)", maxLevel = 16,  ore = B, hasPrereq = false,
+        new UpgradeDef { name = "채굴 팔",     desc = "채굴량 증가 (레벨마다 기본 채굴량만큼 +) · 채굴 속도 증가 (Lv4·8·12·16에서 새 도구)", maxLevel = 16,  ore = B, hasPrereq = false,
                          tierOre = new[] { B, B, G, G, V, V, L, L }, tierCost = new double[] { 25, 30, 15, 18, 8, 10, 8, 10 } , costGrowth = 1.5,
-                         capByRun = new[] { 8, 16 }, runCostMul = new double[] { 1, 15 } },
+                         runCostMul = new double[] { 1, 3 } },   // 회차별 최대는 RunLevelCap (Lv8 → 16). 2회차 ×15 → ×3 (채굴 팔이 채굴량을 늘리게 되어)
         // 화물칸: 1회차 목표 Lv12 (무한 강화). 용량은 30 × 1.35^Lv
         new UpgradeDef { name = "화물칸",      desc = "화물 용량 증가",  maxLevel = 12, ore = B, hasPrereq = false,
                          tierOre = new[] { B, B, G, G, V, V, L, L, L, L, L, L }, tierCost = new double[] { 30, 36, 18, 22, 10, 12, 10, 12, 14, 16, 18, 20 } , infinite = true, costGrowth = 1.5 },
@@ -353,13 +375,13 @@ public static class Balance
                          tierOre = new[] { G, G, V, V, V, L, L, L }, tierCost = new double[] { 60, 80, 40, 55, 70, 30, 40, 50 } , infinite = true },
         new UpgradeDef { name = "시추 설비", desc = "[기지] 광석을 자동으로 창고에 쌓는다 (강화할수록 빠르고 많이, 최대 Lv20)", maxLevel = 20, ore = G, hasPrereq = false,
                          tierOre = new[] { G, G, V, V, L, L, L, L }, tierCost = new double[] { 80, 100, 45, 55, 25, 30, 35, 40 } , costGrowth = 1.45 },   // 자동화는 보너스: 무한 대신 최대 Lv20. 1.6일 때 Lv5~8이 1회차 귀환 비용의 1/3(용암 1.2만 개)을 차지했다
-        // 최대 Lv9. 회차마다 올릴 수 있는 레벨이 다르다 (EvolveCapByRun: 3 → 6 → 9 → 9). 강화할 때마다 보상을 하나 고른다.
-        new UpgradeDef { name = "다음 기지/탐사선 강화", desc = "[기지·탐사선] 외형 다음 단계 + 다음 행성 해금 + 보상 선택", maxLevel = 9, ore = B, hasPrereq = false,
-                         tierOre = new[] { B, G, V, V, L, L, L, L, L }, tierCost = EvolveCosts },
+        // 최대 Lv12. 회차마다 올릴 수 있는 레벨이 다르다 (EvolveCapByRun: 4 → 8 → 12). 강화할 때마다 보상을 하나 고른다.
+        new UpgradeDef { name = "다음 기지/탐사선 강화", desc = "[기지·탐사선] 외형 다음 단계 + 다음 행성 해금 + 보상 선택", maxLevel = EvolveMaxLevel, ore = B, hasPrereq = false,
+                         tierOre = new[] { B, G, V, V, L, L, L, L, L, L, L, L }, tierCost = EvolveCosts },
         // 용암 코어: 1회차 목표 Lv8 (무한 강화). 용암 결정으로만 산다
         new UpgradeDef { name = "용암 코어",   desc = "[기지] 제출량 레벨마다 +20% (곱으로 쌓임)", maxLevel = 8, ore = L, hasPrereq = false,
                          tierOre = new[] { L, L, L, L, L, L, L, L }, tierCost = new double[] { 25, 30, 35, 40, 45, 50, 55, 60 } , infinite = true },
-        new UpgradeDef { name = "채집 증폭",   desc = "[탐사선] 매장지 1곳당 채집량 레벨마다 +35% (곱으로 쌓임)", maxLevel = 8, ore = B, hasPrereq = false,
+        new UpgradeDef { name = "채집 증폭",   desc = "[탐사선] 채집량 레벨마다 +25%", maxLevel = 8, ore = B, hasPrereq = false,
                          tierOre = new[] { B, B, G, G, V, V, L, L }, tierCost = new double[] { 40, 54, 30, 40, 15, 20, 12, 16 } , infinite = true },
         // 드론: 기지 밖에서 F를 누르면 화물 전부를 기지 창고로 보낸다 (사용자 결정). Lv1 재사용 30초 → Lv2 10초. 최대 Lv2.
         new UpgradeDef { name = "드론", desc = "[기지] 기지 밖에서 F: 드론이 화물 전부를 기지 창고로 운반 (재사용 대기 Lv1 30초 · Lv2 10초)", maxLevel = 2, ore = V, hasPrereq = false,

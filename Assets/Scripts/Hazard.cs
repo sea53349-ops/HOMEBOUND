@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
+using HbUiKit;
 
 // 행성별 환경 재해 (2026-12-11 추가).
 // 공통 규칙: 90~150초마다 한 번, 10초 전에 경고, 기지·탐사선 근처는 안전.
@@ -73,6 +74,7 @@ public partial class GameManager
         hazardText.supportRichText = true;
         Place(hazardText.rectTransform, new Vector2(0, 322), new Vector2(1000, 88), new Vector2(0.5f, 0.5f));
         hazardText.gameObject.SetActive(false);
+        hazardBannerOn = false;
     }
 
     // 행성을 떠나거나 새 판을 시작할 때: 진행 중이던 재해를 끝내고 화면을 되돌린다 (ClearPlanet에서 부른다)
@@ -85,6 +87,7 @@ public partial class GameManager
         hazardT = 0f;
         hazardHitCooldown = 0f;
         ShowHazardBanner(null);
+        HbHud.HideHazard();
     }
 
     void EndHazardEffects()
@@ -112,19 +115,66 @@ public partial class GameManager
 
     // 재해를 처음 만나 가운데 큰 안내가 떠 있는 동안에는 위쪽 띠를 숨긴다 (같은 내용이 두 곳에 동시에 떴다)
     float hazardIntroUntil = -1f;
+    bool hazardBannerOn;
 
     void ShowHazardBanner(string text)
     {
         if (hazardText == null) return;
         bool on = !string.IsNullOrEmpty(text) && Time.time >= hazardIntroUntil;
         if (on) hazardText.text = text;
-        if (hazardText.gameObject.activeSelf != on) hazardText.gameObject.SetActive(on);
-        if (hazardBg.gameObject.activeSelf != on) hazardBg.gameObject.SetActive(on);
+        if (on == hazardBannerOn) return;
+        hazardBannerOn = on;
+        // 바로 끄지 않고 서서히 (키트 공통 도우미)
+        HbUI.SetShown(hazardBg.gameObject, on, HbUI.FadeOutTime, HbUI.FadeInTime);
+        HbUI.SetShown(hazardText.gameObject, on, HbUI.FadeOutTime, HbUI.FadeInTime);
+    }
+
+    // 크게 안내하는 재해인가: 그 종류를 처음 만났을 때만 (세이브 hazardSeen). 그 뒤로는 목표 패널 아래 작은 줄 하나
+    bool hazardBig = true;
+    bool[] hazardSeenMemo;     // 이번 실행에서 본 재해 (다음 회차의 새 세이브로 옮겨 적는다)
+    bool[] hazardSeenSynced;   // 마지막으로 맞춘 세이브 배열
+    int hazardSecShown = -1;
+    bool hazardSecWarn;
+    string hazardSecText;
+
+    void SyncHazardSeen()
+    {
+        var d = state.Data;
+        int n = Balance.HazardNames.Length;
+        if (d.hazardSeen == null || d.hazardSeen.Length != n)
+        {
+            var a = new bool[n];
+            if (d.hazardSeen != null) System.Array.Copy(d.hazardSeen, a, Mathf.Min(n, d.hazardSeen.Length));
+            d.hazardSeen = a;
+        }
+        if (hazardSeenMemo == null) hazardSeenMemo = new bool[n];
+        if (ReferenceEquals(d.hazardSeen, hazardSeenSynced)) return;
+        hazardSeenSynced = d.hazardSeen;
+        // 귀환(다음 회차)으로 세이브가 새로 만들어지면 본 기록이 빠지므로 채워 넣는다. 1회차 새 게임에는 옮기지 않는다
+        bool carry = d.expedition > 1;
+        for (int i = 0; i < n; i++)
+        {
+            if (d.hazardSeen[i]) hazardSeenMemo[i] = true;
+            else if (carry && hazardSeenMemo[i]) d.hazardSeen[i] = true;
+        }
+    }
+
+    string HazardTimeText(bool warn, float t)
+    {
+        int sec = Mathf.CeilToInt(Mathf.Max(0f, t));
+        if (sec != hazardSecShown || warn != hazardSecWarn || hazardSecText == null)
+        {
+            hazardSecShown = sec;
+            hazardSecWarn = warn;
+            hazardSecText = (warn ? "곧 시작 " : "남은 ") + sec + "초";
+        }
+        return hazardSecText;
     }
 
     void UpdateHazard(float dt)
     {
         if (hazardHitCooldown > 0f) hazardHitCooldown -= dt;
+        SyncHazardSeen();
         UpdateMeteors(dt);   // 떨어진 운석은 재해가 끝난 뒤에도 식고 가라앉을 때까지 남는다 (HazardFx.cs)
         int kind = HazardKind;
 
@@ -137,16 +187,29 @@ public partial class GameManager
             hazardPhase = HazardPhase.Warning;
             hazardT = Balance.HazardWarnSeconds;
             Sfx.Play("scan_cooldown");
-            if (novaCur == null && novaQueue.Count == 0) NovaSayNow(Balance.HazardWarnLines[kind], 4f);   // 다른 대사 중이면 끼어들지 않는다
-            HazardIntro(kind);   // 처음 만나면 무엇이 일어나고 어떻게 피하는지 크게 알린다 (HazardFx.cs)
+            bool firstTime = !state.Data.hazardSeen[kind];
+            hazardBig = firstTime || !UseNewUi;   // 예전 UI에는 작은 줄이 없어 늘 띠를 쓴다
+            if (hazardBig)
+            {
+                if (novaCur == null && novaQueue.Count == 0) NovaSayNow(Balance.HazardWarnLines[kind], 4f);   // 다른 대사 중이면 끼어들지 않는다
+                HazardIntro(kind);   // 처음 만나면 무엇이 일어나고 어떻게 피하는지 크게 알린다 (HazardFx.cs)
+            }
+            if (firstTime)
+            {
+                state.Data.hazardSeen[kind] = true;
+                hazardSeenMemo[kind] = true;
+                state.Save();
+            }
             GameLog.Write("재해 경고: " + Balance.HazardNames[kind]);
         }
 
         if (hazardPhase == HazardPhase.Warning)
         {
             hazardT -= dt;
-            ShowHazardBanner("<color=#ffd76a><b>" + Balance.HazardNames[kind] + " 접근</b></color>  " + Mathf.CeilToInt(Mathf.Max(0f, hazardT)) + "초  ·  "
-                             + Balance.HazardTips[kind] + "\n<size=19><color=#ffd2c8>" + Balance.HazardEffects[kind] + "</color></size>");
+            if (hazardBig)
+                ShowHazardBanner("<color=#ffd76a><b>" + Balance.HazardNames[kind] + " 접근</b></color>  " + Mathf.CeilToInt(Mathf.Max(0f, hazardT)) + "초  ·  "
+                                 + Balance.HazardTips[kind] + "\n<size=19><color=#ffd2c8>" + Balance.HazardEffects[kind] + "</color></size>");
+            else HbHud.SetHazard(Balance.HazardNames[kind], HazardTimeText(true, hazardT), Balance.HazardTips[kind], false);
             if (hazardT > 0f) return;
             hazardPhase = HazardPhase.Active;
             hazardT = Balance.HazardDuration[kind];
@@ -165,9 +228,11 @@ public partial class GameManager
         hazardT -= dt;
         bool safe = InHazardSafeZone();
         float left = Mathf.Max(0f, hazardT);
-        ShowHazardBanner("<color=#ff8a70><b>" + Balance.HazardNames[kind] + "</b></color>  " + Mathf.CeilToInt(left) + "초  ·  "
-                         + (safe ? "<color=#9be29b>안전 구역</color>" : Balance.HazardTips[kind])
-                         + "\n<size=19><color=#ffd2c8>" + (safe ? Balance.HazardAvoid[kind] : Balance.HazardEffects[kind]) + "</color></size>");
+        if (hazardBig)
+            ShowHazardBanner("<color=#ff8a70><b>" + Balance.HazardNames[kind] + "</b></color>  " + Mathf.CeilToInt(left) + "초  ·  "
+                             + (safe ? "<color=#9be29b>안전 구역</color>" : Balance.HazardTips[kind])
+                             + "\n<size=19><color=#ffd2c8>" + (safe ? Balance.HazardAvoid[kind] : Balance.HazardEffects[kind]) + "</color></size>");
+        else HbHud.SetHazard(Balance.HazardNames[kind], HazardTimeText(false, left), safe ? "안전 구역" : Balance.HazardTips[kind], true, safe);
 
         if (kind == 0) { UpdateStrikeSpawns(dt, false, safe); if (hazardT > 0f) UpdateSkyMeteors(dt); }
         else if (kind == 1) UpdateBlizzard(dt, left);
@@ -181,7 +246,8 @@ public partial class GameManager
             hazardPhase = HazardPhase.Idle;
             hazardWait = -1f;
             ShowHazardBanner(null);
-            ShowFeedback(Balance.HazardNames[kind] + " 종료. 이제 안전합니다");
+            HbHud.HideHazard();
+            if (hazardBig) ShowFeedback(Balance.HazardNames[kind] + " 종료. 이제 안전합니다");   // 작은 줄로 안내한 재해는 줄이 사라지는 것으로 끝을 알린다
         }
     }
 

@@ -417,7 +417,7 @@ namespace HbUiKit
             PlayerPrefs.Save();
             Canvas c = canvas;
             canvas = null;
-            HbUI.Fade(group, 0f, 0.15f, () => { if (c != null) HbUI.Kill(c.gameObject); });
+            HbUI.Fade(group, 0f, HbUI.FadeOutTime, () => { if (c != null) HbUI.Kill(c.gameObject); });
             Action cb = onClosed;
             onClosed = null;
             if (cb != null) cb();

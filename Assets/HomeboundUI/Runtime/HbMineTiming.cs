@@ -202,7 +202,7 @@ namespace HbUiKit
             active = false;
             follow = null;
             combo = 0;
-            if (group != null) HbUI.Fade(group, 0f, 0.15f);
+            if (group != null) HbUI.Fade(group, 0f, HbUI.FadeOutTime);
         }
 
         static void Paint()

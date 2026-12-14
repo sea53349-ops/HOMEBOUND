@@ -28,7 +28,7 @@ public partial class GameManager
         if (!state.HasAreaBuff)
         {
             ShowFeedback(!state.IsOpenInRun((int)Balance.Up.Signal)
-                ? Balance.Upgrades[(int)Balance.Up.Signal].minExpedition + "회차부터 쓸 수 있는 광역 채굴입니다"
+                ? "마지막 탐사부터 쓸 수 있는 광역 채굴입니다"
                 : "광역 채굴은 기지에서 '광역 채굴' 강화(Lv1)를 해야 쓸 수 있습니다");
             return;
         }

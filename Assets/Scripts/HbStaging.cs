@@ -38,7 +38,7 @@ public partial class GameManager
     float HbMineSeconds(Deposit t)
     {
         return state.MineTime * OreHardness[Mathf.Clamp(t.ore, 0, OreHardness.Length - 1)]
-               * Balance.RunHardness[Mathf.Clamp(state.Data.expedition, 1, 4) - 1];
+               * Balance.RunHardnessAt(state.Data.expedition);
     }
 
     // 원본 채굴에는 타격 횟수가 없다 (진행도가 연속으로 찬다). 0.5초마다 보이는 곡괭이 타격을 세어 "몇 번째 / 총 몇 번"을 만든다.

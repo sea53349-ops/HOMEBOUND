@@ -229,6 +229,21 @@ public static class AutoPlayBuild
         g.AddMined(0, g.StageGoal(0));
         ok &= Check("1단계: 기지 + 채굴 목표를 채우면 2단계", g.CurrentStage == 1);
 
+        // 회차별 강화 최대: 강화 광물이 용암에 닿는 레벨까지 (1회차 Lv8)
+        int collect = (int)Balance.Up.Collect;
+        ok &= Check("강화 최대: 1회차 Lv8 (무한 강화 포함)", g.MaxLevelNow(collect) == 8 && g.MaxLevelNow(scanner) == 8 && g.EvolveCap == 4);
+        g.Data.levels[collect] = 8;
+        ok &= Check("강화 최대: Lv8이면 더 못 삼", g.IsMaxed(collect) && !g.CanBuy(collect));
+        g.Data.levels[collect] = 0;
+
+        // 귀환 조건: 강화 레벨 없이 광물(마지막은 용암 결정)과 기지 4곳만으로 끝난다
+        var r = new GameState();
+        r.ResetData();
+        r.Data.levels[evolve] = 3;
+        for (int p = 0; p < Balance.Planets.Length; p++) r.Data.baseBuilt[p] = true;
+        for (int s = 0; s < Balance.Stages.Length; s++) if (Balance.Stages[s].ore >= 0) r.AddMined(Balance.Stages[s].ore, r.StageGoal(s));
+        ok &= Check("귀환 조건: 강화 목표 없이 채굴로 끝", r.CurrentStage == Balance.Stages.Length && r.FuelProgress >= 0.999);
+
         // 귀환(프레스티지): 강화·기지·안내 기록은 남고 창고·채굴량은 초기화
         g.Data.droneHintShown = true;
         g.Data.tutorialStep = 6;
@@ -240,7 +255,7 @@ public static class AutoPlayBuild
         ok &= Check("귀환: 창고·채굴량 초기화", g.Data.warehouse[1] == 0 && g.Mined(0) == 0);
         ok &= Check("귀환: 기지 4곳 유지", g.BasesBuilt == Balance.Planets.Length);
         ok &= Check("귀환: 한 번 본 안내는 다시 띄우지 않음", g.Data.droneHintShown && g.Data.tutorialStep == 6);
-        ok &= Check("귀환: 2회차 강화 최대가 늘어남", g.EvolveCap == Balance.EvolveCapByRun[1]);
+        ok &= Check("귀환: 2회차 강화 최대가 늘어남", g.EvolveCap == Balance.EvolveCapByRun[1] && g.MaxLevelNow(collect) == 16);
 
         // 엔딩 뒤 자유 탐사: 엔딩 기록이 남고, 표를 넘은 회차는 목표·비용 배율이 계속 커진다
         g.Data.expedition = Balance.FinalExpedition;
@@ -250,7 +265,7 @@ public static class AutoPlayBuild
         g.Data.finalSeen = true;
         g.CompleteExpedition();
         ok &= Check("자유 탐사: 5회차가 되고 엔딩 기록 유지", g.Data.expedition == Balance.FinalExpedition + 1 && g.Data.finalSeen && g.IsFreeRun);
-        ok &= Check("자유 탐사: 목표·비용 배율이 4회차보다 커짐", g.ExpScale > goal4 * 10 && g.CostExpScale > cost4 * 10);
+        ok &= Check("자유 탐사: 목표·비용 배율이 4회차보다 커짐", g.ExpScale > goal4 * 5 && g.CostExpScale > cost4 * 5);
         ok &= Check("자유 탐사: 기지/탐사선 강화 최대는 그대로", g.EvolveCap == Balance.EvolveCapByRun[Balance.EvolveCapByRun.Length - 1]);
 
         // 환경 재해: 화물 손실은 비율만큼(올림), 빈 화물은 0. 출발 자동 보관은 정제 없이 그대로

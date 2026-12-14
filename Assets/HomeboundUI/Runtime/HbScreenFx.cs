@@ -226,12 +226,15 @@ namespace HbUiKit
             HbTween.Run(0.6f, k => bannerGroup.alpha = 1f - k, null, HbEase.InQuad, 0.55f + hold, bannerRt);
         }
 
-        /// <summary>떠 있는 배너를 바로 지웁니다. (장면을 급히 바꿀 때)</summary>
+        /// <summary>떠 있는 배너를 짧게(0.2초) 지웁니다. (장면을 급히 바꿀 때) 곧바로 Banner 를 다시 불러도 새 배너가 이깁니다.</summary>
         public static void BannerHide()
         {
             if (bannerRt == null) return;
             HbTween.KillOwner(bannerRt);
-            bannerGroup.alpha = 0f;
+            float a0 = bannerGroup.alpha;
+            if (a0 <= 0.001f) { bannerGroup.alpha = 0f; return; }
+            CanvasGroup g = bannerGroup;
+            HbTween.Run(0.2f, k => g.alpha = a0 * (1f - k), null, HbEase.InQuad, 0f, bannerRt);
         }
 
         // ── 행성 이동 화면 ───────────────────────────────────

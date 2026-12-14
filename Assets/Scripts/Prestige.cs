@@ -26,7 +26,7 @@ public partial class GameManager
         int doneRun = state.Data.expedition;
         lastStarGain = state.CompleteExpedition();
         // 지구 도착: 지구에 에너지가 더 필요하다며 다음 회차로 (회차마다 다른 대사)
-        if (doneRun > Balance.FinalExpedition) NovaSayNow("자유 탐사 " + doneRun + "회차 배달 완료. 지구가 이제 우리 이름을 외웠대요.", 5f);
+        if (doneRun > Balance.FinalExpedition) NovaSayNow("무한 모드 배달 완료. 지구가 이제 우리 이름을 외웠대요.", 5f);
         else if (doneRun < EarthLines.Length) NovaSayNow(EarthLines[doneRun], 6f);   // 받는 순간 바로 초기화하고 저장한다 (여기서 꺼도 진행이 남는다)
         state.Save();
         GameLog.Write("탐사 완료: 항성 데이터 +" + lastStarGain + " → 다음 탐사 " + state.Data.expedition + "회차");
@@ -85,11 +85,11 @@ public partial class GameManager
     void RefreshExpeditionUI()
     {
         var d = state.Data;
-        expTitle.text = "<b>지구 도착 · 탐사 " + (d.expedition - 1) + "회차 완료</b>";
+        expTitle.text = "<b>지구 도착 · 탐사 완료</b>";
         expInfo.text = "항성 데이터 <color=#ffd76a>+" + Balance.Format(lastStarGain) + "</color>   보유 <color=#9fe8ff>" + Balance.Format(d.starData) + "</color>"
                      // 설명과 회차 수치를 각각 한 줄로 나눈다 (한 줄로 이으면 끝의 "×10)"만 다음 줄로 떨어졌다)
                      + ("\n<size=16><color=#c8d4e0>지구에 에너지가 더 필요합니다. 강화·화물·기지는 그대로 이어집니다</color></size>"
-                          + "\n<size=15><color=#9fb4c8>" + d.expedition + "회차   ·   강화 비용 <color=#ffd76a>×" + Balance.Format(state.CostExpScale) + "</color>   ·   목표 광물 <color=#ffd76a>×" + Balance.Format(state.ExpScale) + "</color></color></size>");
+                          + "\n<size=15><color=#9fb4c8>다음 탐사   ·   강화 비용 <color=#ffd76a>×" + Balance.Format(state.CostExpScale) + "</color>   ·   목표 광물 <color=#ffd76a>×" + Balance.Format(state.ExpScale) + "</color></color></size>");
         for (int k = 0; k < Balance.Perks.Length; k++)
         {
             var p = Balance.Perks[k];

@@ -35,7 +35,7 @@ public partial class GameManager
     void HbBuildEnsure()
     {
         if (hbBuildRoot != null) return;
-        if (hbUpMap == null || hbUpMap.Length != Balance.Upgrades.Length) HbUpgradeMap();
+        if (hbUpMap == null || hbUpMap.Length != HbUpVisibleCount) HbUpgradeMap();
         int n = hbUpMap.Length;
         hbBuildBtn = new Button[n];
         hbBuildBg = new Image[n];
@@ -271,13 +271,11 @@ public partial class GameManager
                 continue;
             }
 
-            string lv = def.infinite
-                ? "Lv " + lvl + " / 목표 " + state.GoalLevel(i)
-                : "Lv " + lvl + " / " + state.MaxLevelNow(i);
+            string lv = "Lv " + lvl + " / " + state.MaxLevelNow(i);   // 무한 강화도 회차별 최대가 있다
             if (maxed)
             {
                 hbBuildLv[k].text = "<color=" + HbHolo.TxtGold + ">" + lv + "</color>";
-                hbBuildTag[k].text = "<color=" + HbHolo.TxtGold + "><b>" + (HbUpRunCapped(i) ? "이번 회차 최대" : "최대") + "</b></color>";
+                hbBuildTag[k].text = "<color=" + HbHolo.TxtGold + "><b>" + (HbUpRunCapped(i) ? "지금 최대" : "최대") + "</b></color>";
                 hbBuildCost[k].text = "";
                 hbBuildOre[k].enabled = false;
                 continue;

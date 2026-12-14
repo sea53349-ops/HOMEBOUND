@@ -2,28 +2,70 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
+using HbUiKit;
 
 // 마지막 무대: 미지의 행성 (Docs/ENDING_PLAN.md)
 //  - 3회차 귀환 준비를 마치고 5를 누르면, 지구 대신 신호 좌표의 미지의 행성으로 날아간다 (엔딩으로 가는 장면)
 //  - 행성 맵·채굴·기지 규칙은 쓰지 않는 짧은 무대다: 행성 맵과 멀리 떨어진 하늘 위(UnknownOrigin)에 따로 만든다.
-//    카메라가 지점을 옮겨 다니고, 플레이어는 상호작용 키(F)를 길게 눌러 신호탑 셋을 되살린 뒤 앞선 탐사대의 잔해에서 기록을 연다
+//    플레이어(우주인)를 3인칭으로 직접 걸어 큰 신호탑들을 찾아가 F를 길게 눌러 켜고, 다 켜면 드러난 잔해에서 기록을 연다
 //  - 기록을 읽으면 지구로 귀환 → 크레딧 → 자유 탐사로 넘어간다 (GameManager.FinalEnding)
 //  - 그림: 지면 Art/surface_unknown_v1.png (Gemini 나노바나나3), 모델: 수정 탑·잔해 (Gemini 컨셉 → VARCO 3D),
 //    신호탑·탐사선 잔해·행성 모델은 예전에 만든 것을 쓴다. 파일이 없으면 코드로 만든 대체물을 쓴다
+//  - 이 무대는 GameManager.Update가 traveling 동안 일찍 반환하므로 코루틴 안에서 입력·카메라를 직접 돌린다 (Esc 일시정지 없음: 다른 비행 연출과 같다)
 public partial class GameManager
 {
     static readonly Vector3 UnknownOrigin = new Vector3(0f, 9000f, 0f);   // 행성 맵(0 근처)·비행 장면(5000)과 겹치지 않는 높이
-    const float UnknownHoldTime = 1.4f;                                    // F를 이만큼 누르고 있으면 복구된다
 
-    // 신호탑·잔해 위치 (무대 원점 기준, 착륙한 탐사선이 원점)
-    static readonly Vector3[] UnknownTowerPos = { new Vector3(-40f, 0f, 44f), new Vector3(48f, 0f, 36f), new Vector3(6f, 0f, 96f) };
-    static readonly Vector3 UnknownWreckPos = new Vector3(-12f, 0f, 150f);
+    // ---------- 조정 값 (숫자만 바꿔 다듬는다) ----------
+    const float UnknownHoldTime = 1.4f;          // F를 이만큼 누르고 있으면 켜진다
+    const float UnknownTowerSize = 40f;          // 신호탑 크기 (m, 가장 긴 변). 예전 11
+    const float UnknownReach = 9f;               // 탑·잔해 밑동에서 이 거리 안이면 F로 켤 수 있다
+    const float UnknownWalkMin = 8f, UnknownWalkMax = 15f;   // 걷는 속도: 게임 이동 속도(state.MoveSpeed)를 이 범위로 자른다
+    const float UnknownWalkRadius = 260f;        // 걸을 수 있는 둥근 범위 (UnknownWalkCenter 기준)
+    const float UnknownHintTime = 240f;          // 진전 없이 이만큼 지나면 노바가 길을 알려 준다
+    const float UnknownHintRepeat = 90f;         // 그 뒤로 다시 알려 주는 간격
+    const float UnknownFogStart = 110f, UnknownFogEnd = 620f, UnknownFarClip = 1800f;
+    const float UnknownCamDist = 7.5f, UnknownCamHeight = 1.9f, UnknownCamPitch0 = 14f;
+    const int UnknownGroundN = 256;              // 지면 격자 칸 수
+    const float UnknownGroundSize = 1600f;       // 지면 한 변 (m): 걷는 범위 끝에서도 안개 끝까지 땅이 이어지게
+    static readonly Vector2 UnknownWalkCenter = new Vector2(0f, 140f);
+
+    // 신호탑·잔해 위치 (무대 원점 기준, 착륙한 탐사선이 원점. 켜야 하는 탑 수 = 이 배열 길이)
+    static readonly Vector3[] UnknownTowerPos =
+    {
+        new Vector3(-70f, 0f, 60f), new Vector3(85f, 0f, 95f), new Vector3(-150f, 0f, 185f),
+        new Vector3(150f, 0f, 230f), new Vector3(25f, 0f, 300f),
+    };
+    static readonly Vector3 UnknownWreckPos = new Vector3(-60f, 0f, 355f);
+    static readonly Vector3 UnknownSpawnPos = new Vector3(5f, 0f, 14f);
+
+    class UnknownTowerInfo
+    {
+        public Transform t;
+        public Vector3 top;        // 꼭대기 (빛·신호 줄기가 나오는 곳)
+        public float radius;       // 밑동 반지름 (지나갈 수 없다)
+        public Light light;
+        public LineRenderer beam;
+        public bool lit;
+        public float litT;         // 켜진 뒤 흐른 시간 (켜짐 번쩍임)
+    }
 
     Transform unknownRoot;
-    readonly List<Object> unknownOwned = new List<Object>();   // 무대가 만든 재질·메시 (끝나면 지운다)
+    readonly List<Object> unknownOwned = new List<Object>();   // 무대가 만든 재질·메시·그림 (끝나면 지운다)
+    readonly List<UnknownTowerInfo> unknownTowers = new List<UnknownTowerInfo>();
+    readonly List<Vector3> unknownBlockers = new List<Vector3>();   // (세계 x, 세계 z, 반지름): 걸어서 지나갈 수 없는 곳
+    Transform unknownWreck;
+    Light unknownWreckLight;
+    LineRenderer unknownWreckBeam;
+    float unknownWreckR = 3f;
+    Transform unknownPlayer, unknownPlayerBody;
+    float unknownHintBoost;   // 노바가 길을 알려 줄 때 꺼진 탑의 안내 줄기를 잠깐 밝힌다
     Text unknownPrompt;
     RectTransform unknownBarFill;
     GameObject unknownPromptRoot;
+    GameObject unknownGuideRoot;
+    RectTransform unknownArrow;
+    Text unknownGuideText;
 
     // 낮은 구릉: 두 겹의 노이즈 (m)
     static float UnknownHeight(float x, float z)
@@ -32,6 +74,25 @@ public partial class GameManager
 
     // 무대 좌표(원점 기준 x,z) → 지면 위 세계 좌표
     static Vector3 UnknownGround(float x, float z) => UnknownOrigin + new Vector3(x, UnknownHeight(x, z), z);
+
+    // 지면 메시의 실제 높이 (격자 삼각형을 그대로 보간한다: 발이 땅에 뜨거나 묻히지 않게)
+    static float UnknownMeshHeight(float x, float z)
+    {
+        float cell = UnknownGroundSize / UnknownGroundN;
+        float x0 = -UnknownGroundSize / 2f, z0 = UnknownWalkCenter.y - UnknownGroundSize / 2f;
+        float fx = (x - x0) / cell, fz = (z - z0) / cell;
+        int i = Mathf.Clamp(Mathf.FloorToInt(fx), 0, UnknownGroundN - 1);
+        int j = Mathf.Clamp(Mathf.FloorToInt(fz), 0, UnknownGroundN - 1);
+        float u = Mathf.Clamp01(fx - i), v = Mathf.Clamp01(fz - j);
+        float xa = x0 + i * cell, za = z0 + j * cell;
+        float h00 = UnknownHeight(xa, za), h10 = UnknownHeight(xa + cell, za);
+        float h01 = UnknownHeight(xa, za + cell), h11 = UnknownHeight(xa + cell, za + cell);
+        if (u + v <= 1f) return h00 + u * (h10 - h00) + v * (h01 - h00);
+        return h11 + (1f - u) * (h01 - h11) + (1f - v) * (h10 - h11);
+    }
+
+    // 세계 좌표 x,z의 지면 높이 (세계 y)
+    static float UnknownFloorY(float wx, float wz) => UnknownOrigin.y + UnknownMeshHeight(wx - UnknownOrigin.x, wz - UnknownOrigin.z);
 
     // ---------- 무대 진행 ----------
 
@@ -44,7 +105,7 @@ public partial class GameManager
         GameLog.Write("미지의 행성 무대 시작");
 
         // 모델 읽기 (없으면 null → 대체물)
-        var towerTask = LoadGlbTemplate("Models/prop_signal_tower.glb", 11f);
+        var towerTask = LoadGlbTemplate("Models/prop_signal_tower.glb", UnknownTowerSize);
         var probeWreckTask = LoadGlbTemplate("Models/prop_probe_wreck.glb", 9f);
         var pylonTask = LoadGlbTemplate("Models/unknown_pylon.glb", 10f);
         var debrisTask = LoadGlbTemplate("Models/unknown_wreck.glb", 6f);
@@ -54,14 +115,10 @@ public partial class GameManager
         GameObject pylonTpl = pylonTask.IsFaulted ? null : pylonTask.Result;
         GameObject debrisTpl = debrisTask.IsFaulted ? null : debrisTask.Result;
 
-        var towers = new List<Transform>();
-        var towerLights = new List<Light>();
-        var towerBeams = new List<LineRenderer>();
-        Transform wreck = null;
         bool ok = true;
         try
         {
-            BuildUnknownScene(towerTpl, wreckTpl, pylonTpl, debrisTpl, towers, towerLights, towerBeams, out wreck);
+            BuildUnknownScene(towerTpl, wreckTpl, pylonTpl, debrisTpl);
         }
         catch (System.Exception e)
         {
@@ -72,7 +129,7 @@ public partial class GameManager
 
         if (ok)
         {
-            var inner = UnknownStageInner(towers, towerLights, towerBeams, wreck);
+            var inner = UnknownStageInner();
             while (true)
             {
                 object cur;
@@ -97,15 +154,23 @@ public partial class GameManager
         GameLog.Write("미지의 행성 무대 끝");
     }
 
-    IEnumerator UnknownStageInner(List<Transform> towers, List<Light> towerLights, List<LineRenderer> beams, Transform wreck)
+    IEnumerator UnknownStageInner()
     {
-        // 1) 착륙: 하늘 높은 곳에서 탐사선 뒤로 내려온다
+        int towerN = unknownTowers.Count;
+        Cursor.lockState = CursorLockMode.Locked;   // 마우스로 시점을 돌린다
+        Cursor.visible = false;
+        EnsureUnknownPrompt();
+        BuildUnknownGuide();
+        unknownGuideRoot.SetActive(false);
+
+        // 1) 착륙: 하늘 높은 곳에서 우주인 뒤로 내려온다
+        float camYaw = 0f, camPitch = UnknownCamPitch0;
         Vector3 shipAt = UnknownGround(0f, 0f);
-        Vector3 camFrom = shipAt + new Vector3(-30f, 60f, -70f);
-        Vector3 camTo = shipAt + new Vector3(-6f, 5.5f, -14f);
-        Vector3 lookTo = UnknownGround(0f, 60f) + Vector3.up * 6f;
+        Vector3 camFrom = shipAt + new Vector3(-40f, 90f, -90f);
+        UnknownCamPose(camYaw, camPitch, out Vector3 camTo, out Quaternion rotTo);
+        Quaternion rotFrom = Quaternion.LookRotation(shipAt - camFrom);
         cam.transform.position = camFrom;
-        cam.transform.LookAt(shipAt);
+        cam.transform.rotation = rotFrom;
         StartCoroutine(Fade(1f, 0f, 2.2f));
         Sfx.Play("land", 0.8f);
         NovaSayNow("착륙 완료. …여기예요. 지도에 없는 그 행성.", 1.8f);
@@ -113,70 +178,207 @@ public partial class GameManager
         {
             float k = Mathf.SmoothStep(0f, 1f, t / 5f);
             cam.transform.position = Vector3.Lerp(camFrom, camTo, k);
-            cam.transform.rotation = Quaternion.Slerp(Quaternion.LookRotation(shipAt - camFrom), Quaternion.LookRotation(lookTo - camTo), k);
+            cam.transform.rotation = Quaternion.Slerp(rotFrom, rotTo, k);
             UpdateUnknownFx();
             yield return null;
         }
-        NovaEnqueue("저기 탑 세 개 보이세요? 신호는 저기서 나와요. 누가 세운 거예요. 우리보다 먼저요.");
-        NovaEnqueue("세 개 다 꺼지기 직전이에요. 하나씩 다시 켜 봐요.");
-        yield return WaitNova(30f);
+        string[] countWord = { "한", "두", "세", "네", "다섯", "여섯", "일곱", "여덟" };
+        string nWord = towerN >= 1 && towerN <= countWord.Length ? countWord[towerN - 1] : towerN.ToString();
+        NovaEnqueue("저 커다란 탑들 보이세요? 신호는 저기서 나와요. 누가 세운 거예요. 우리보다 먼저요.");
+        NovaEnqueue("탑 " + nWord + " 개가 다 꺼지기 직전이에요. 걸어가서 하나씩 다시 켜 봐요. 위쪽 화살표가 가까운 탑을 가리켜요.");
 
-        // 2) 신호탑 셋을 차례로 되살린다
+        // 2) 걸어 다니며 신호탑을 켠다 → 다 켜면 잔해에서 기록을 연다
         string[] towerLines =
         {
             "하나 켜졌어요! 신호가 조금 또렷해졌어요.",
-            "둘! 두 신호가 같은 곳을 가리켜요. 언덕 너머예요.",
-            "셋 다 켜졌어요. 이제 신호가 한 줄로 모여요. 저 언덕 너머로 가 봐요.",
+            "둘! 두 신호가 같은 곳을 가리켜요.",
+            "셋. 신호가 점점 한 줄로 모이고 있어요.",
+            "넷! 이제 하나 남았어요.",
         };
-        for (int i = 0; i < towers.Count; i++)
+        const string lastTowerLine = "다 켜졌어요! 신호가 한 곳으로 모여요. 저 빛 기둥, 저기로 가 봐요.";
+        string moveKeys = KeyLabel(HbKeys.Forward, "W") + KeyLabel(HbKeys.Left, "A") + KeyLabel(HbKeys.Back, "S") + KeyLabel(HbKeys.Right, "D");
+
+        int lit = 0;
+        int holdTarget = -2;          // -2 없음, -1 잔해, 0 이상 탑 번호
+        float held = 0f;
+        float stuck = 0f, nextHint = UnknownHintTime;   // 마지막 진전 뒤 흐른 시간
+        float walkedT = 0f;
+        float jumpY = 0f, jumpVel = 0f, stepDist = 0f, bob = 0f;
+        Vector3 vel = Vector3.zero;
+        unknownGuideRoot.SetActive(true);
+        while (true)
         {
-            Vector3 tp = towers[i].position;
-            // 지금 카메라 쪽에서 탑을 바라보는 16m 앞 지점
-            Vector3 dir = tp - cam.transform.position; dir.y = 0f;
-            if (dir.sqrMagnitude < 1f) dir = Vector3.forward;
-            dir.Normalize();
-            Vector3 view = tp - dir * 16f;
-            view.y = UnknownHeight(view.x - UnknownOrigin.x, view.z - UnknownOrigin.z) + UnknownOrigin.y + 4.5f;
-            yield return UnknownGlide(view, tp + Vector3.up * 4f, 2.4f);
-            yield return UnknownHold("신호탑 복구 (" + (i + 1) + "/" + towers.Count + ")", tp + Vector3.up * 4f);
-            // 켜짐: 빛 + 하늘로 솟는 신호 줄기
-            Sfx.Play("build", 0.9f);
-            if (i < towerLights.Count && towerLights[i] != null) towerLights[i].enabled = true;
-            if (i < beams.Count && beams[i] != null) beams[i].enabled = true;
-            NovaSayNow(towerLines[Mathf.Min(i, towerLines.Length - 1)], 2.2f);
-            for (float t = 0f; t < 2.2f; t += Time.deltaTime) { UpdateUnknownFx(); yield return null; }
+            float dt = Mathf.Min(Time.deltaTime, 0.05f);
+            walkedT += dt;
+
+            // 시점: 마우스(잠겨 있을 때) + 방향키. 게임과 같은 감도
+            if (Cursor.lockState == CursorLockMode.Locked)
+            {
+                camYaw += Input.GetAxis("Mouse X") * HbLookSens;
+                camPitch -= Input.GetAxis("Mouse Y") * HbLookSens;
+            }
+            if (Input.GetKey(KeyCode.LeftArrow)) camYaw -= LookSpeed * dt;
+            if (Input.GetKey(KeyCode.RightArrow)) camYaw += LookSpeed * dt;
+            if (Input.GetKey(KeyCode.UpArrow)) camPitch -= LookSpeed * 0.5f * dt;
+            if (Input.GetKey(KeyCode.DownArrow)) camPitch += LookSpeed * 0.5f * dt;
+            camPitch = Mathf.Clamp(camPitch, -8f, 55f);
+            camYaw = Mathf.Repeat(camYaw, 360f);
+
+            // 이동: 게임과 같은 이동 키·가속 방식 (카메라 방향 기준)
+            Vector2 input = MoveKeys();
+            if (input.sqrMagnitude > 1f) input.Normalize();
+            Quaternion yawRot = Quaternion.Euler(0f, camYaw, 0f);
+            Vector3 targetVel = (yawRot * Vector3.right * input.x + yawRot * Vector3.forward * input.y)
+                                * Mathf.Clamp(state.MoveSpeed, UnknownWalkMin, UnknownWalkMax);
+            vel = Vector3.Lerp(vel, targetVel, dt * 6f);
+            Vector3 cur = unknownPlayer.position;
+            Vector3 p = cur + vel * dt;
+            p = UnknownClampWalk(p);
+            if (KeyDown(KeyJump, KeyCode.Space) && jumpY <= 0f) jumpVel = ProbeJumpSpeed;
+            jumpVel -= ProbeGravity * dt;
+            jumpY += jumpVel * dt;
+            if (jumpY <= 0f) { jumpY = 0f; jumpVel = 0f; }
+            p.y = UnknownFloorY(p.x, p.z) + jumpY;
+            float moved = new Vector2(p.x - cur.x, p.z - cur.z).magnitude;
+            stepDist += moved;
+            if (stepDist >= 1.8f && jumpY <= 0f) { stepDist = 0f; Sfx.Step(2); }
+            unknownPlayer.position = p;
+            // 몸은 움직이는 쪽을 본다 + 걸을 때 살짝 들썩인다
+            Vector3 flatVel = new Vector3(vel.x, 0f, vel.z);
+            if (flatVel.sqrMagnitude > 0.5f)
+                unknownPlayer.rotation = Quaternion.Slerp(unknownPlayer.rotation, Quaternion.LookRotation(flatVel), dt * 10f);
+            bob += moved * 3.2f;
+            if (unknownPlayerBody != null)
+                unknownPlayerBody.localPosition = Vector3.up * (Mathf.Abs(Mathf.Sin(bob)) * 0.08f * Mathf.Clamp01(flatVel.magnitude / 4f));
+
+            // 가까운 목표 (켤 수 있는 탑 또는 잔해)
+            bool allLit = lit >= towerN;
+            int near = -2;
+            float nearD = float.MaxValue;
+            if (!allLit)
+            {
+                for (int i = 0; i < towerN; i++)
+                {
+                    var tw = unknownTowers[i];
+                    if (tw.lit) continue;
+                    float d = UnknownFlatDist(p, tw.t.position) - tw.radius;
+                    if (d < UnknownReach && d < nearD) { nearD = d; near = i; }
+                }
+            }
+            else if (UnknownFlatDist(p, UnknownWreckWorld()) - unknownWreckR < UnknownReach) near = -1;
+            if (near != holdTarget) { held = 0f; holdTarget = near; }
+
+            bool pressing = false;
+            if (near != -2)
+            {
+                unknownPromptRoot.SetActive(true);
+                string what = near >= 0 ? "신호탑 켜기 (" + (lit + 1) + "/" + towerN + ")" : "기록 장치 열기";
+                unknownPrompt.text = KeyBold(KeyInteract, "F", "를", "를", "<color=#7ff3ff><b>", "</b></color>") + " 길게 눌러  " + what;
+                pressing = KeyHeld(KeyInteract, KeyCode.F);
+                held = pressing ? held + dt : Mathf.Max(0f, held - dt * 0.8f);
+                unknownBarFill.anchorMax = new Vector2(Mathf.Clamp01(held / UnknownHoldTime), 1f);
+            }
+            else unknownPromptRoot.SetActive(false);
+
+            // 누르는 동안 탑 꼭대기 빛이 차오른다 (떼면 꺼진다)
+            for (int i = 0; i < towerN; i++)
+            {
+                var tw = unknownTowers[i];
+                if (tw.lit || tw.light == null) continue;
+                bool charging = i == holdTarget && held > 0f;
+                tw.light.enabled = charging;
+                if (charging) tw.light.intensity = 0.4f + 1.6f * (held / UnknownHoldTime) + Random.Range(-0.15f, 0.15f);
+            }
+
+            if (near != -2 && held >= UnknownHoldTime)
+            {
+                held = 0f;
+                if (near == -1) break;   // 기록 장치 열기
+                var tw = unknownTowers[near];
+                tw.lit = true;
+                tw.litT = 0f;
+                if (tw.light != null) tw.light.enabled = true;
+                lit++;
+                stuck = 0f;
+                nextHint = UnknownHintTime;
+                holdTarget = -2;
+                Sfx.Play("build", 0.9f);
+                NovaSayNow(lit >= towerN ? lastTowerLine : towerLines[Mathf.Min(lit - 1, towerLines.Length - 1)], 2.4f);
+                GameLog.Write("미지의 행성: 신호탑 " + lit + "/" + towerN);
+                if (lit >= towerN) RevealUnknownWreck();
+            }
+
+            // 카메라: 뒤에서 따라간다 (누르는 동안 살짝 떨린다)
+            UnknownCamPose(camYaw, camPitch, out Vector3 cp, out Quaternion cr);
+            if (pressing) cp += Random.insideUnitSphere * 0.03f * HbShakeMul;
+            cam.transform.position = cp;
+            cam.transform.rotation = cr;
+
+            // 안내: 가장 가까운 꺼진 탑(다 켰으면 잔해) 쪽 화살표 + 거리
+            Vector3 goal;
+            if (!allLit)
+            {
+                int gi = UnknownNearestUnlit(p);
+                goal = gi >= 0 ? unknownTowers[gi].t.position : UnknownWreckWorld();
+            }
+            else goal = UnknownWreckWorld();
+            float goalD = UnknownFlatDist(p, goal);
+            float rel = UnknownRelAngle(goal);
+            unknownArrow.localEulerAngles = new Vector3(0f, 0f, -rel);
+            unknownArrow.gameObject.SetActive(near == -2);
+            string head = allLit ? "앞선 탐사대의 흔적" : "신호탑 " + lit + "/" + towerN;
+            string tail = walkedT < 14f
+                ? "<size=18><color=#9fb8c8>" + moveKeys + " 이동 · 마우스 시점</color></size>"
+                : "<size=18><color=#9fb8c8>" + Mathf.RoundToInt(goalD) + "m</color></size>";
+            unknownGuideText.text = "<b>" + head + "</b>\n" + tail;
+
+            // 너무 오래 헤매면 노바가 방향을 알려 준다
+            stuck += dt;
+            if (stuck >= nextHint && novaCur == null && novaQueue.Count == 0)
+            {
+                nextHint = stuck + UnknownHintRepeat;
+                unknownHintBoost = 10f;
+                string side = Mathf.Abs(rel) < 45f ? "앞" : Mathf.Abs(rel) > 135f ? "뒤" : rel > 0f ? "오른쪽" : "왼쪽";
+                string what = allLit ? "빛 기둥" : "아직 꺼진 탑";
+                NovaSayNow("길 잃었어요? 가장 가까운 " + what + "은 " + side + " 쪽으로 " + Mathf.RoundToInt(goalD) + "m쯤이에요. 위쪽 화살표를 따라가요.", 3.4f);
+            }
+
+            UpdateUnknownFx();
+            yield return null;
         }
 
-        // 3) 잔해로 간다: 앞선 탐사대의 흔적
-        Vector3 wp = wreck != null ? wreck.position : UnknownGround(UnknownWreckPos.x, UnknownWreckPos.z);
-        Vector3 hill = UnknownGround(-4f, 118f) + Vector3.up * 9f;
-        yield return UnknownGlide(hill, wp + Vector3.up * 2f, 3.2f);
-        NovaSayNow("…탐사선이에요. 아주 오래된 거요. 우리 탐사선이랑 같은 모양이에요.", 2.4f);
-        Vector3 near = wp + new Vector3(-7f, 0f, -9f);
-        near.y = UnknownHeight(near.x - UnknownOrigin.x, near.z - UnknownOrigin.z) + UnknownOrigin.y + 3.2f;
-        yield return UnknownGlide(near, wp + Vector3.up * 1.5f, 2.2f);
-        yield return WaitNova(20f);
-        yield return UnknownHold("기록 장치 열기", wp + Vector3.up * 1.5f);
+        // 3) 기록 열기: 조작을 멈추고 잔해 둘레로 카메라가 옮겨 간다
+        unknownPromptRoot.SetActive(false);
+        unknownGuideRoot.SetActive(false);
         Sfx.Play("ui_move", 0.8f);
+        Vector3 wp = UnknownWreckWorld();
+        Vector3 side0 = unknownPlayer.position - wp; side0.y = 0f;
+        if (side0.sqrMagnitude < 1f) side0 = Vector3.back;
+        side0.Normalize();
+        Vector3 near0 = wp + Quaternion.Euler(0f, 35f, 0f) * side0 * (unknownWreckR + 9f);
+        near0.y = UnknownFloorY(near0.x, near0.z) + 3.4f;
+        yield return UnknownGlide(near0, wp + Vector3.up * 1.5f, 2.2f);
 
         // 4) 옛 기록 → 노바
         NovaSayNow("[기록] 탐사선 하모니 호. 연료 0%. 이름 없는 행성에 비상 착륙.", 2.6f);
-        NovaEnqueue("[기록] 지구까지 갈 연료는 끝내 못 모았다. 대신 신호탑을 셋 세운다.");
+        NovaEnqueue("[기록] 지구까지 갈 연료는 끝내 못 모았다. 대신 신호탑을 세운다.");
         NovaEnqueue("[기록] 이 성계의 광물 지도를 신호에 실어 보낸다. 다음에 오는 누군가는 집에 돌아가기를.");
         NovaEnqueue("…그 광물 지도, 우리가 처음 불시착했을 때 받은 그 데이터예요. 우리를 살린 게 이 사람들이었어요.");
         NovaEnqueue("이번엔 우리가 이 사람들 이야기를 지구에 전해 줄 차례예요.");
         NovaEnqueue("자, 진짜 집으로 가요. 같이요.");
         float orbit = 0f;
         Vector3 center = wp + Vector3.up * 1.5f;
-        Vector3 off = near - center;
+        Vector3 off = near0 - center;
         float waited = 0f;
         while ((novaCur != null || novaQueue.Count > 0) && waited < 80f)
         {
             waited += Time.deltaTime;
             orbit += Time.deltaTime * 4f;   // 잔해 둘레를 천천히 돈다
-            Vector3 p = center + Quaternion.Euler(0f, orbit, 0f) * off;
-            cam.transform.position = p;
-            cam.transform.rotation = Quaternion.LookRotation(center - p);
+            Vector3 op = center + Quaternion.Euler(0f, orbit, 0f) * off;
+            float floor = UnknownFloorY(op.x, op.z) + 0.8f;
+            if (op.y < floor) op.y = floor;
+            cam.transform.position = op;
+            cam.transform.rotation = Quaternion.LookRotation(center - op);
             UpdateUnknownFx();
             yield return null;
         }
@@ -186,16 +388,86 @@ public partial class GameManager
         Vector3 up0 = cam.transform.position;
         Sfx.Play("takeoff", 0.9f);
         var fade = StartCoroutine(Fade(0f, 1f, 2.6f));
+        Vector3 skyLook = UnknownGround(UnknownWalkCenter.x, UnknownWalkCenter.y) + Vector3.up * 60f;
         for (float t = 0f; t < 2.8f; t += Time.deltaTime)
         {
             float k = t / 2.8f;
-            cam.transform.position = up0 + new Vector3(0f, k * k * 60f, -k * 20f);
-            cam.transform.rotation = Quaternion.Slerp(cam.transform.rotation, Quaternion.LookRotation(UnknownGround(0f, 60f) + Vector3.up * 40f - cam.transform.position), 2f * Time.deltaTime);
+            cam.transform.position = up0 + new Vector3(0f, k * k * 70f, -k * 20f);
+            cam.transform.rotation = Quaternion.Slerp(cam.transform.rotation, Quaternion.LookRotation(skyLook - cam.transform.position), 2f * Time.deltaTime);
             UpdateUnknownFx();
             yield return null;
         }
         StopCoroutine(fade);
         fadeImage.color = Color.black;
+    }
+
+    // 3인칭 카메라 자리: 우주인 머리 위 초점에서 뒤로 물러난다. 땅 밑으로는 가지 않는다
+    void UnknownCamPose(float yaw, float pitch, out Vector3 pos, out Quaternion rot)
+    {
+        Vector3 focus = unknownPlayer.position + Vector3.up * UnknownCamHeight;
+        rot = Quaternion.Euler(pitch, yaw, 0f);
+        pos = focus - rot * Vector3.forward * UnknownCamDist;
+        float floor = UnknownFloorY(pos.x, pos.z) + 0.6f;
+        if (pos.y < floor)
+        {
+            pos.y = floor;
+            rot = Quaternion.LookRotation(focus - pos);
+        }
+    }
+
+    // 걷는 범위 안으로 + 탑·바위·탐사선 밖으로 밀어낸다
+    Vector3 UnknownClampWalk(Vector3 p)
+    {
+        Vector2 c = new Vector2(UnknownOrigin.x + UnknownWalkCenter.x, UnknownOrigin.z + UnknownWalkCenter.y);
+        Vector2 rel = new Vector2(p.x, p.z) - c;
+        if (rel.magnitude > UnknownWalkRadius) rel = rel.normalized * UnknownWalkRadius;
+        p.x = c.x + rel.x;
+        p.z = c.y + rel.y;
+        foreach (var b in unknownBlockers)
+        {
+            float dx = p.x - b.x, dz = p.z - b.y;
+            float d2 = dx * dx + dz * dz;
+            if (d2 >= b.z * b.z) continue;
+            float d = Mathf.Sqrt(d2);
+            if (d < 0.001f) { dx = 1f; dz = 0f; d = 1f; }
+            p.x = b.x + dx / d * b.z;
+            p.z = b.y + dz / d * b.z;
+        }
+        return p;
+    }
+
+    static float UnknownFlatDist(Vector3 a, Vector3 b) => new Vector2(a.x - b.x, a.z - b.z).magnitude;
+
+    Vector3 UnknownWreckWorld() => unknownWreck != null ? unknownWreck.position : UnknownGround(UnknownWreckPos.x, UnknownWreckPos.z);
+
+    int UnknownNearestUnlit(Vector3 p)
+    {
+        int best = -1;
+        float bestD = float.MaxValue;
+        for (int i = 0; i < unknownTowers.Count; i++)
+        {
+            if (unknownTowers[i].lit) continue;
+            float d = UnknownFlatDist(p, unknownTowers[i].t.position);
+            if (d < bestD) { bestD = d; best = i; }
+        }
+        return best;
+    }
+
+    // 카메라 정면 기준 목표 방향 (도, 오른쪽이 +)
+    float UnknownRelAngle(Vector3 goal)
+    {
+        Vector3 f = cam.transform.forward; f.y = 0f;
+        Vector3 d = goal - cam.transform.position; d.y = 0f;
+        if (f.sqrMagnitude < 0.0001f || d.sqrMagnitude < 0.0001f) return 0f;
+        return Vector3.SignedAngle(f, d, Vector3.up);
+    }
+
+    // 탑을 다 켜면: 잔해 위로 빛 기둥이 서고 둘레가 밝아진다
+    void RevealUnknownWreck()
+    {
+        if (unknownWreckLight != null) unknownWreckLight.enabled = true;
+        if (unknownWreckBeam != null) unknownWreckBeam.enabled = true;
+        Sfx.Play("scan_find", 0.9f);
     }
 
     // 카메라를 부드럽게 옮긴다
@@ -214,40 +486,6 @@ public partial class GameManager
         }
         cam.transform.position = to;
         cam.transform.rotation = r1;
-    }
-
-    // 상호작용 키를 길게 누를 때까지 기다린다 (막대가 찬다. 떼면 천천히 줄어든다)
-    IEnumerator UnknownHold(string what, Vector3 look)
-    {
-        EnsureUnknownPrompt();
-        unknownPromptRoot.SetActive(true);
-        unknownPrompt.text = KeyBold(KeyInteract, "F", "를", "를", "<color=#7ff3ff><b>", "</b></color>") + " 길게 눌러  " + what;
-        float held = 0f;
-        Vector3 basePos = cam.transform.position;
-        while (held < UnknownHoldTime)
-        {
-            bool down = KeyHeld(KeyInteract, KeyCode.F);
-            held = down ? held + Time.deltaTime : Mathf.Max(0f, held - Time.deltaTime * 0.8f);
-            unknownBarFill.anchorMax = new Vector2(held / UnknownHoldTime, 1f);
-            // 누르는 동안 살짝 떨린다
-            cam.transform.position = basePos + (down ? Random.insideUnitSphere * 0.03f * HbShakeMul : Vector3.zero);
-            cam.transform.rotation = Quaternion.Slerp(cam.transform.rotation, Quaternion.LookRotation(look - cam.transform.position), 4f * Time.deltaTime);
-            UpdateUnknownFx();
-            yield return null;
-        }
-        cam.transform.position = basePos;
-        unknownPromptRoot.SetActive(false);
-    }
-
-    IEnumerator WaitNova(float max)
-    {
-        float waited = 0f;
-        while ((novaCur != null || novaQueue.Count > 0) && waited < max)
-        {
-            waited += Time.deltaTime;
-            UpdateUnknownFx();
-            yield return null;
-        }
     }
 
     void EnsureUnknownPrompt()
@@ -281,10 +519,55 @@ public partial class GameManager
         unknownPromptRoot.SetActive(false);
     }
 
+    // 화면 위 길 안내: 목표 쪽 화살표 + 진행(i/N)·거리. 무대마다 새로 만들고 ClearUnknownStage가 지운다
+    void BuildUnknownGuide()
+    {
+        if (unknownGuideRoot != null) Destroy(unknownGuideRoot);
+        var bg = MakePanel(uiCanvas.transform, new Vector2(0, -40), new Vector2(300, 112), new Vector2(0.5f, 1f));
+        bg.sprite = null;
+        bg.color = new Color(0.02f, 0.05f, 0.08f, 0.6f);
+        unknownGuideRoot = bg.gameObject;
+        unknownGuideRoot.name = "UnknownGuide";
+
+        // 세모 화살표 그림 (위쪽이 끝)
+        const int S = 32;
+        var tex = new Texture2D(S, S, TextureFormat.RGBA32, false) { name = "UnknownArrow", wrapMode = TextureWrapMode.Clamp };
+        var px = new Color32[S * S];
+        for (int y = 0; y < S; y++)
+            for (int x = 0; x < S; x++)
+            {
+                float half = 13f * (30f - y) / 26f;   // y=4에서 반폭 13, y=30에서 0
+                bool inside = y >= 4 && y <= 30 && Mathf.Abs(x + 0.5f - S / 2f) <= half;
+                px[y * S + x] = inside ? new Color32(255, 255, 255, 255) : new Color32(255, 255, 255, 0);
+            }
+        tex.SetPixels32(px);
+        tex.Apply();
+        var sp = Sprite.Create(tex, new Rect(0, 0, S, S), new Vector2(0.5f, 0.5f));
+        unknownOwned.Add(tex);
+        unknownOwned.Add(sp);
+
+        var ar = new GameObject("Arrow", typeof(RectTransform), typeof(Image));
+        ar.transform.SetParent(bg.transform, false);
+        var ai = ar.GetComponent<Image>();
+        ai.sprite = sp;
+        ai.color = new Color(0.5f, 1f, 0.97f);
+        ai.raycastTarget = false;
+        unknownArrow = ai.rectTransform;
+        unknownArrow.anchorMin = unknownArrow.anchorMax = new Vector2(0.5f, 1f);
+        unknownArrow.pivot = new Vector2(0.5f, 0.5f);
+        unknownArrow.anchoredPosition = new Vector2(0f, -26f);
+        unknownArrow.sizeDelta = new Vector2(34f, 34f);
+
+        unknownGuideText = MakeText(bg.transform, 22, TextAnchor.MiddleCenter);
+        unknownGuideText.supportRichText = true;
+        var tr = unknownGuideText.rectTransform;
+        tr.anchorMin = new Vector2(0f, 0f); tr.anchorMax = new Vector2(1f, 0.58f);
+        tr.offsetMin = new Vector2(8f, 4f); tr.offsetMax = new Vector2(-8f, 0f);
+    }
+
     // ---------- 무대 만들기 ----------
 
-    void BuildUnknownScene(GameObject towerTpl, GameObject wreckTpl, GameObject pylonTpl, GameObject debrisTpl,
-                           List<Transform> towers, List<Light> towerLights, List<LineRenderer> beams, out Transform wreck)
+    void BuildUnknownScene(GameObject towerTpl, GameObject wreckTpl, GameObject pylonTpl, GameObject debrisTpl)
     {
         ClearUnknownStage();
         unknownRoot = new GameObject("UnknownPlanetStage").transform;
@@ -305,9 +588,9 @@ public partial class GameManager
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.Linear;
         RenderSettings.fogColor = new Color(0.28f, 0.42f, 0.47f);
-        RenderSettings.fogStartDistance = 70f;
-        RenderSettings.fogEndDistance = 430f;
-        cam.farClipPlane = 1200f;
+        RenderSettings.fogStartDistance = UnknownFogStart;   // 큰 탑이 멀리서도 보이게 넓혔다 (예전 70~430)
+        RenderSettings.fogEndDistance = UnknownFogEnd;
+        cam.farClipPlane = UnknownFarClip;
 
         // 지면
         BuildUnknownGround();
@@ -325,74 +608,111 @@ public partial class GameManager
             planetFxRoot = keepRoot;
         }
 
-        // 착륙한 우리 탐사선
+        // 착륙한 우리 탐사선 (지나갈 수 없다)
         var shipTpl = TierTemplate(probeTemplates, state.ProbeTier);
         if (shipTpl != null)
         {
             var s = PlaceUnknownProp(shipTpl, 0f, 0f, 5f, 200f);
-            if (s != null) s.name = "OurShip";
+            if (s != null)
+            {
+                s.name = "OurShip";
+                AddUnknownBlocker(s, 0.8f, 1.5f, 6f);
+            }
         }
 
-        // 신호탑 셋 (꺼진 상태: 빛과 신호 줄기는 복구하면 켜진다)
+        // 우주인: 게임에는 사람 모델이 없어 기본 도형으로 만든다
+        unknownPlayer = MakeUnknownPlayer(UnknownGround(UnknownSpawnPos.x, UnknownSpawnPos.z));
+
+        // 신호탑 (꺼진 상태: 희미한 안내 줄기만 보이고, 켜면 빛과 굵은 신호 줄기가 선다)
         for (int i = 0; i < UnknownTowerPos.Length; i++)
         {
             var p = UnknownTowerPos[i];
-            Transform t = towerTpl != null ? PlaceUnknownProp(towerTpl, p.x, p.z, 11f, 30f * i) : MakeFallbackTower(p.x, p.z);
-            towers.Add(t);
+            Transform t = towerTpl != null ? PlaceUnknownProp(towerTpl, p.x, p.z, UnknownTowerSize, 30f * i) : MakeFallbackTower(p.x, p.z);
+            var b = RendererBounds(t.gameObject);
+            Vector3 g = UnknownGround(p.x, p.z);
+            var info = new UnknownTowerInfo { t = t };
+            info.top = new Vector3(g.x, Mathf.Max(b.max.y, g.y + 8f) - 1f, g.z);
+            info.radius = Mathf.Clamp(Mathf.Min(b.extents.x, b.extents.z) * 0.6f, 2f, 9f);
+            unknownBlockers.Add(new Vector3(g.x, g.z, info.radius));
             var lgo = new GameObject("TowerLight");
             lgo.transform.SetParent(t, true);
-            lgo.transform.position = UnknownGround(p.x, p.z) + Vector3.up * 9f;
+            lgo.transform.position = info.top;
             var l = lgo.AddComponent<Light>();
             l.type = LightType.Point;
             l.color = new Color(0.4f, 1f, 0.95f);
-            l.range = 30f;
-            l.intensity = 2.4f;
+            l.range = 70f;
+            l.intensity = 2.6f;
             l.shadows = LightShadows.None;
             l.enabled = false;
-            towerLights.Add(l);
-            beams.Add(MakeSignalBeam(UnknownGround(p.x, p.z) + Vector3.up * 9f));
+            info.light = l;
+            info.beam = MakeSignalBeam(info.top, 700f);
+            if (info.beam != null) info.beam.enabled = true;   // 꺼진 탑도 희미한 줄기로 위치를 알린다
+            unknownTowers.Add(info);
         }
 
-        // 앞선 탐사대의 잔해
-        wreck = wreckTpl != null ? PlaceUnknownProp(wreckTpl, UnknownWreckPos.x, UnknownWreckPos.z, 9f, 35f, 0.6f) : null;
+        // 앞선 탐사대의 잔해 (탑을 다 켜면 빛 기둥이 선다)
+        unknownWreck = wreckTpl != null ? PlaceUnknownProp(wreckTpl, UnknownWreckPos.x, UnknownWreckPos.z, 9f, 35f, 0.6f) : null;
+        if (unknownWreck != null) unknownWreckR = AddUnknownBlocker(unknownWreck, 0.7f, 2f, 6f);
+        else
+        {
+            unknownWreckR = 2.5f;
+            var wg = UnknownGround(UnknownWreckPos.x, UnknownWreckPos.z);
+            unknownBlockers.Add(new Vector3(wg.x, wg.z, unknownWreckR));
+        }
         if (debrisTpl != null)
         {
-            PlaceUnknownProp(debrisTpl, UnknownWreckPos.x - 9f, UnknownWreckPos.z - 5f, 5.5f, 120f, 0.3f);
-            PlaceUnknownProp(debrisTpl, UnknownWreckPos.x + 8f, UnknownWreckPos.z + 6f, 4.5f, 250f, 0.3f);
-            PlaceUnknownProp(debrisTpl, 30f, 120f, 4f, 60f, 0.3f);
+            var d1 = PlaceUnknownProp(debrisTpl, UnknownWreckPos.x - 9f, UnknownWreckPos.z - 5f, 5.5f, 120f, 0.3f);
+            var d2 = PlaceUnknownProp(debrisTpl, UnknownWreckPos.x + 8f, UnknownWreckPos.z + 6f, 4.5f, 250f, 0.3f);
+            var d3 = PlaceUnknownProp(debrisTpl, -110f, 290f, 4f, 60f, 0.3f);
+            AddUnknownBlocker(d1, 0.6f, 1f, 3f);
+            AddUnknownBlocker(d2, 0.6f, 1f, 3f);
+            AddUnknownBlocker(d3, 0.6f, 1f, 3f);
         }
+        Vector3 wTop = UnknownGround(UnknownWreckPos.x, UnknownWreckPos.z);
         var wl = new GameObject("WreckBeacon");
         wl.transform.SetParent(unknownRoot, true);
-        wl.transform.position = UnknownGround(UnknownWreckPos.x, UnknownWreckPos.z) + Vector3.up * 3f;
-        var wlight = wl.AddComponent<Light>();
-        wlight.type = LightType.Point;
-        wlight.color = new Color(0.4f, 1f, 0.9f);
-        wlight.range = 16f;
-        wlight.intensity = 1.6f;
-        wlight.shadows = LightShadows.None;
+        wl.transform.position = wTop + Vector3.up * 3f;
+        unknownWreckLight = wl.AddComponent<Light>();
+        unknownWreckLight.type = LightType.Point;
+        unknownWreckLight.color = new Color(0.4f, 1f, 0.9f);
+        unknownWreckLight.range = 26f;
+        unknownWreckLight.intensity = 2f;
+        unknownWreckLight.shadows = LightShadows.None;
+        unknownWreckLight.enabled = false;
+        unknownWreckBeam = MakeSignalBeam(wTop + Vector3.up * 1f, 700f);
+        if (unknownWreckBeam != null)
+        {
+            unknownWreckBeam.startColor = new Color(1f, 0.92f, 0.65f, 0.9f);
+            unknownWreckBeam.endColor = new Color(1f, 0.92f, 0.65f, 0f);
+            unknownWreckBeam.startWidth = 4f;
+            unknownWreckBeam.endWidth = 1.2f;
+            unknownWreckBeam.enabled = false;
+        }
 
-        // 수정 탑: 무대 둘레에 흩어 놓는다 (동선·카메라 길은 피한다). 일부는 바닥을 물들이는 빛
+        // 수정 탑: 무대 둘레에 흩어 놓는다 (신호탑·잔해·착륙 지점은 비운다). 일부는 바닥을 물들이는 빛
         var rng = new System.Random(5150);
         int lights = 0;
-        for (int i = 0; i < 26; i++)
+        for (int i = 0; i < 48; i++)
         {
             float a = (float)rng.NextDouble() * Mathf.PI * 2f;
-            float r = 28f + (float)rng.NextDouble() * 190f;
-            float x = Mathf.Sin(a) * r, z = Mathf.Cos(a) * r + 50f;
-            if (Mathf.Abs(x) < 16f && z > -20f && z < 160f) continue;   // 가운데 길
+            float r = 24f + (float)rng.NextDouble() * 320f;
+            float x = UnknownWalkCenter.x + Mathf.Sin(a) * r, z = UnknownWalkCenter.y + Mathf.Cos(a) * r;
             bool nearKey = false;
-            foreach (var tp in UnknownTowerPos) if ((new Vector2(x - tp.x, z - tp.z)).sqrMagnitude < 14f * 14f) nearKey = true;
-            if ((new Vector2(x - UnknownWreckPos.x, z - UnknownWreckPos.z)).sqrMagnitude < 18f * 18f) nearKey = true;
+            foreach (var tp in UnknownTowerPos) if ((new Vector2(x - tp.x, z - tp.z)).sqrMagnitude < 28f * 28f) nearKey = true;
+            if ((new Vector2(x - UnknownWreckPos.x, z - UnknownWreckPos.z)).sqrMagnitude < 26f * 26f) nearKey = true;
+            if ((new Vector2(x, z - 7f)).sqrMagnitude < 24f * 24f) nearKey = true;   // 착륙 지점과 처음 서는 곳
             if (nearKey) continue;
-            float size = 6f + (float)rng.NextDouble() * 10f;
+            float size = 6f + (float)rng.NextDouble() * 12f;
             Transform t = pylonTpl != null ? PlaceUnknownProp(pylonTpl, x, z, size, (float)rng.NextDouble() * 360f, 0.4f) : MakeFallbackCrystal(x, z, size, rng);
             if (t == null) continue;
             GlowUnknownProp(t, new Color(0.25f, 0.85f, 0.8f) * 0.6f);
-            if (lights < 7 && r < 140f)
+            var cg = UnknownGround(x, z);
+            unknownBlockers.Add(new Vector3(cg.x, cg.z, Mathf.Clamp(size * 0.2f, 1f, 3.5f)));
+            if (lights < 7 && r < 200f)
             {
                 var lgo = new GameObject("PylonLight");
                 lgo.transform.SetParent(t, true);
-                lgo.transform.position = UnknownGround(x, z) + Vector3.up * (size * 0.5f);
+                lgo.transform.position = cg + Vector3.up * (size * 0.5f);
                 var l = lgo.AddComponent<Light>();
                 l.type = LightType.Point;
                 l.color = new Color(0.35f, 1f, 0.9f);
@@ -405,6 +725,16 @@ public partial class GameManager
 
         // 떠다니는 빛 알갱이
         MakeUnknownMotes();
+    }
+
+    // 모델의 바닥 크기로 막는 원을 더한다. 반지름을 돌려준다
+    float AddUnknownBlocker(Transform t, float mul, float min, float max)
+    {
+        if (t == null) return min;
+        var b = RendererBounds(t.gameObject);
+        float r = Mathf.Clamp(Mathf.Max(b.extents.x, b.extents.z) * mul, min, max);
+        unknownBlockers.Add(new Vector3(b.center.x, b.center.z, r));
+        return r;
     }
 
     // 모델을 지면에 세운다 (바닥을 지면에 맞추고 조금 묻는다)
@@ -466,8 +796,9 @@ public partial class GameManager
 
     void BuildUnknownGround()
     {
-        const int N = 160;
-        const float Size = 640f, Center = 60f;
+        const int N = UnknownGroundN;
+        const float Size = UnknownGroundSize;
+        float Center = UnknownWalkCenter.y;
         var v = new Vector3[(N + 1) * (N + 1)];
         var uv = new Vector2[v.Length];
         var tri = new int[N * N * 6];
@@ -518,8 +849,8 @@ public partial class GameManager
         unknownOwned.Add(mat);
     }
 
-    // 신호 줄기: 탑 꼭대기에서 하늘로 오르는 빛 (켜지기 전에는 숨겨 둔다)
-    LineRenderer MakeSignalBeam(Vector3 top)
+    // 신호 줄기: 탑 꼭대기에서 하늘로 오르는 빛. 색·굵기는 UpdateUnknownFx가 켜짐 상태에 맞춰 바꾼다
+    LineRenderer MakeSignalBeam(Vector3 top, float height)
     {
         var mat = SkyFxMat(true);
         if (mat == null) return null;
@@ -529,7 +860,7 @@ public partial class GameManager
         lr.sharedMaterial = mat;
         lr.positionCount = 2;
         lr.SetPosition(0, top);
-        lr.SetPosition(1, top + Vector3.up * 260f);
+        lr.SetPosition(1, top + Vector3.up * height);
         lr.startWidth = 2.4f; lr.endWidth = 0.6f;
         lr.startColor = new Color(0.45f, 1f, 0.95f, 0.85f);
         lr.endColor = new Color(0.45f, 1f, 0.95f, 0f);
@@ -540,7 +871,7 @@ public partial class GameManager
         return lr;
     }
 
-    // 모델 파일이 없을 때: 기둥 + 꼭대기 원판
+    // 모델 파일이 없을 때: 기둥 + 꼭대기 원판 (신호탑 크기에 맞춰 키운다)
     Transform MakeFallbackTower(float x, float z)
     {
         var root = new GameObject("FallbackTower").transform;
@@ -556,6 +887,7 @@ public partial class GameManager
         dish.transform.SetParent(root, false);
         dish.transform.localScale = new Vector3(3f, 0.6f, 3f);
         dish.transform.localPosition = Vector3.up * 9f;
+        root.localScale = Vector3.one * (UnknownTowerSize / 11f);
         return root;
     }
 
@@ -571,6 +903,64 @@ public partial class GameManager
         m.color = new Color(0.35f, 0.9f, 0.85f);
         unknownOwned.Add(m);
         return go.transform;
+    }
+
+    // 우주인: 흰 우주복 + 청록 바이저 + 등짐 (발이 피벗, 키 약 2m)
+    Transform MakeUnknownPlayer(Vector3 at)
+    {
+        var root = new GameObject("UnknownPlayer").transform;
+        root.SetParent(unknownRoot, true);
+        root.position = at;
+        root.rotation = Quaternion.identity;
+        var body = new GameObject("Body").transform;
+        body.SetParent(root, false);
+        unknownPlayerBody = body;
+        var suit = UnknownMat(new Color(0.88f, 0.9f, 0.93f), Color.black);
+        var dark = UnknownMat(new Color(0.24f, 0.27f, 0.31f), Color.black);
+        var visor = UnknownMat(new Color(0.08f, 0.2f, 0.25f), new Color(0.2f, 0.9f, 1f) * 0.9f);
+        UnknownPart(PrimitiveType.Capsule, body, new Vector3(0f, 1.0f, 0f), new Vector3(0.62f, 0.45f, 0.5f), suit);
+        UnknownPart(PrimitiveType.Capsule, body, new Vector3(-0.15f, 0.32f, 0f), new Vector3(0.22f, 0.32f, 0.22f), suit);
+        UnknownPart(PrimitiveType.Capsule, body, new Vector3(0.15f, 0.32f, 0f), new Vector3(0.22f, 0.32f, 0.22f), suit);
+        UnknownPart(PrimitiveType.Capsule, body, new Vector3(-0.4f, 1.08f, 0f), new Vector3(0.18f, 0.32f, 0.18f), suit);
+        UnknownPart(PrimitiveType.Capsule, body, new Vector3(0.4f, 1.08f, 0f), new Vector3(0.18f, 0.32f, 0.18f), suit);
+        UnknownPart(PrimitiveType.Sphere, body, new Vector3(0f, 1.68f, 0f), new Vector3(0.56f, 0.56f, 0.56f), suit);
+        UnknownPart(PrimitiveType.Sphere, body, new Vector3(0f, 1.69f, 0.16f), new Vector3(0.4f, 0.28f, 0.3f), visor);
+        UnknownPart(PrimitiveType.Cube, body, new Vector3(0f, 1.08f, -0.3f), new Vector3(0.5f, 0.6f, 0.25f), dark);
+        UnknownPart(PrimitiveType.Sphere, body, new Vector3(0f, 1.25f, 0.25f), new Vector3(0.09f, 0.09f, 0.09f), visor);
+        // 어두운 곳에서도 보이게 작은 가슴 등
+        var lgo = new GameObject("SuitLight");
+        lgo.transform.SetParent(body, false);
+        lgo.transform.localPosition = new Vector3(0f, 1.3f, 0.6f);
+        var l = lgo.AddComponent<Light>();
+        l.type = LightType.Point;
+        l.color = new Color(0.6f, 1f, 1f);
+        l.range = 7f;
+        l.intensity = 0.8f;
+        l.shadows = LightShadows.None;
+        return root;
+    }
+
+    Material UnknownMat(Color c, Color emission)
+    {
+        var m = new Material(Shader.Find("Standard")) { name = "UnknownSuit", color = c };
+        m.SetFloat("_Glossiness", 0.45f);
+        if (emission.maxColorComponent > 0f)
+        {
+            m.EnableKeyword("_EMISSION");
+            m.SetColor("_EmissionColor", emission);
+        }
+        unknownOwned.Add(m);
+        return m;
+    }
+
+    void UnknownPart(PrimitiveType type, Transform parent, Vector3 pos, Vector3 scale, Material mat)
+    {
+        var go = GameObject.CreatePrimitive(type);
+        Destroy(go.GetComponent<Collider>());
+        go.transform.SetParent(parent, false);
+        go.transform.localPosition = pos;
+        go.transform.localScale = scale;
+        go.GetComponent<Renderer>().sharedMaterial = mat;
     }
 
     ParticleSystem unknownMotes;
@@ -609,14 +999,41 @@ public partial class GameManager
         unknownMotes = ps;
     }
 
-    // 빛 알갱이가 카메라를 따라오고, 켜진 신호 줄기가 숨 쉰다
+    // 빛 알갱이가 카메라를 따라오고, 신호 줄기가 숨 쉰다 (꺼진 탑은 희미하게, 켜진 탑은 굵고 밝게)
     void UpdateUnknownFx()
     {
+        float dt = Time.deltaTime;
         if (unknownMotes != null)
         {
             var p = cam.transform.position;
             unknownMotes.transform.position = new Vector3(p.x, p.y - 2f, p.z + 10f);
         }
+        if (unknownHintBoost > 0f) unknownHintBoost -= dt;
+        float breathe = 0.5f + 0.5f * Mathf.Sin(Time.time * 2f);
+        foreach (var tw in unknownTowers)
+        {
+            if (tw.beam == null) continue;
+            if (tw.lit)
+            {
+                tw.litT += dt;
+                float pop = Mathf.Clamp01(1f - tw.litT / 0.9f);   // 켜진 순간 크게 번졌다가 가라앉는다
+                tw.beam.startWidth = 4.5f + breathe * 0.8f + pop * 6f;
+                tw.beam.endWidth = 1.4f;
+                tw.beam.startColor = new Color(0.45f, 1f, 0.95f, 0.85f);
+                tw.beam.endColor = new Color(0.45f, 1f, 0.95f, 0f);
+                if (tw.light != null) tw.light.intensity = 2.6f + pop * 3.5f;
+            }
+            else
+            {
+                float a = unknownHintBoost > 0f ? 0.5f : 0.16f + breathe * 0.06f;
+                tw.beam.startWidth = 1.6f;
+                tw.beam.endWidth = 0.5f;
+                tw.beam.startColor = new Color(0.55f, 0.75f, 1f, a);
+                tw.beam.endColor = new Color(0.55f, 0.75f, 1f, 0f);
+            }
+        }
+        if (unknownWreckBeam != null && unknownWreckBeam.enabled)
+            unknownWreckBeam.startWidth = 4f + breathe * 0.8f;
     }
 
     // ---------- 크레딧 ----------
@@ -684,6 +1101,18 @@ public partial class GameManager
         if (unknownRoot != null) Destroy(unknownRoot.gameObject);
         unknownRoot = null;
         unknownMotes = null;
+        unknownTowers.Clear();
+        unknownBlockers.Clear();
+        unknownWreck = null;
+        unknownWreckLight = null;
+        unknownWreckBeam = null;
+        unknownPlayer = null;
+        unknownPlayerBody = null;
+        unknownHintBoost = 0f;
+        if (unknownGuideRoot != null) Destroy(unknownGuideRoot);
+        unknownGuideRoot = null;
+        unknownArrow = null;
+        unknownGuideText = null;
         foreach (var o in unknownOwned) if (o != null) Destroy(o);
         unknownOwned.Clear();
         if (unknownPromptRoot != null) unknownPromptRoot.SetActive(false);

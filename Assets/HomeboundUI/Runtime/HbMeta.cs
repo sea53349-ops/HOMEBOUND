@@ -129,7 +129,7 @@ namespace HbUiKit
         }
 
         public static readonly List<Perk> All = new List<Perk>();
-        public static string Caption = "귀환 보상", Heading = "다음 회차에 가져갈 것을 고르세요";
+        public static string Caption = "귀환 보상", Heading = "다음 탐사에 가져갈 것을 고르세요";
         public static string LevelText = "지금 {0} / {1}단계";
         /// <summary>내놓을 카드를 뽑는 난수의 씨앗. 0이면 매번 다릅니다.</summary>
         public static int Seed = 0;

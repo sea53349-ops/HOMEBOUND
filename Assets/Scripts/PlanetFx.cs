@@ -3,19 +3,24 @@ using UnityEngine;
 
 // 행성별 하늘·지형 특수효과 (코드로 만든다. 그림 파일 없음)
 //  - 얼음 행성(1): 하늘에 천천히 물결치는 오로라 커튼 세 장 (Resources/Shaders/Aurora.shader)
-//  - 크리스탈 행성(2): 장면을 어둡게 하고(GameManager의 SunIntensity·Amb* 값) 결정 장식이 스스로 빛난다.
+//  - 크리스탈 행성(2): 장면을 어둡게 하고(GameManager의 SunIntensity·Amb* 값) 반딧불이 같은 큰 빛 덩어리들이
+//    결정 무리 둘레와 플레이어 주변을 천천히 떠다닌다 (CrystalWisps.cs). 결정 장식 자체 발광은 약하게만 남겼다.
 //    먼 하늘에서 번개가 지직거리며 갈라진다 (가지 친 선, 깜빡일 때마다 모양이 바뀐다) + 하늘 전체가 잠깐 밝아진다
-//  - 용암 행성(3): 지평선 너머 화산이 가끔 불기둥과 연기를 뿜고, 가까운 용암 분출구에서 불씨·연기가 계속 오른다
+//  - 용암 행성(3): 지평선 너머 화산이 가끔 3D 용암 기둥과 덩어리·연기를 뿜고 (LavaFx3D.cs),
+//    가까운 용암 분출구에서 불씨·연기가 계속 오르며 가끔 작은 용암 덩어리를 튀긴다
 //  - 하늘 효과는 안개를 받지 않는 셰이더(SkyFx, Aurora)를 쓴다. 수백 m 밖이라 행성 안개에 묻히면 안 보인다
 //  - 모든 오브젝트는 planetRoot 아래에 두어 행성을 떠나면 같이 지워진다. 재질·텍스처·메시는 처음 한 번만 만든다
 public partial class GameManager
 {
     // ---------- 조정 값 ----------
     public static float AuroraIntensity = 1.15f;          // 오로라 밝기
-    public static float CrystalDecorGlow = 0.55f;         // 크리스탈 장식 자체 발광 세기
+    public static float CrystalDecorGlow = 0.18f;         // 크리스탈 장식 자체 발광 세기 (약하게: 분위기는 떠다니는 빛이 만든다). 0이면 끈다
     public static float CrystalOreGlowBoost = 1.6f;       // 크리스탈 행성에서 광물 빛 배율 (장면이 어두워진 만큼)
     public static Vector2 SkyBoltInterval = new Vector2(2.5f, 7f);   // 번개 간격(초)
     public static Vector2 EruptionInterval = new Vector2(6f, 13f);   // 먼 화산 분출 간격(초)
+    public static Vector2 EruptColumnHeight = new Vector2(70f, 120f); // 먼 화산 용암 기둥 높이(m)
+    public static int EruptFarBlobs = 7;                             // 먼 화산이 던지는 큰 용암 덩어리 수
+    public static Vector2 VentSpurtInterval = new Vector2(2f, 5f);   // 가까운 분출구가 작은 덩어리를 튀기는 간격(초)
 
     Transform planetFxRoot;
     int planetFxIndex = -1;
@@ -24,6 +29,8 @@ public partial class GameManager
     float skyFlashLevel;
     readonly List<(int kind, Transform t)> decorSpawned = new List<(int, Transform)>();   // SpawnDecor가 채운다
     readonly List<Transform> lavaVents = new List<Transform>();
+    readonly List<Vector3> ventTops = new List<Vector3>();   // 분출구 입구 위치 (작은 덩어리를 튀기는 곳)
+    float ventSpurtTimer;
     readonly Light[] ventLights = new Light[3];
     static readonly List<Material> crystalGlowMats = new List<Material>();
 
@@ -40,6 +47,9 @@ public partial class GameManager
         planetFxIndex = p;
         planetFxRoot = null;
         lavaVents.Clear();
+        ventTops.Clear();
+        ventSpurtTimer = Random.Range(1f, 3f);
+        ResetCrystalWisps();
         for (int i = 0; i < ventLights.Length; i++) ventLights[i] = null;
         eruptEmbers = null; eruptSmoke = null;
         skyFlash = null; skyFlashLevel = 0f;
@@ -52,6 +62,7 @@ public partial class GameManager
             case 1: SpawnAurora(); break;
             case 2:
                 SetupCrystalDecorGlow();
+                SpawnCrystalWisps();   // 떠다니는 빛 덩어리 + 따라다니는 점광원 (CrystalWisps.cs)
                 skyBoltTimer = Random.Range(1f, 3f);
                 break;
             case 3:
@@ -65,6 +76,7 @@ public partial class GameManager
     // 매 프레임 (UpdateEnvDetail 옆에서). 행성 밖(이동·타이틀)에서는 planetFxRoot가 없어 바로 돌아간다
     void UpdatePlanetFx()
     {
+        ApplyBlizzardCamSway();   // 눈보라의 약한 카메라 흔들림: UpdateCamera가 시선을 정한 뒤에 얹는다 (HazardFx.cs)
         if (planetFxRoot == null || probe == null) return;
         Vector3 pp = probe.position;
         float dt = Time.deltaTime;
@@ -75,7 +87,7 @@ public partial class GameManager
                 planetFxRoot.position = new Vector3(pp.x, 0f, pp.z);
                 break;
             case 2:
-                UpdateCrystalGlow();
+                UpdateCrystalWisps(pp, dt);
                 skyBoltTimer -= dt;
                 if (skyBoltTimer <= 0f)
                 {
@@ -92,6 +104,7 @@ public partial class GameManager
                     StartCoroutine(EruptionRun(pp));
                 }
                 UpdateVentLights(pp);
+                UpdateVentSpurts(pp, dt);
                 break;
         }
     }
@@ -185,9 +198,11 @@ public partial class GameManager
         return mesh;
     }
 
-    // ---------- 2. 크리스탈 행성: 빛나는 결정 + 하늘 번개 ----------
+    // ---------- 2. 크리스탈 행성: 은은한 결정 + 떠다니는 빛(CrystalWisps.cs) + 하늘 번개 ----------
 
-    // 결정 장식(군집·결정 식물) 재질에 자체 발광을 켠다: 표면 그림을 그대로 빛으로도 써서 결정 무늬대로 빛난다.
+    // 결정 장식(군집·결정 식물) 재질에 약한 자체 발광을 켠다: 표면 그림을 그대로 빛으로도 써서 결정 무늬대로 은은하게.
+    // (2026-12-14) 예전에는 발광을 깜빡이며 키웠지만 재질 빛은 잘 드러나지 않았다. 이제 밝기는 고정하고 약하게만 두며,
+    // 점광원 6개도 떠다니는 빛 덩어리가 대신 쓴다 (점광원 수 예산).
     // 장식 템플릿 재질은 크리스탈 행성에서만 쓰므로 템플릿 재질을 직접 바꾼다 (한 번만)
     void SetupCrystalDecorGlow()
     {
@@ -217,31 +232,8 @@ public partial class GameManager
                     }
             }
         }
-        // 큰 결정 군집 몇 개에는 바닥을 물들이는 보랏빛 점광원 (가까운 것부터 최대 6개)
-        var pp = probe != null ? probe.position : Vector3.zero;
-        decorSpawned.Sort((a, b) => (a.t.position - pp).sqrMagnitude.CompareTo((b.t.position - pp).sqrMagnitude));
-        int lights = 0;
-        foreach (var (kind, t) in decorSpawned)
-        {
-            if (kind != 0 || t == null || lights >= 6) continue;
-            var lgo = new GameObject("CrystalLight");
-            lgo.transform.SetParent(planetFxRoot, false);
-            lgo.transform.position = t.position + Vector3.up * 2.5f;
-            var l = lgo.AddComponent<Light>();
-            l.type = LightType.Point;
-            l.color = new Color(0.7f, 0.45f, 1f);
-            l.range = 14f;
-            l.intensity = 1.6f;
-            l.shadows = LightShadows.None;
-            lights++;
-        }
-    }
-
-    // 결정 빛이 느리게 숨 쉰다
-    void UpdateCrystalGlow()
-    {
-        float k = CrystalDecorGlow * (0.8f + 0.2f * Mathf.Sin(Time.time * 1.3f));
-        Color c = new Color(0.75f, 0.55f, 1f) * k;
+        // 밝기는 한 번만 정한다 (매 프레임 바꾸지 않는다)
+        Color c = new Color(0.75f, 0.55f, 1f) * Mathf.Max(0f, CrystalDecorGlow);
         foreach (var m in crystalGlowMats)
         {
             if (m == null) continue;
@@ -439,7 +431,8 @@ public partial class GameManager
         return ps;
     }
 
-    // 지평선 쪽 화산 하나가 2초 동안 불기둥을 뿜고, 연기가 오래 남는다. 분화구 자리는 붉게 빛난다
+    // 지평선 쪽 화산 하나가 3D 용암 기둥을 솟구치고(LavaFx3D.cs의 메시·재질, 안개 없는 재질), 큰 용암 덩어리를 던진다.
+    // 불씨와 연기가 오래 남고, 분화구 자리는 붉게 빛난다
     System.Collections.IEnumerator EruptionRun(Vector3 around)
     {
         EnsureEruptionParticles();
@@ -457,11 +450,61 @@ public partial class GameManager
         gmr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         var mpb = new MaterialPropertyBlock();
 
+        // 3D 용암 기둥: 0.35초에 솟고, 1.6초까지 출렁이며 버티다가, 1.3초에 걸쳐 땅속으로 줄어든다
+        float colH = Random.Range(EruptColumnHeight.x, EruptColumnHeight.y), colW = colH * 0.16f;
+        Transform col = null;
+        MeshRenderer colMr = null;
+        var farMat = LavaMat(true);
+        if (farMat != null)
+        {
+            var cg = new GameObject("EruptColumn");
+            cg.transform.SetParent(planetFxRoot, true);
+            cg.transform.position = at + Vector3.down * 6f;
+            cg.transform.rotation = Quaternion.Euler(Random.Range(-5f, 5f), Random.Range(0f, 360f), Random.Range(-5f, 5f));
+            cg.transform.localScale = Vector3.one * 0.01f;
+            cg.AddComponent<MeshFilter>().sharedMesh = LavaColumnMesh();
+            colMr = cg.AddComponent<MeshRenderer>();
+            colMr.sharedMaterial = farMat;
+            colMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            colMr.receiveShadows = false;
+            col = cg.transform;
+        }
+        var cmpb = new MaterialPropertyBlock();
+        bool blobsThrown = false;
+
         const float life = 3.2f;
         float emitAcc = 0f;
         for (float t = 0f; t < life; t += Time.deltaTime)
         {
-            if (glowGo == null || eruptEmbers == null) yield break;
+            if (glowGo == null || eruptEmbers == null)
+            {
+                if (col != null) Destroy(col.gameObject);
+                yield break;
+            }
+            if (col != null)
+            {
+                float hk = t < 0.35f ? 1f - (1f - t / 0.35f) * (1f - t / 0.35f)
+                         : t < 1.6f ? 1f + 0.05f * Mathf.Sin(t * 13f)
+                         : 1f - Mathf.Pow(Mathf.Clamp01((t - 1.6f) / 1.3f), 2f);
+                float wob = 1f + 0.08f * Mathf.Sin(t * 17f) + 0.04f * Mathf.Sin(t * 29f);
+                float ww = colW * wob * (t < 1.6f ? 1f : 1f + 0.3f * (1f - hk));
+                col.localScale = new Vector3(ww, colH * Mathf.Max(0.01f, hk), ww);
+                cmpb.SetFloat("_Heat", t < 1.6f ? 1f : Mathf.Lerp(0.5f, 1f, hk));
+                cmpb.SetVector("_Flow", new Vector4(0f, -1.6f, 0f, 0f));
+                colMr.SetPropertyBlock(cmpb);
+            }
+            // 기둥이 솟은 직후 큰 덩어리를 사방으로 던진다 (언덕 너머로 떨어져 사라진다)
+            if (!blobsThrown && t > 0.25f)
+            {
+                blobsThrown = true;
+                for (int i = 0; i < EruptFarBlobs; i++)
+                {
+                    Vector2 d = Random.insideUnitCircle.normalized;
+                    float sp = Random.Range(10f, 28f);
+                    LaunchLavaBlob(at + Vector3.up * (colH * Random.Range(0.5f, 0.9f)), new Vector3(d.x * sp, Random.Range(35f, 60f), d.y * sp),
+                                   Random.Range(3f, 7f), true, at.y - 4f, 2.2f);
+                }
+            }
             float k = t / life;
             // 처음 0.2초에 확 밝아지고, 지직거리며 사그라든다
             float a = Mathf.Clamp01(k * 5f) * (1f - k) * (0.8f + 0.2f * Mathf.Sin(t * 37f));
@@ -484,6 +527,7 @@ public partial class GameManager
             yield return null;
         }
         if (glowGo != null) Destroy(glowGo);
+        if (col != null) Destroy(col.gameObject);
     }
 
     // 용암 분출구 장식: 불씨와 연기가 계속 오르고, 가까운 세 곳은 주황 빛이 일렁인다
@@ -498,6 +542,7 @@ public partial class GameManager
             var root = new GameObject("VentFx").transform;
             root.SetParent(planetFxRoot, false);
             root.position = t.position + Vector3.up * (top * 0.85f);
+            ventTops.Add(root.position);
             VentPs(root, "VentEmbers", true, 14f, new Vector2(1.6f, 3f), new Vector2(0.05f, 0.12f), new Vector2(1.5f, 4f),
                    new Color(1f, 0.6f, 0.2f, 1f), new Color(1f, 0.85f, 0.45f, 0.9f), AmbEmberTex);
             VentPs(root, "VentSmoke", false, 3f, new Vector2(4f, 7f), new Vector2(1.2f, 2.6f), new Vector2(0.6f, 1.4f),
@@ -575,6 +620,31 @@ public partial class GameManager
             li.transform.position = pick[i].position + Vector3.up * 2.2f;
             li.intensity = 1.8f + 0.6f * Mathf.PerlinNoise(Time.time * 3f, i * 7.3f) + 0.3f * Mathf.Sin(Time.time * 11f + i);
         }
+    }
+
+    // 가까운 분출구 하나가 가끔 작은 용암 덩어리 2~4개와 방울을 튀긴다 (LavaFx3D.cs: 포물선으로 떨어져 식는다).
+    // 멀면 보이지 않으니 40m 안의 분출구에서만 고른다
+    void UpdateVentSpurts(Vector3 pp, float dt)
+    {
+        ventSpurtTimer -= dt;
+        if (ventSpurtTimer > 0f || ventTops.Count == 0) return;
+        ventSpurtTimer = Random.Range(VentSpurtInterval.x, VentSpurtInterval.y);
+        int pick = -1, seen = 0;
+        for (int i = 0; i < ventTops.Count; i++)
+        {
+            if ((ventTops[i] - pp).sqrMagnitude > 40f * 40f) continue;
+            seen++;
+            if (Random.Range(0, seen) == 0) pick = i;   // 후보 가운데 고르게 하나
+        }
+        if (pick < 0) return;
+        var at = ventTops[pick];
+        int n = Random.Range(2, 5);
+        for (int i = 0; i < n; i++)
+        {
+            Vector2 d = Random.insideUnitCircle;
+            LaunchLavaBlob(at + Vector3.up * 0.2f, new Vector3(d.x * 2f, Random.Range(5f, 9f), d.y * 2f), Random.Range(0.18f, 0.38f), false, float.NaN, 1f);
+        }
+        EmitLavaDrops(at + Vector3.up * 0.2f, 10, new Vector2(4f, 8f), new Vector2(0.5f, 2.5f));
     }
 }
 

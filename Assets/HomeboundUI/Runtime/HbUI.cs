@@ -306,8 +306,122 @@ namespace HbUiKit
             return HbTween.Run(duration, k => g.alpha = Mathf.LerpUnclamped(from, to, k), done, HbEase.OutCubic, delay, g);
         }
 
+        // ── 서서히 끄기 / 켜기 ──────────────────────────────
+        // SetActive(false)로 바로 끄던 곳은 FadeHide, 다시 켜는 곳은 FadeShow 를 씁니다.
+        // 트윈이 비스케일 시간으로 흐르므로 일시정지(timeScale 0) 중에도 사라집니다.
+
+        /// <summary>사라지는 UI의 기본 시간(초).</summary>
+        public const float FadeOutTime = 0.25f;
+        /// <summary>나타나는 UI의 기본 시간(초).</summary>
+        public const float FadeInTime = 0.18f;
+
+        sealed class Hiding
+        {
+            public float alpha;          // 끄기 전 투명도 (다시 켤 때 되돌린다)
+            public HbTweenHandle handle;
+        }
+
+        static readonly Dictionary<CanvasGroup, Hiding> hiding = new Dictionary<CanvasGroup, Hiding>();
+        static readonly List<CanvasGroup> hidingDead = new List<CanvasGroup>();
+
+        /// <summary>오브젝트의 CanvasGroup. 없으면 붙입니다(붙여도 보이는 모양은 그대로).</summary>
+        public static CanvasGroup GroupOf(GameObject go)
+        {
+            if (go == null) return null;
+            var g = go.GetComponent<CanvasGroup>();
+            if (g == null) g = go.AddComponent<CanvasGroup>();
+            return g;
+        }
+
+        /// <summary>지금 FadeHide 로 사라지는 중인가.</summary>
+        public static bool IsHiding(GameObject go)
+        {
+            if (go == null) return false;
+            var g = go.GetComponent<CanvasGroup>();
+            Hiding h;
+            return g != null && hiding.TryGetValue(g, out h) && h.handle != null && h.handle.Alive;
+        }
+
+        /// <summary>켜져 있고 사라지는 중도 아닌가. (activeSelf 대신 씁니다)</summary>
+        public static bool IsShown(GameObject go)
+        {
+            return go != null && go.activeSelf && !IsHiding(go);
+        }
+
+        /// <summary>
+        /// 서서히 투명해진 뒤 SetActive(false). 이미 꺼졌거나 사라지는 중이면 아무것도 하지 않으므로 매 프레임 불러도 됩니다.
+        /// 사라지는 도중 FadeShow 를 부르면(같은 프레임 포함) 멈추고 원래대로 보입니다.
+        /// </summary>
+        public static void FadeHide(GameObject go, float duration = FadeOutTime)
+        {
+            if (go == null || !go.activeSelf) return;
+            if (IsHiding(go)) return;
+            var g = GroupOf(go);
+            hiding.Remove(g);   // 남의 Fade 에 끊겨 남은 기록
+            if (duration <= 0f || g.alpha <= 0.001f) { go.SetActive(false); return; }
+            if (hiding.Count > 64) PurgeHiding();
+
+            var h = new Hiding { alpha = g.alpha };
+            hiding[g] = h;
+            HbTween.KillOwner(g);
+            float from = g.alpha;
+            h.handle = HbTween.Run(duration, k => g.alpha = from * (1f - k), () =>
+            {
+                hiding.Remove(g);
+                if (g == null) return;
+                g.gameObject.SetActive(false);
+                g.alpha = h.alpha;   // 나중에 SetActive(true)로 켜도 그대로 보이게
+            }, HbEase.InQuad, 0f, g);
+        }
+
+        /// <summary>
+        /// 켭니다. 사라지는 중이었으면 멈추고 원래 투명도로 되돌립니다.
+        /// duration 이 0보다 크면 꺼져 있던 것을 그 시간에 걸쳐 나타나게 합니다.
+        /// </summary>
+        public static void FadeShow(GameObject go, float duration = 0f)
+        {
+            if (go == null) return;
+            var g = go.GetComponent<CanvasGroup>();
+            float target = -1f;
+            Hiding h;
+            if (g != null && hiding.TryGetValue(g, out h))
+            {
+                hiding.Remove(g);
+                if (h.handle != null && h.handle.Alive) { h.handle.Kill(); target = h.alpha; }
+            }
+            bool wasOff = !go.activeSelf;
+            if (wasOff) go.SetActive(true);
+            if (target < 0f)
+            {
+                if (!wasOff) return;   // 이미 보이는 중
+                if (duration <= 0f) return;
+                if (g == null) g = GroupOf(go);
+                target = g.alpha;
+            }
+            if (duration <= 0f) { g.alpha = target; return; }
+            if (wasOff) g.alpha = 0f;
+            Fade(g, target, duration);
+        }
+
+        /// <summary>on 이면 FadeShow, 아니면 FadeHide. 매 프레임 불러도 됩니다.</summary>
+        public static void SetShown(GameObject go, bool on, float hideDuration = FadeOutTime, float showDuration = 0f)
+        {
+            if (on) FadeShow(go, showDuration);
+            else FadeHide(go, hideDuration);
+        }
+
+        static void PurgeHiding()
+        {
+            hidingDead.Clear();
+            foreach (var kv in hiding)
+                if (kv.Key == null || kv.Value.handle == null || !kv.Value.handle.Alive) hidingDead.Add(kv.Key);
+            for (int i = 0; i < hidingDead.Count; i++) hiding.Remove(hidingDead[i]);
+            hidingDead.Clear();
+        }
+
         internal static void ResetStatics()
         {
+            hiding.Clear();
             punches.Clear();
             CaptureCamera = null;
             OnCanvasCreated = null;

@@ -232,7 +232,7 @@ public partial class GameManager
         bool onBase = free && BaseTargeted();
         bool onShip = free && !onBase && !travelPanelOpen && AimingAtParked();
         bool show = onBase || onShip;
-        if (show != interactShown) { interactShown = show; interactRoot.SetActive(show); }
+        if (show != interactShown) { interactShown = show; HbUiKit.HbUI.SetShown(interactRoot, show); }   // 서서히 사라진다
         if (!show) return;
         int kind = onBase ? 0 : 1;
         if (kind != interactKind)
@@ -257,7 +257,7 @@ public partial class GameManager
         if (hopT > 0f)
         {
             hopT -= Time.deltaTime;
-            if (hopT <= 0f) { hopBg.gameObject.SetActive(false); hopText.gameObject.SetActive(false); }
+            if (hopT <= 0f) { HbUiKit.HbUI.FadeHide(hopBg.gameObject); HbUiKit.HbUI.FadeHide(hopText.gameObject); }   // 서서히 사라진다
         }
         var d = state.Data;
         if (!d.hopHintShown && d.expedition == 1 && state.IsPlanetUnlocked(1))
@@ -288,8 +288,8 @@ public partial class GameManager
     {
         hopText.text = text;
         hopBg.rectTransform.sizeDelta = new Vector2(Mathf.Clamp(hopText.preferredWidth + 80f, 760f, 1100f), 210f);
-        hopBg.gameObject.SetActive(true);
-        hopText.gameObject.SetActive(true);
+        HbUiKit.HbUI.FadeShow(hopBg.gameObject);
+        HbUiKit.HbUI.FadeShow(hopText.gameObject);
         hopT = secs;
     }
 

@@ -137,6 +137,7 @@ namespace HbUiKit
             BuildNav();
             BuildPrompts();
             BuildLegend();
+            BuildHazard();
 
             overlay = HbUI.Rect("overlay", canvas.transform);
             HbUI.Fill(overlay);
@@ -157,7 +158,7 @@ namespace HbUiKit
         {
             Ensure();
             var rt = sections[(int)section];
-            if (rt != null && rt.gameObject.activeSelf != visible) rt.gameObject.SetActive(visible);
+            if (rt != null) HbUI.SetShown(rt.gameObject, visible, HbUI.FadeOutTime, HbUI.FadeInTime);   // 바로 끄지 않고 서서히
         }
 
         /// <summary>테마(HbTheme)를 바꾼 뒤 HUD를 새로 만들 때 부릅니다. 값은 다시 Set 해 주어야 합니다.</summary>
@@ -694,7 +695,7 @@ namespace HbUiKit
             promptCache = CopyHints(hints);
             if (hints == null || hints.Length == 0)
             {
-                HbUI.Fade(promptGroup, 0f, 0.18f);
+                HbUI.Fade(promptGroup, 0f, 0.22f);
                 return;
             }
 
@@ -796,11 +797,93 @@ namespace HbUiKit
             return c;
         }
 
+        // ══ 재해 한 줄 (목표 패널 바로 아래) ══════════════════
+
+        static RectTransform hazardRt;
+        static CanvasGroup hazardGroup;
+        static HbPanel hazardPanel;
+        static Image hazardBar;
+        static Text hazardText;
+        static string hzName, hzTime, hzTip;
+        static bool hzOngoing, hzSafe, hzOn;
+        const float HazardTextX = 26f;
+
+        static void BuildHazard()
+        {
+            hazardPanel = HbUI.Panel("hazard", root);
+            hazardRt = hazardPanel.rt;
+            HbUI.Place(hazardRt, HbUI.TL, HbUI.TL, new Vector2(M, -M - ObjHead - 16f), new Vector2(ObjW, 48f));
+            hazardGroup = hazardPanel.group;
+            hazardGroup.alpha = 0f;
+            hazardBar = HbUI.Img("accent", hazardRt, HbSprites.White, HbTheme.Warn);
+            var brt = hazardBar.rectTransform;
+            brt.anchorMin = new Vector2(0f, 0f); brt.anchorMax = new Vector2(0f, 1f); brt.pivot = new Vector2(0f, 0.5f);
+            brt.offsetMin = new Vector2(8f, 8f); brt.offsetMax = new Vector2(12f, -8f);
+            hazardText = HbUI.Label("text", hazardRt, "", HbTheme.SizeBody, HbTheme.Text);
+            hazardText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            HbUI.Place(hazardText.rectTransform, HbUI.ML, HbUI.ML, new Vector2(HazardTextX, 0f), new Vector2(ObjW - HazardTextX - P, 32f));
+        }
+
+        /// <summary>
+        /// 재해 상태 한 줄. 예: SetHazard("유성우", "곧 시작 8초", "붉은 원 밖으로 피하세요", false, false)
+        /// ongoing: 진행 중이면 빨강, 경고 중이면 주황. safe: 안전 구역이면 안내를 초록으로.
+        /// 바뀐 때만 다시 그리므로 매 프레임 불러도 됩니다.
+        /// </summary>
+        public static void SetHazard(string name, string time, string tip, bool ongoing, bool safe = false)
+        {
+            Ensure();
+            if (!hzOn)
+            {
+                hzOn = true;
+                HbUI.Fade(hazardGroup, 1f, HbUI.FadeInTime);
+                PlaceHazard();
+            }
+            if (name == hzName && time == hzTime && tip == hzTip && ongoing == hzOngoing && safe == hzSafe) return;
+            bool kindChanged = name != hzName || ongoing != hzOngoing;
+            hzName = name; hzTime = time; hzTip = tip; hzOngoing = ongoing; hzSafe = safe;
+
+            Color head = ongoing ? HbTheme.Danger : HbTheme.Warn;
+            hazardBar.color = head;
+            hazardPanel.line.color = HbUI.A(head, 0.55f);
+            string s = "<b><color=#" + ColorUtility.ToHtmlStringRGB(head) + ">" + (name ?? "") + "</color></b>";
+            if (!string.IsNullOrEmpty(time)) s += "  " + time;
+            if (!string.IsNullOrEmpty(tip))
+                s += "  <color=#" + ColorUtility.ToHtmlStringRGB(safe ? HbTheme.Good : HbTheme.TextDim) + ">· " + tip + "</color>";
+            hazardText.text = s;
+
+            // 긴 안내는 두 줄로 접고 패널 높이를 맞춘다
+            float textW = ObjW - HazardTextX - P;
+            float h = Mathf.Max(32f, Mathf.Ceil(hazardText.preferredHeight));
+            hazardText.rectTransform.sizeDelta = new Vector2(textW, h);
+            hazardRt.sizeDelta = new Vector2(ObjW, Mathf.Max(48f, h + 16f));
+            if (kindChanged) HbUI.Punch(hazardBar.transform, 0.3f, 0.3f);
+        }
+
+        /// <summary>재해 줄을 서서히 내립니다.</summary>
+        public static void HideHazard()
+        {
+            if (!hzOn) return;
+            hzOn = false;
+            hzName = hzTime = hzTip = null;
+            if (hazardGroup != null) HbUI.Fade(hazardGroup, 0f, HbUI.FadeOutTime);
+        }
+
+        // 목표 패널의 높이가 바뀌어도 늘 그 바로 아래(8px 간격)에 붙는다
+        static void PlaceHazard()
+        {
+            if (hazardRt == null) return;
+            float y = M;
+            var obj = sections[(int)HbHudSection.Objective];
+            if (obj != null && obj.gameObject.activeSelf) y += obj.sizeDelta.y + 8f;
+            hazardRt.anchoredPosition = new Vector2(M, -y);
+        }
+
         // ══ 공통 ══════════════════════════════════════════════
 
         static void Tick(float dt)
         {
             if (canvas == null) return;
+            if (hzOn) PlaceHazard();
             if (cargoFull && cargoPanel != null && cargoPanel.glow != null)
             {
                 float a = 0.3f + 0.25f * Mathf.Sin(HbRuntime.Now * 6f);
@@ -821,6 +904,7 @@ namespace HbUiKit
             cargoCur = -1; cargoMax = -1; cargoFull = false;
             navCache = null; navCurrent = int.MinValue;
             promptCache = new HbKeyHint[0]; legendCache = new HbKeyHint[0];
+            hzName = hzTime = hzTip = null; hzOngoing = false; hzSafe = false; hzOn = false;
             for (int i = 0; i < sections.Length; i++) sections[i] = null;
         }
 

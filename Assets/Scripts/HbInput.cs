@@ -162,7 +162,7 @@ public partial class GameManager
             new HbKeyHint(KeyLabel(KeyMine, "좌클릭"), "채굴 (길게)"),
             new HbKeyHint(KeyLabel(KeyScan, "E"), "스캔"),
 
-            new HbKeyHint(KeyLabel(KeyArea, "R"), "광역 채굴 (3회차~)"),
+            new HbKeyHint(KeyLabel(KeyArea, "R"), "광역 채굴"),
             new HbKeyHint(f, "기지: 제출 · 강화 창"),
             new HbKeyHint(f, "탐사선 앞: 행성 이동"),
             new HbKeyHint(f, "기지 밖: 드론 호출"),

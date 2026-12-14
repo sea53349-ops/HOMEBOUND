@@ -283,7 +283,7 @@ public partial class GameManager
                 if (textDue)
                 {
                     bool byRun = !state.IsOpenInRun(i);   // 회차가 모자라 잠긴 강화 (광역 채굴: 3회차부터)
-                    string req = byRun ? def.minExpedition + "회차부터" : Balance.Upgrades[(int)def.prereq].name + " Lv " + def.prereqLevel;
+                    string req = byRun ? "마지막 탐사부터" : Balance.Upgrades[(int)def.prereq].name + " Lv " + def.prereqLevel;
                     upLabels[i].text = "<color=#ffffff73><b>" + def.name + "</b>  <size=14>잠김 · " + req + "</size></color>";
                     if (sel) { upDetail[i].text = "<color=#ffb36b>" + req + (byRun ? " 열립니다" : " 이상이 되면 열립니다") + "</color>\n" + ShortDesc(def.desc); FitOpenRow(i); }
                 }
@@ -304,7 +304,7 @@ public partial class GameManager
                     string pv = maxed ? null : state.EffectPreview(i);
                     upDetail[i].text = ShortDesc(def.desc)
                         + (pv != null ? "\n<color=#8ff0c8>효과  " + pv + "</color>" : "")
-                        + (!maxed && state.IsOverGoal(i) ? "\n<color=#ffb36b>이번 회차 목표를 넘은 레벨: 비용 ×" + Balance.Format(System.Math.Pow(Balance.OverGoalCostMul, lvl - goalLv + 1)) + "</color>" : "")
+                        + (!maxed && state.IsOverGoal(i) ? "\n<color=#ffb36b>목표를 넘은 레벨: 비용 ×" + Balance.Format(System.Math.Pow(Balance.OverGoalCostMul, lvl - goalLv + 1)) + "</color>" : "")
                         + (state.NeedsUpper(i) ? "\n<color=#ffd76a>다음 레벨: " + Balance.OreName[state.UpperOre(i)] + " " + Balance.UpperAmount + "개 추가 필요</color>" : "");
                     FitOpenRow(i);
                 }
