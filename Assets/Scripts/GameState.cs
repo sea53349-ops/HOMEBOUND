@@ -53,7 +53,8 @@ public class GameState
     // 세이브 칸: 1번 칸은 기존 파일(save_v4.json)을 그대로 쓴다 (기존 진행 보존), 2번 칸은 별도 파일
     public static int Slot = 1;
     public static int SlotCount => 2;
-    public static string SlotPath(int s) => Path.Combine(Application.persistentDataPath, s <= 1 ? "save_v4.json" : "save_v4_slot" + s + ".json");
+    public static string SaveDirOverride;   // 화면 검수(-uishots)용: 세이브를 임시 폴더에 쓰게 한다 (평소에는 null)
+    public static string SlotPath(int s) => Path.Combine(SaveDirOverride ?? Application.persistentDataPath, s <= 1 ? "save_v4.json" : "save_v4_slot" + s + ".json");
     static string SavePath => SlotPath(Slot);
     public static string SaveFile => SavePath;
 

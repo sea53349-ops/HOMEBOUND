@@ -318,6 +318,7 @@ public partial class GameManager : MonoBehaviour
         BuildMap();
         BuildUI();
         BuildMenus(uiCanvas.transform);   // 키트가 캔버스를 여러 개 만들므로 검색하지 않고 원본 캔버스를 직접 쓴다
+        UiShotsBoot();   // 화면 검수용 캡처 (개발 빌드에서 -uishots 로 켰을 때만, UiShots.cs)
         HbAfterBuildUi();   // 새 UI: 대체되는 옛 HUD 조각을 끄고 다리를 만든다 (HbBridgeAccess.cs)
 
         _ = SafeLoadAssetsAsync();
