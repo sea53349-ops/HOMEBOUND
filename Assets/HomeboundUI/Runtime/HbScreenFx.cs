@@ -187,6 +187,13 @@ namespace HbUiKit
             HbUI.Place(bannerTitle.rectTransform, HbUI.MC, HbUI.MC, new Vector2(0f, -14f), new Vector2(1400f, 80f));
         }
 
+        /// <summary>글자 크기 설정이 바뀌었을 때: 이미 만들어 둔 배너 부제와 이동 띠 안내 글의 크기를 지금 테마 값으로 맞춥니다.</summary>
+        internal static void RefreshFonts()
+        {
+            if (bannerSub != null) bannerSub.fontSize = HbTheme.SizeHeading;
+            if (travelTip != null) travelTip.fontSize = HbTheme.SizeSmall;
+        }
+
         /// <summary>
         /// 화면 가운데 위쪽에 큰 제목을 띄웁니다. 행성 도착, 단계 시작, 강화 완료에 씁니다.
         /// 예: HbScreenFx.Banner("얼음 행성", "2단계 탐사 시작");

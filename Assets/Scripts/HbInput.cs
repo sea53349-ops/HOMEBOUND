@@ -76,8 +76,11 @@ public partial class GameManager
 
         HbKeys.Load();
         HbKeys.Changed += HbKeysChanged;
+        hbKeysReady = true;
         HbKeysChanged();
     }
+
+    bool hbKeysReady;   // 조작 키 목록을 등록하고 저장값을 읽었다 (그 전에는 기본 키 이름을 쓴다: 로딩 화면이 먼저 만들어진다)
 
     bool hbPauseTableDirty;   // 일시정지 화면이 떠 있는 동안 키가 바뀌었다: 설정을 닫고 돌아오면 조작법 표를 다시 그린다
     bool hbTutTextDirty;      // 튜토리얼 카드 글을 다시 써야 한다
@@ -92,6 +95,31 @@ public partial class GameManager
         hbUpStamp = -1;   // 강화 설명에도 키 이름이 있다
         HbInteractKeycap();
         HomeboundUiBridge.OnKeysChanged();   // 상황별 안내와 오른쪽 아래 조작 요약
+        // 로딩 화면의 팁: 처음 한 줄은 키 목록을 읽기 전에 적혔다. 바꾼 키 이름으로 다시 적는다
+        if (loadingTip != null) loadingTip.text = "<color=#5fe6ff><b>NOVA</b></color>  " + HbLoadingTip(loadingTipIdx);
+    }
+
+    // 로딩 화면의 노바 팁 (TitleScreen.cs LoadingTips). 키 이름이 든 팁은 바꾼 키로 적고, 새 강화 창에 없는 '클릭'은 뺀다
+    string HbLoadingTip(int i)
+    {
+        i = Mathf.Clamp(i, 0, LoadingTips.Length - 1);
+        if (!UseNewUi || !hbKeysReady) return LoadingTips[i];
+        switch (i)
+        {
+            case 0: return KeyLabel(KeyScan, "E") + " 스캔으로 숨어 있는 광물을 찾아요. 찾은 광물은 계속 보여요.";
+            case 1: return "'광역 채굴'을 강화하면 " + KeyWith(KeyArea, "R", "로", "로") + " 주변 광물을 한꺼번에 캘 수 있어요.";
+            case 2: return "화물칸이 차면 기지로 돌아가 " + KeyWith(KeyInteract, "F", "로", "로") + " 제출해요. 드론이 있으면 밖에서도 돼요.";
+            case 3: return "강화 창은 방향키나 마우스 휠로 고르고, Enter로 강화해요.";
+            default: return LoadingTips[i];
+        }
+    }
+
+    // 노바 대사 표(Story.cs NovaLines). 키 이름이 든 대사(10번: 드론)는 바꾼 키로 적는다
+    string HbNovaLine(int i)
+    {
+        if (UseNewUi && i == 10)
+            return "드론 준비 완료. 기지 밖에서 " + KeyWith(KeyInteract, "F", "를", "를") + " 누르면 화물을 대신 날라 줘요. 저보다 성실해요.";
+        return NovaLines[i];
     }
 
     // ---------- 화면에 적는 키 이름 ----------

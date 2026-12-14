@@ -144,7 +144,7 @@ public partial class GameManager
         areaAura = new GameObject("AreaAura");
         areaAura.AddComponent<MeshFilter>().sharedMesh = QuadMesh();
         areaAuraRend = areaAura.AddComponent<MeshRenderer>();
-        areaAuraRend.sharedMaterial = PingMat("Art/VFX/fx_scan_ring_v2.png");
+        areaAuraRend.sharedMaterial = VfxAdditiveMat(VfxBuffTex, PingMat("Art/VFX/fx_scan_ring_v2.png"));   // 버프 에너지 필드 (없으면 예전 고리)
         areaAuraRend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         areaAuraRend.receiveShadows = false;
         areaAuraMpb = new MaterialPropertyBlock();

@@ -81,7 +81,7 @@ namespace HbUiKit
             var cap = HbUI.Label("caption", panel.rt, caption, HbTheme.SizeTiny, accent, TextAnchor.UpperLeft, true);
             HbUI.Place(cap.rectTransform, HbUI.TL, HbUI.TL, new Vector2(textX, -11f), new Vector2(textW, 20f));
 
-            var txt = HbUI.Label("body", panel.rt, body, 20, HbTheme.Text, TextAnchor.UpperLeft);
+            var txt = HbUI.Label("body", panel.rt, body, HbTheme.Px(20), HbTheme.Text, TextAnchor.UpperLeft);
             txt.horizontalOverflow = HorizontalWrapMode.Wrap;
             HbUI.Place(txt.rectTransform, HbUI.TL, HbUI.TL, new Vector2(textX, -33f), new Vector2(textW, 28f));
             float bodyH = Mathf.Max(26f, Mathf.Ceil(txt.preferredHeight));

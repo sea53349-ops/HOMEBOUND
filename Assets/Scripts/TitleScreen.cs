@@ -181,7 +181,7 @@ public partial class GameManager
         AddReadable(loadingTip);
         Place(loadingTip.rectTransform, new Vector2(136, 80), new Vector2(1300, 56), new Vector2(0f, 0f));
         loadingTipIdx = Random.Range(0, LoadingTips.Length);
-        loadingTip.text = "<color=#5fe6ff><b>NOVA</b></color>  " + LoadingTips[loadingTipIdx];
+        loadingTip.text = "<color=#5fe6ff><b>NOVA</b></color>  " + HbLoadingTip(loadingTipIdx);   // 새 UI: 바꾼 키 이름으로 (HbInput.cs)
 
         // 진행 바: 화면 폭 전체의 얇은 선
         var track = new GameObject("LoadingTrack", typeof(RectTransform), typeof(Image));
@@ -230,7 +230,7 @@ public partial class GameManager
         {
             loadingTipT = 0f;
             loadingTipIdx = (loadingTipIdx + 1) % LoadingTips.Length;
-            loadingTip.text = "<color=#5fe6ff><b>NOVA</b></color>  " + LoadingTips[loadingTipIdx];
+            loadingTip.text = "<color=#5fe6ff><b>NOVA</b></color>  " + HbLoadingTip(loadingTipIdx);
         }
 
         // 다 읽었으면 0.5초 머문 뒤 0.6초 동안 사라진다

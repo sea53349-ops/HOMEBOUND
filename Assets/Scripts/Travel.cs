@@ -61,6 +61,7 @@ public partial class GameManager
     IEnumerator TravelTo(int p, string label = null, GameObject planetOverride = null)
     {
         traveling = true;
+        travelPanelOpen = false;   // 이동 목록은 출발과 함께 닫는다 (도착 뒤 열린 채로 남지 않게)
         // 다른 행성으로 떠날 때 싣고 있던 화물은 창고로 자동으로 내린다 (정제 배율 없이 그대로: 재해가 생긴 뒤 바꿨다. 정제는 기지 제출·드론만).
         // 예전에는 기지에서 F로 제출하지 않으면 캔 광물이 창고에 들어가지 않은 채 화물칸에만 남았다
         // 지구 귀환 비행은 빼야 한다: 귀환하면 창고는 비워지고 화물칸만 다음 회차로 이어지므로, 여기서 내리면 화물이 사라졌다
@@ -121,6 +122,7 @@ public partial class GameManager
         probeVel = Vector3.zero;
         Sfx.Play("takeoff");
         SpawnPing(probe.position, 3.5f);   // 이륙 먼지 링 (기존 파동 재사용)
+        VfxPop(VfxSteamTex, probe.position, new Vector2(5f, 5f), 1.8f, new Color(1f, 1f, 1f, 0.75f), false, 2.5f);   // 이륙 증기
         Sfx.StopAmbience();
 
         yield return Fade(fadeImage.color.a, 1f, 0.35f);   // 이미 검은 화면(엔딩의 두 번째 비행)이면 한 프레임 밝아지지 않게 지금 값에서 시작
@@ -162,6 +164,25 @@ public partial class GameManager
             ship = s.transform;
         }
 
+        // 추진 화염: 입체 불꽃 (EnginePlume.cs). 예전 2D 불꽃 그림 한 장은 옆에서 보면 납작하고 약해 보였다.
+        // 노즐 위치는 우주선 모델의 맨 뒤(-Z)에서 잰다.
+        EnginePlume plume = null;
+        Vector3 nozzle = new Vector3(0f, 0f, -1.5f);
+        if (ship != null)
+        {
+            var srs = ship.GetComponentsInChildren<Renderer>();
+            if (srs.Length > 0)
+            {
+                Bounds sb = srs[0].bounds;
+                foreach (var r in srs) sb.Encapsulate(r.bounds);
+                nozzle = new Vector3(sb.center.x - ship.position.x, sb.center.y - ship.position.y, sb.min.z - ship.position.z + 0.15f);
+                float shipW = Mathf.Min(sb.size.x, sb.size.y);
+                plume = EnginePlume.Create(root, cam, Mathf.Clamp(shipW * 0.38f, 0.45f, 1.4f), 5.5f,
+                                           VfxAdditiveMat("Art/VFX/fx_spark.png", null), VfxAdditiveMat(VfxWarpTex, null));
+                plume.power = 0.2f;
+            }
+        }
+
         // 목적지 행성: 3D 행성 모델이 있으면 쓰고, 없으면 지표 텍스처를 입힌 구
         // 엔딩 귀환처럼 목적지 모델을 따로 받으면 그 모델(지구)을 쓴다
         Transform planet;
@@ -189,6 +210,9 @@ public partial class GameManager
             planet = sphere.transform;
         }
         Vector3 planetBaseScale = planet.localScale;
+
+        // 워프 섬광: 출발 직후 진행 방향 앞에서 번쩍인다
+        VfxPop(VfxWarpTex, TravelOrigin + new Vector3(0f, 0f, 40f), new Vector2(50f, 50f), 1.6f, new Color(0.9f, 0.85f, 1f, 1f));
 
         // 별 줄기: 카메라 쪽으로 빠르게 지나가며 속도감을 준다
         // Flow로 만든 별똥 줄기 텍스처(머리는 밝고 꼬리는 흐려짐)를 공유 재질로 재사용한다 (없으면 LineMat 단색)
@@ -230,6 +254,16 @@ public partial class GameManager
             {
                 ship.localPosition = new Vector3(Mathf.Sin(t * 1.3f) * 0.6f, Mathf.Sin(t * 2.1f) * 0.25f, 0f);
                 ship.localRotation = Quaternion.Euler(Mathf.Sin(t * 2.1f) * 3f, ShipYawOffset + ProbeYawFix[shipTier], ProbeRollFix[shipTier] + Mathf.Sin(t * 1.3f) * -12f);
+            }
+
+            // 추진 화염: 우주선 뒤 노즐에 붙어 따라오고, 속도가 가장 빠른 중반에 가장 길고 밝다
+            if (plume != null && ship != null)
+            {
+                plume.transform.localPosition = ship.localPosition + nozzle;
+                plume.transform.localRotation = Quaternion.Euler(Mathf.Sin(t * 2.1f) * 3f, 0f, 0f);
+                // 출발 순간 점화(0.2 → 1)로 확 붙고, 이후 속도 곡선을 따른다
+                float ignite = Mathf.Clamp01(t / 0.6f);
+                plume.power = Mathf.Lerp(0.2f, 0.75f + 0.25f * Mathf.Sin(k * Mathf.PI), ignite * ignite * (3f - 2f * ignite));
             }
 
             // 카메라: 우주선 뒤 오른쪽 위에서 쫓아가다가 서서히 뒤로 빠진다
@@ -278,7 +312,7 @@ public partial class GameManager
         cam.farClipPlane = 900f;
 
         EnterPlanet(p);   // 하늘·안개·땅을 다시 만든다
-        SpawnPing(probe.position, 3f);   // 착륙 먼지 링
+        VfxPop(VfxLandingTex, probe.position + Vector3.up * 0.05f, new Vector2(7f, 7f), 1.2f, Color.white, true);   // 착륙 충격파 링
         UpdateCamera();
         if (planetOverride == null)   // 엔딩 비행은 화면을 열지 않는다 (TravelTo의 설명 참고)
         {

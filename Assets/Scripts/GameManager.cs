@@ -59,10 +59,11 @@ public partial class GameManager : MonoBehaviour
     static readonly float[] BaseTierDiameter = { 7f, 9.5f, 12f, 14.7f, 14.7f, 14.7f, 14.7f, 14.7f, 14.7f, 14.7f };   // 4~9단계는 크기를 비슷하게 (사용자 요청)
     static int ClampTier(int tier) => Mathf.Clamp(tier, 0, BaseTierDiameter.Length - 1);
     static float BaseTierScale(int tier) => BaseTierDiameter[ClampTier(tier)] / BaseSize[ClampTier(tier)];
-    const float EvolveShowTime = 1.8f;   // 기지 강화 연출 길이 (작아졌다가 커지며 새 모습으로 바뀐다)
+    const float EvolveShowTime = 4.2f;   // 기지 강화 연출 길이 (옛 기지가 접히고, 비계 안에서 새 기지가 바닥부터 차오른다)
+    bool evolveDonePop;                  // 이번 강화 연출의 완공 축포를 터뜨렸는지
     float evolveT = -1f;                 // 강화 연출 진행 시간 (-1이면 연출 없음)
     bool evolveSwapPending;              // 연출 중 기지 모델을 새 단계로 바꿀 차례인지
-    const float BuildGrowTime = 1.4f;    // 기지를 처음 세울 때 커지며 나타나는 시간
+    const float BuildGrowTime = 3.0f;   // 기지를 처음 세울 때 커지며 나타나는 시간
     float buildGrowT = -1f;              // 건설 연출 진행 시간 (-1이면 연출 없음)
     static float BaseMaxR(int p) => BaseTierDiameter[BaseTierDiameter.Length - 1] * 0.5f;   // 가장 큰 기지의 반경
     float BaseReach => BaseMaxR(planetIndex) + 5f;    // 이 거리 안에서만 제출/출발/업그레이드
@@ -119,8 +120,12 @@ public partial class GameManager : MonoBehaviour
     readonly GameObject[,] oreRunTemplates = new GameObject[4, 4];   // [광물, 회차-1] VARCO 회차별 광물 모델
 
     // 곡갱이 (1인칭 카메라에 붙는다)
-    GameObject pickaxeInstance;
+    GameObject pickaxeInstance;   // 지금 손에 든 채굴 도구
+    GameObject[] toolTemplates;
+    int toolShown = -1;
+    bool toolBought;   // 방금 채굴 팔을 샀다: 도구가 바뀌면 알린다 (세이브를 불러와 바뀐 것은 알리지 않는다)
     readonly Vector3 pickaxeBasePos = new Vector3(0.32f, -0.3f, 0.6f);
+    readonly Vector3 drillBasePos = new Vector3(0.28f, -0.3f, 0.72f);   // 채굴 드릴: 화면 오른쪽 아래에서 앞을 향해 든다
     readonly Vector3 pickaxeBaseRot = new Vector3(20f, 80f, 10f);   // 180도 뒤집음 (Y 200 → 20) 후 Y축 시계방향 60도 (Y 20 → 80), 시계방향 30도 (Z -20 → 10)   // 사선으로 살짝 틀어 1인칭에서 내려찍어 보이게
     const float ParkedProbeYaw = 270f;   // 모든 행성에 세워 둔 탐사선의 방향 (용암 행성 기준으로 통일)
     float swingT;
@@ -347,15 +352,12 @@ public partial class GameManager : MonoBehaviour
                 }
             }
 
-        // 곡갱이: 1인칭 카메라에 붙여 채굴할 때 휘두른다
-        var pickTemplate = await LoadGlbTemplate("Models/pickaxe.glb", 0.9f);
-        if (pickTemplate != null)
-        {
-            pickaxeInstance = Instantiate(pickTemplate, cam.transform);
-            pickaxeInstance.transform.localPosition = pickaxeBasePos;
-            pickaxeInstance.transform.localRotation = Quaternion.Euler(pickaxeBaseRot);
-            pickaxeInstance.SetActive(false);
-        }
+        // 채굴 도구: 1인칭 카메라에 붙여 채굴할 때 휘두른다. 채굴 팔 레벨에 따라 곡괭이 → 유압 → 플라즈마 → 항성핵으로 바뀐다
+        toolTemplates = new GameObject[Balance.MiningTools.Length];
+        for (int k = 0; k < toolTemplates.Length; k++)
+            toolTemplates[k] = await LoadGlbTemplate(Balance.MiningTools[k].model, 0.9f);
+        if (toolTemplates[0] == null) toolTemplates[0] = await LoadGlbTemplate("Models/pickaxe.glb", 0.9f);   // 낡은 곡괭이 모델이 없으면 예전 곡괭이
+        RefreshMiningTool(false);
 
         droneTemplate = await LoadGlbTemplate("Models/scout_drone.glb", 2.5f);   // 드론 (보라 광석 해금)
 
@@ -447,6 +449,7 @@ public partial class GameManager : MonoBehaviour
         if (traveling || endingFlight)   // 비행·귀환 연출 중에는 조작하지 않는다 (카메라는 연출이 움직인다)
         {
             if (hazardPhase != HazardPhase.Idle) ResetHazard();   // 눈보라 안개 등이 비행 연출에 남지 않게
+            HbOreMarksClear();   // 새 UI: 광물 표식이 이륙·비행 장면에 남지 않게 (HbOreMarks.cs)
             return;
         }
         CheckEnding();
@@ -470,6 +473,7 @@ public partial class GameManager : MonoBehaviour
         LimitOreLights();
 
         UpdateCamera();
+        HbOreMarksUpdate();   // 새 UI 설정 '광물 모양 표시': 드러난 광물 위의 종류별 표식 (HbOreMarks.cs)
         UpdateEnvDetail();   // 대기 파티클 상자가 플레이어를 따라간다 (EnvDetail.cs)
         UpdateUI();
         UpdateReturnMarker();
@@ -568,7 +572,11 @@ public partial class GameManager : MonoBehaviour
             shake = Mathf.Max(0f, shakeT) / 0.16f;   // 곡갱이 타격 순간 0.16초 동안 흔들린다 (진폭도 두 배)
             if (HbShakeOff) shake = 0f;   // 새 UI 설정의 '화면 흔들림'을 껐다
         }
-        cam.transform.rotation = Quaternion.Euler(pitch + Random.Range(-1f, 1f) * 1.2f * shake, yaw + Random.Range(-1f, 1f) * 0.8f * shake, 0);
+        // 채굴 타격 반동: 맞은 순간 시선이 아래로 약 2도 튀고 시야가 살짝 좁아졌다가 0.15초쯤에 돌아온다
+        camPunch = Mathf.MoveTowards(camPunch, 0f, Time.deltaTime * 6.5f);
+        float punch = camPunch * camPunch;
+        cam.fieldOfView = 70f - 2.2f * punch;
+        cam.transform.rotation = Quaternion.Euler(pitch + 2.2f * punch + Random.Range(-1f, 1f) * 1.2f * shake, yaw + Random.Range(-1f, 1f) * 0.8f * shake, 0);
         cam.backgroundColor = Color.Lerp(cam.backgroundColor, bgTint, 0.05f);
     }
 
@@ -605,43 +613,61 @@ public partial class GameManager : MonoBehaviour
         float targetScale = BaseTierScale(state.VisualTier(planetIndex));
         if (evolveT >= 0f)
         {
-            // 기지 강화 연출: 작아졌다가(모델 교체) → 커지며 → 제자리로
+            // 기지 강화 연출 (BaseConstruction.cs): 옛 기지가 땅속으로 접힘 → 비계가 서고 새 기지가 바닥부터 차오름 → 완공 축포
             evolveT += dt;
             float t = evolveT / EvolveShowTime;
-            if (evolveSwapPending && t >= 0.35f)
+            if (t < 0.16f)
             {
-                evolveSwapPending = false;
-                RefreshEvolveVisuals();
-                targetScale = BaseTierScale(state.VisualTier(planetIndex));
-                // 새 모습이 나타나는 순간: 큰 축포 + 섬광 + 퍼지는 고리
-                EvolveBurst(170);
-                EvolveFlash();
-                SpawnPing(BaseOrigin, BaseMaxR(planetIndex) * 2.6f);
-                HbEvolveSwapped();   // 새 UI: 모델이 바뀌는 순간의 고리·축포·약한 흔들림, 새 항로 알림 (HbStaging.cs)
+                baseKY = Mathf.Lerp(1f, 0.02f, Mathf.SmoothStep(0f, 1f, t / 0.16f));
             }
-            float k;
-            if (t < 0.35f) k = Mathf.Lerp(1f, 0.12f, Mathf.SmoothStep(0f, 1f, t / 0.35f));
-            else if (t < 0.8f) k = Mathf.Lerp(0.12f, 1.15f, Mathf.SmoothStep(0f, 1f, (t - 0.35f) / 0.45f));
-            else k = Mathf.Lerp(1.15f, 1f, Mathf.SmoothStep(0f, 1f, (t - 0.8f) / 0.2f));
-            if (t >= 1f) evolveT = -1f;
-            baseScaleCur = targetScale * k;
+            else
+            {
+                if (evolveSwapPending)
+                {
+                    evolveSwapPending = false;
+                    RefreshEvolveVisuals();
+                    targetScale = BaseTierScale(state.VisualTier(planetIndex));
+                    ConstructBegin();
+                    Sfx.Play("build");
+                    SpawnPing(BaseOrigin, BaseMaxR(planetIndex) * 1.4f);
+                    HbEvolveSwapped();   // 새 UI: 모델이 바뀌는 순간의 고리·축포·약한 흔들림, 새 항로 알림 (HbStaging.cs)
+                    evolveDonePop = false;
+                }
+                float b = Mathf.Clamp01((t - 0.22f) / 0.62f);
+                baseKY = Mathf.Lerp(0.02f, 1f, b * b * (3f - 2f * b));
+                float cage = Mathf.Clamp01((t - 0.16f) / 0.06f) * (1f - Mathf.Clamp01((t - 0.86f) / 0.12f));
+                float weld = (t > 0.22f && t < 0.86f) ? 1f : 0f;
+                ConstructUpdate(baseKY, cage, weld);
+                if (!evolveDonePop && t >= 0.86f)
+                {
+                    // 완공: 큰 축포 + 섬광 + 퍼지는 고리
+                    evolveDonePop = true;
+                    EvolveBurst(170);
+                    EvolveFlash();
+                    SpawnPing(BaseOrigin, BaseMaxR(planetIndex) * 2.6f);
+                    VfxPop(VfxPillarTex, BaseOrigin, new Vector2(4f, 9f), 1.4f, Color.white, false, 2f);
+                }
+            }
+            if (t >= 1f) { evolveT = -1f; ConstructEnd(); }
+            baseScaleCur = targetScale;
         }
         else if (buildGrowT >= 0f)
         {
-            // 기지를 처음 세울 때: 작은 점에서 점점 커져 살짝 넘쳤다가(1.08배) 제 크기로 자리 잡는다
+            // 기지를 처음 세울 때도 같은 건설 연출: 비계 안에서 바닥부터 차오른다
             buildGrowT += dt;
             float t = Mathf.Clamp01(buildGrowT / BuildGrowTime);
-            float k = t < 0.75f
-                ? Mathf.Lerp(0.05f, 1.08f, Mathf.SmoothStep(0f, 1f, t / 0.75f))
-                : Mathf.Lerp(1.08f, 1f, Mathf.SmoothStep(0f, 1f, (t - 0.75f) / 0.25f));
-            baseScaleCur = targetScale * k;
-            if (t >= 1f) buildGrowT = -1f;
+            float b = Mathf.Clamp01((t - 0.08f) / 0.8f);
+            baseKY = Mathf.Lerp(0.02f, 1f, b * b * (3f - 2f * b));
+            ConstructUpdate(baseKY, Mathf.Clamp01(t / 0.08f) * (1f - Mathf.Clamp01((t - 0.88f) / 0.12f)), t > 0.08f && t < 0.88f ? 1f : 0f);
+            baseScaleCur = targetScale;
+            if (t >= 1f) { buildGrowT = -1f; ConstructEnd(); EvolveBurst(90); EvolveFlash(); }
         }
         else
         {
             baseScaleCur = Mathf.Lerp(baseScaleCur, targetScale, dt * 3f);
+            baseKY = 1f;
         }
-        baseRoot.localScale = Vector3.one * baseScaleCur;
+        baseRoot.localScale = new Vector3(baseScaleCur, baseScaleCur * baseKY, baseScaleCur);
         UpdateEvolveFlash(dt);
 
         // 기지가 커지면서 탐사선을 삼키지 않게: 충돌 반경 안에 있으면 바깥으로 밀어낸다
@@ -675,13 +701,14 @@ public partial class GameManager : MonoBehaviour
         if (KeyDown(KeyInteract, KeyCode.F))   // 새 UI에서는 설정에서 바꾼 '상호작용' 키 (HbInput.cs)
         {
             // 탐사선 앞: 행성 목록 (기지를 조준하고 있으면 기지가 우선)
-            if (AimingAtParked() && !BaseTargeted()) ToggleTravelPanel();
+            if (AimingAtParked()) ToggleTravelPanel();   // 실제로 탐사선 면을 조준했을 때만 (기지보다 가까운 쪽이 이긴다)
             // 기지가 없으면 무엇을 해야 하는지 알려 준다 (B 키를 모르면 2단계에서 막혔다)
             else if (!state.IsBaseBuilt(planetIndex))
                 ShowFeedback("이 행성엔 아직 기지가 없습니다. 착륙 지점에서 " + KeyWith(KeyBuild, "B", "로", "로") + " 탐사기지를 세우세요 (" + Balance.OreName[Balance.Planets[planetIndex].ore] + " " + Balance.BaseBuildCost + "개)");
             else if (!AtBase()) TrySendDrone();   // 기지 밖: 드론으로 화물을 창고에 보낸다 (드론이 없으면 안내만)
             else if (upPanelOpen) OpenUpgradePanel(false);   // 강화 창이 열려 있으면 F는 창을 닫는다
-            else { if (state.CargoTotal > 0) SubmitCargo(); OpenUpgradePanel(true); }   // 기지: 화물을 넣고 강화 창을 연다 (커서가 풀린다)
+            else if (AimingAtBase()) { if (state.CargoTotal > 0) SubmitCargo(); OpenUpgradePanel(true); }   // 기지에 커서를 맞췄을 때만: 화물을 넣고 강화 창을 연다
+            else ShowFeedback("탐사기지에 커서를 맞추고 " + KeyWith(KeyInteract, "F", "를", "를") + " 누르세요");
         }
         if (KeyDown(KeyBuild, KeyCode.B)) TryBuildBase();
     }
@@ -707,9 +734,11 @@ public partial class GameManager : MonoBehaviour
         }
         Sfx.Play("build");
         RefreshBase();
-        // 작은 크기에서 점점 커지며 세워진다 (커지는 동안 탐사선은 UpdateBase가 바깥으로 밀어낸다)
-        baseScaleCur = BaseTierScale(state.VisualTier(planetIndex)) * 0.05f;
-        baseRoot.localScale = Vector3.one * baseScaleCur;
+        // 비계 안에서 바닥부터 차오르며 세워진다 (BaseConstruction.cs)
+        baseScaleCur = BaseTierScale(state.VisualTier(planetIndex));
+        baseKY = 0.02f;
+        baseRoot.localScale = new Vector3(baseScaleCur, baseScaleCur * baseKY, baseScaleCur);
+        ConstructBegin();
         buildGrowT = 0f;
         SpawnPing(BaseOrigin, BaseMaxR(planetIndex) * 1.6f);
         // 기지가 세워질 자리에 서 있었다면 기지 바깥으로 밀어낸다 (안에 갇히면 충돌이 꺼졌다)
@@ -747,6 +776,7 @@ public partial class GameManager : MonoBehaviour
         Sfx.Play("submit");
         EvolveBurst(10);   // 제출하면 기지 위에서 짧게 반짝인다
         SpawnPing(BaseOrigin, BaseMaxR(planetIndex) * 0.8f);
+        VfxPop(VfxOrbTex, BaseOrigin + Vector3.up * 1.2f, new Vector2(2.2f, 2.2f), 0.9f, Color.white, false, 2.5f);   // 제출: 에너지 구체가 떠오른다
         HbSubmitBegin();   // 새 UI: 광물별 제출량을 알 수 있게 창고 값을 적어 둔다 (Submit은 합계만 돌려준다)
         double got = state.Submit();
         state.Save();
@@ -816,6 +846,7 @@ public partial class GameManager : MonoBehaviour
         if (planetRoot != null) Destroy(planetRoot.gameObject);
         planetRoot = null;
         deposits.Clear();
+        HbOreMarksClear();   // 새 UI: 이전 행성의 광물 표식을 지운다 (HbOreMarks.cs)
         FreeScatterMeshes();   // 합친 잔돌 메시는 오브젝트와 함께 지워지지 않으므로 따로 해제한다 (EnvDetail.cs)
         ambientRoot = null;
         ambientFx.Clear();
@@ -1455,7 +1486,7 @@ public partial class GameManager : MonoBehaviour
 
     // ---------- 스캔 / 채굴 (행성 모드) ----------
 
-    bool MineHeld => !upPanelOpen && HbMineKeyHeld();   // 채굴은 좌클릭 (스페이스바는 점프). 새 UI에서는 설정에서 바꾼 키 (HbInput.cs)
+    bool MineHeld => !upPanelOpen && (HbMineKeyHeld() || uiShotForceMine);   // 채굴은 좌클릭 (스페이스바는 점프). 새 UI에서는 설정에서 바꾼 키 (HbInput.cs)
 
     bool IsMining()
     {
@@ -1537,6 +1568,7 @@ public partial class GameManager : MonoBehaviour
                     d.beamSettled = false;
                     ShowDeposit(d, true);
                     SpawnPing(d.pos, 1.6f);   // 발견 순간의 반짝임
+                    VfxPop(VfxPingTex, d.pos + Vector3.up * 1.2f, new Vector2(3f, 3f), 1f, new Color(0.7f, 1f, 0.8f, 1f));   // 스캔 조준 핑
                     SpawnSparks(d);
                     scanFound++;
                 }
@@ -1758,8 +1790,57 @@ public partial class GameManager : MonoBehaviour
         }
     }
     // 곡갱이 휘두르기: 채굴 중에는 곡갱이가 보이고 0.5초마다 내리친다. 내리칠 때 불꽃이 튄다.
+    // 채굴 팔 레벨에 맞는 도구로 바꾼다 (모델이 없으면 그 아래 단계 도구를 쓴다). announce: 강화로 바뀐 순간 알린다
+    void RefreshMiningTool(bool announce)
+    {
+        if (toolTemplates == null || cam == null) return;
+        int want = Balance.MiningToolAt(state.Level(Balance.Up.Mining));
+        int t = want;
+        while (t > 0 && toolTemplates[t] == null) t--;
+        if (t == toolShown || toolTemplates[t] == null) return;
+        bool wasActive = pickaxeInstance != null && pickaxeInstance.activeSelf;
+        if (pickaxeInstance != null) Destroy(pickaxeInstance);
+        pickaxeInstance = Instantiate(toolTemplates[t], cam.transform);
+        pickaxeInstance.transform.localPosition = pickaxeBasePos;
+        pickaxeInstance.transform.localRotation = Quaternion.Euler(pickaxeBaseRot);
+        pickaxeInstance.SetActive(wasActive);
+        if (Balance.MiningTools[t].drill)
+        {
+            pickaxeInstance.transform.localPosition = drillBasePos;
+            pickaxeInstance.transform.localRotation = Quaternion.Euler(Balance.MiningTools[t].fixRot);
+            pickaxeInstance.transform.localScale *= 0.8f;   // 드릴은 몸통이 커서 오른쪽 아래 조작 안내를 가렸다
+        }
+        bool upgraded = toolShown >= 0 && t > toolShown;
+        toolShown = t;
+        if (announce && upgraded)
+        {
+            string nm = Balance.MiningTools[t].name;
+            ShowBigNotice("<size=30><color=#9fb4c8>새 채굴 도구</color></size>\n<size=46><color=#ffd76a><b>" + nm + "</b></color></size>", 3.5f);
+            NovaEnqueue(t == Balance.MiningTools.Length - 1
+                ? "채굴 드릴이에요. 녹슨 곡괭이로 시작했는데 여기까지 왔네요. 채굴 팔은 이걸로 끝까지 올렸어요."
+                : nm + "로 바꿨어요. 채굴이 한결 빨라질 거예요.");
+            Sfx.Play("fanfare");
+        }
+    }
+
+    // 휘두르기 곡선 (p: 0~1, 0.5초 한 주기). 예전에는 코사인으로 부드럽게 오갔다 → 타격이 밋밋했다.
+    //  뒤로 살짝 젖혀 힘을 모으고 → 빠르게 가속해 내리찍고 → 맞은 자리에 잠깐 박혀 튕기고 → 다시 든다
+    static float SwingCurve(float p)
+    {
+        if (p < 0.5f) return -0.12f * Mathf.SmoothStep(0f, 1f, p / 0.5f);           // 힘 모으기
+        if (p < 0.66f) { float u = (p - 0.5f) / 0.16f; return -0.12f + 1.12f * u * u; } // 내리찍기 (가속)
+        if (p < 0.78f) { float u = (p - 0.66f) / 0.12f; return 1f - 0.06f * Mathf.Sin(u * Mathf.PI); }   // 박힘 + 튕김
+        return 1f - Mathf.SmoothStep(0f, 1f, (p - 0.78f) / 0.22f);                  // 다시 들기
+    }
+
+    // 좋은 도구일수록 타격이 세다 (0 = 낡은 곡괭이 … 4 = 드릴)
+    float ToolPower => 1f + 0.22f * Mathf.Max(0, toolShown);
+    float camPunch;   // 타격 순간 카메라가 아래로 튀었다 돌아오는 양 (0~1)
+
     void UpdatePickaxe(float dt)
     {
+        RefreshMiningTool(toolBought);
+        toolBought = false;
         if (pickaxeInstance == null) return;
 
         bool mining = IsMining() && state.CargoTotal < state.CargoCap;
@@ -1772,13 +1853,24 @@ public partial class GameManager : MonoBehaviour
         }
 
         swingT += dt;
-        float phase = swingT * Mathf.PI * 2f / 0.5f;   // 0.5초에 한 번 왕복
-        float k = (1f - Mathf.Cos(phase)) * 0.5f;      // 0 = 들어 올림, 1 = 내리침
+        float k = SwingCurve(Mathf.Repeat(swingT, 0.5f) / 0.5f);   // 0 = 들어 올림, 1 = 내리침 (0.5초에 한 번)
 
         var tr = pickaxeInstance.transform;
+        var toolDef = Balance.MiningTools[Mathf.Max(0, toolShown)];
+        Vector3 fix = toolDef.fixRot;
+        if (toolDef.drill)
+        {
+            // 드릴: 휘두르지 않는다. 0.5초마다 앞으로 밀어 넣고(타격), 늘 잘게 떤다
+            float jit = 0.006f;
+            tr.localRotation = Quaternion.Euler(fix) * Quaternion.Euler(Random.Range(-1f, 1f) * 0.8f, 0f, Random.Range(-1f, 1f) * 0.8f);
+            tr.localPosition = drillBasePos + new Vector3(Random.Range(-jit, jit), Random.Range(-jit, jit), 0.1f * k);
+        }
+        else
+        {
         // 곡갱이의 얇은 면(Z)을 축으로 돌려, 날 끝이 아래로 호를 그리며 내려찍게 한다
-        tr.localRotation = Quaternion.Euler(pickaxeBaseRot) * Quaternion.Euler(0f, 0f, Mathf.Lerp(-70f, 75f, k));   // 145도 호, 날 끝이 아래로 오도록 방향을 뒤집음
+        tr.localRotation = Quaternion.Euler(pickaxeBaseRot) * Quaternion.Euler(0f, 0f, Mathf.Lerp(-70f, 75f, k)) * Quaternion.Euler(fix);   // 145도 호, 날 끝이 아래로 오도록 방향을 뒤집음
         tr.localPosition = pickaxeBasePos + new Vector3(0f, 0f, 0.12f * k);
+        }
 
         if (k > 0.95f && !swingHit)
         {
@@ -1789,6 +1881,13 @@ public partial class GameManager : MonoBehaviour
                 SpawnPing(target.pos + Vector3.up * 0.5f, 1.2f, true);
                 SpawnHitLight(target.pos + Vector3.up * 0.5f);
                 SpawnSparks(target);
+                if (ToolPower > 1.4f) SpawnSparks(target);   // 좋은 도구는 불꽃도 한 번 더
+                // 플라즈마·항성핵 곡괭이는 타격 순간 빛의 칼날을 긋는다 (드릴은 파고드는 손맛이라 제외)
+                if (toolShown >= 2 && !toolDef.drill) VfxPop(VfxPlasmaTex, target.pos + Vector3.up * 0.5f, new Vector2(2.4f, 1.2f), 0.22f, new Color(0.8f, 0.9f, 1f, 1f));
+                // 손맛: 카메라가 아래로 툭 튀고, 묵직한 바위 소리를 타격음 아래에 깐다 (드릴은 파고드는 소리)
+                if (!HbShakeOff) camPunch = Mathf.Min(1f, 0.55f + 0.12f * Mathf.Max(0, toolShown));
+                if (toolDef.drill) Sfx.Play("drill_hit", 1f, 0.06f);
+                else Sfx.Play(Random.value < 0.5f ? "rock_impact" : "rock_impact_b", Mathf.Min(1f, 0.75f + 0.08f * toolShown), 0.07f);
                 if (UseNewUi) HbMineHit(target);   // 새 UI: 광물 찌그러짐 + 약한 흔들림 + 칠수록 올라가는 타격음 (HbStaging.cs). 아래 두 줄을 대신한다
                 else
                 {
@@ -3268,6 +3367,11 @@ public partial class GameManager : MonoBehaviour
         if (state.Buy(idx))
         {
             HbBought(idx);   // 새 UI: 보유량 칸 아래에 "-N" (HbStaging.cs)
+            if (idx == (int)Balance.Up.Mining)
+            {
+                toolBought = true;
+                VfxPop(VfxPerfectTex, probe.position + Vector3.up * 1f, new Vector2(6f, 6f), 0.9f, Color.white);   // 새 채굴 도구: 별빛 폭발
+            }
             if (idx == (int)Balance.Up.BaseEvolve)
             {
                 // 기지·탐사선 외형이 다음 단계로 바뀐다: 팡파레와 함께 작아졌다가 커지며 새 모습이 된다
@@ -3282,6 +3386,7 @@ public partial class GameManager : MonoBehaviour
                 // 일반 강화도 기지 위에서 짧게 반짝여 구매가 눈에 보이게 한다
                 EvolveBurst(14);
                 SpawnPing(BaseOrigin, BaseMaxR(planetIndex) * 0.8f);
+                VfxPop(VfxPillarTex, BaseOrigin, new Vector2(2.4f, 4.8f), 1.2f, Color.white, false, 1.5f);   // 강화 빛기둥
             }
             ShowFeedback(Balance.Upgrades[idx].name + " 강화! (Lv " + state.Level((Balance.Up)idx) + ")");
             // 진화 때는 팡파레만 울리고, 일반 강화 소리를 겹치지 않게 뺀다
@@ -3506,7 +3611,12 @@ public partial class GameManager : MonoBehaviour
         }
 
         // 진행 줄: 채운 조건은 초록으로 바꿔 무엇이 남았는지 한눈에 보이게 한다
-        string prog = st.ore >= 0
+        bool lastSt = cur == Balance.Stages.Length - 1;
+        string prog = lastSt
+            ? (st.ore >= 0 ? Met(state.FinalOreMet, Balance.OreName[st.ore] + " " + Balance.Format(state.Mined(st.ore)) + " / " + Balance.Format(state.StageGoal(cur))) + "    " : "")
+              + Met(state.BasesBuilt >= Balance.Planets.Length, "기지 " + state.BasesBuilt + " / " + Balance.Planets.Length)
+              + "    " + Met(state.Level(Balance.Up.BaseEvolve) >= state.FinalBaseLevel, "강화 Lv " + state.Level(Balance.Up.BaseEvolve) + " / " + state.FinalBaseLevel)
+            : st.ore >= 0
             ? Met(state.Mined(st.ore) >= state.StageGoal(cur), Balance.OreName[st.ore] + " " + Balance.Format(state.Mined(st.ore)) + " / " + Balance.Format(state.StageGoal(cur)))
               + (st.probeLevel > 0 ? "    " + Met(state.ProbeLevel >= st.probeLevel, "탐사선 Lv " + state.ProbeLevel) : "")   // 최대치(/ N)는 표기하지 않는다
               + (cur == 0 ? "    " + (state.IsBaseBuilt(0) ? Met(true, "기지 완료") : "기지 <color=#ffd76a>B</color>로 건설") : "")
@@ -3514,7 +3624,7 @@ public partial class GameManager : MonoBehaviour
               + "    " + Met(state.Level(Balance.Up.BaseEvolve) >= state.FinalBaseLevel, "기지/탐사선 강화 Lv " + state.Level(Balance.Up.BaseEvolve) + " / " + state.FinalBaseLevel);
         string run = state.Data.expedition > 1 ? "<color=#9fe8ff>[" + state.Data.expedition + "회차]</color> " : "";   // 인크리멘탈: 탐사 회차
         // 제목(금색)이 먼저 읽히도록 목표 설명은 한 단계 흐린 색으로 둔다
-        return run + "<color=#ffd76a><b>" + st.title + "</b></color>  <size=17><color=#b4c3d2>" + string.Format(state.Data.expedition > 1 ? st.goal.Replace("기지를 세우고 ", "") : st.goal, st.ore >= 0 ? Balance.Format(state.StageGoal(cur)) : state.EvolveCap.ToString()) + "</color></size>\n<size=17><color=#9fe8ff>진행</color>  " + prog + "</size>";
+        return run + "<color=#ffd76a><b>" + st.title + "</b></color>  <size=17><color=#b4c3d2>" + string.Format(state.Data.expedition > 1 ? st.goal.Replace("기지를 세우고 ", "") : st.goal, st.ore >= 0 ? Balance.Format(state.StageGoal(cur)) : state.EvolveCap.ToString(), state.EvolveCap.ToString()) + "</color></size>\n<size=17><color=#9fe8ff>진행</color>  " + prog + "</size>";
     }
 
     static string Met(bool done, string s) => done ? "<color=#8ff0c8>" + s + "</color>" : s;

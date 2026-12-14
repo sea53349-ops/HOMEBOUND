@@ -72,6 +72,7 @@ public partial class GameManager
     void SpawnOreShatter(Deposit d)
     {
         if (d == null) return;
+        VfxPop(VfxShatterTex, d.pos + Vector3.up * 0.8f, new Vector2(3.5f, 3.5f), 0.6f, Color.white);   // 광물이 부서지는 빛
         int ore = Mathf.Clamp(d.ore, 0, OreGlow.Length - 1);
         Material rockMat = null;
         if (d.renderers != null)

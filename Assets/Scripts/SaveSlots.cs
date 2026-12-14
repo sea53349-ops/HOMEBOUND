@@ -124,7 +124,10 @@ public partial class GameManager
                 state.Save();
                 CloseSlotPanel();
                 ResetRunSession();   // 이전 판의 매장지 재생 예약이 남아 광물이 겹쳐 생기던 문제 (Prestige.cs)
-                EnterPlanet(0);   // 새 세이브로 행성을 다시 만든다
+                // 새 세이브의 행성은 오프닝이 끝날 때 한 번만 만든다 (Story.cs OpeningSequence의 정리 구간이 EnterPlanet(0)을 부른다:
+                // 건너뛰어도, 연출이 오류로 끊겨도 그 구간은 반드시 지난다). 예전에는 여기서도 만들어, 곧바로 검은 화면에 가려질
+                // 행성(바위·매장지 320곳·잔돌)을 한 번 더 만들었다 버렸다. 오프닝이 이미 돌고 있어 새로 시작되지 않는 경우에만 여기서 만든다.
+                if (openingPlaying) EnterPlanet(0);
                 StartGame();
                 HbGameLoaded();   // 새 UI: 새 게임 값으로 HUD를 조용히 새로 그린다
                 StartCoroutine(OpeningSequence());   // 스토리: 연료가 떨어져 불시착하는 오프닝 (처음부터만)

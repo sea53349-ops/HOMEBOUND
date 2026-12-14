@@ -35,6 +35,7 @@ public partial class GameManager
             ApplyQuality();
         };
         HbSettings.Load();   // 저장된 키트 값을 읽어 적용한다 (소리 크기는 AudioListener.volume)
+        if (!Mathf.Approximately(hbFontScaleSeen, HbTheme.FontScale)) HbFontChanged();   // '글자 크기: 크게'로 저장돼 있었다: 방금 만든 HUD를 새 크기로 다시 채운다
 
         // 예전 설정 창에서 저장한 소리 크기와 마우스 감도를 처음 한 번만 키트 값으로 넘겨받는다. 그 뒤로는 키트 값이 기준이다
         const string Migrated = "hb.migrated.opt";
@@ -58,6 +59,9 @@ public partial class GameManager
     // 새 UI 설정의 '화면 흔들림'을 껐는가 (원본의 카메라 흔들림에도 적용한다)
     static bool HbShakeOff => UseNewUi && !HbSettings.ShakeEnabled;
 
+    // 원본이 카메라 위치를 직접 흔드는 곳(오프닝 추락, 이륙 컷신)에 곱하는 값. 예전 UI에서는 늘 1
+    static float HbShakeMul => UseNewUi ? HbScreenFx.ShakeScale : 1f;
+
     void HbSettingsOpen()
     {
         if (HbSettings.IsVisible) return;
@@ -78,6 +82,21 @@ public partial class GameManager
         MouseSens = Mathf.Clamp(SensDefault * HbSettings.MouseSensitivity, SensMin, SensMax);
         optWindowed = !HbSettings.Fullscreen;
         SaveSettings();
+        if (!Mathf.Approximately(hbFontScaleSeen, HbTheme.FontScale)) HbFontChanged();
+    }
+
+    float hbFontScaleSeen = 1f;   // 화면들을 마지막으로 맞춘 글자 크기 배수
+
+    // 설정의 '글자 크기'가 바뀌었다: 키트가 HUD를 새로 만들었으니(HbSettings.SetLargeText) 값을 다시 채우고,
+    // 이미 떠 있는 화면(말풍선, 튜토리얼 카드, 강화 창, 일시정지)은 새 크기로 다시 그리게 한다
+    void HbFontChanged()
+    {
+        hbFontScaleSeen = HbTheme.FontScale;
+        hbNovaLine = null;                        // 말하던 대사는 다음 프레임에 새 HUD 위에 다시 띄운다
+        hbTutCardDirty = true;                    // 튜토리얼 카드 (HbStaging.cs HbTutCardSync)
+        hbUpStamp = -1;                           // 강화 창
+        if (HbPause.IsVisible) hbPauseTableDirty = true;   // 일시정지 화면은 설정을 닫고 돌아올 때 다시 그린다 (HbInput.cs HbPauseTableRefresh)
+        HomeboundUiBridge.OnThemeChanged();
     }
 
     // ---------- 일시정지 ----------
@@ -168,22 +187,20 @@ public partial class GameManager
         bool want = UseNewUi && HbExploring && UpgradePanelVisible();
         if (!want)
         {
-            if (hbUpShown) { hbUpShown = false; HbUpgradePanel.Hide(); }
+            if (hbUpShown) { hbUpShown = false; HbBuildHide(); }
             return;
         }
         long stamp = HbUpgradeStamp();
         if (hbUpShown && stamp == hbUpStamp) return;
         hbUpStamp = stamp;
         hbUpItems = HbUpgradeItems();
+        // 강화 창은 전체 화면 아이콘 격자로 띄운다 (HbUpgradeBuild.cs). 키트 강화 창은 이제 띄우지 않는다
         if (!hbUpShown)
         {
             hbUpShown = true;
-            HbUpgradePanel.HandleInput = false;   // ↑↓·휠·Enter는 HandleUpgradeInput 한 곳에서만 읽는다 (한 번에 두 번 사지 않게)
-            for (int k = 0; oreIcon != null && k < oreIcon.Length; k++) HbUpgradePanel.SetOreIcon(k, oreIcon[k]);
-            HbUpgradePanel.Show(hbUpItems, HbUpgradeBuy);
+            HbBuildShow();
         }
-        else HbUpgradePanel.SetItems(hbUpItems);
-        HbUpgradePatchRows();
+        else HbBuildRefresh();
     }
 
     // 강화 레벨·창고·회차가 바뀌면 달라지는 값 (구매, 제출, 드론·시추 입고, 회차 전환을 모두 잡는다)
@@ -226,7 +243,7 @@ public partial class GameManager
             // 막대 기준: 최대가 있는 강화는 최대 레벨(기지/탐사선 강화는 이번 회차 상한), 무한 강화는 이번 회차 목표 레벨.
             // 무한 강화가 목표에 닿으면 0을 넘긴다: 키트가 '최대'로 보고 구매를 막지 않게 (목표를 넘겨도 계속 살 수 있다)
             int max = def.infinite ? (lvl < goal ? goal : 0)
-                    : i == (int)Balance.Up.BaseEvolve ? state.EvolveCap : def.maxLevel;
+                    : state.MaxLevelNow(i);
 
             string desc = HbUpDesc(i, def.desc);
             if (maxed)
@@ -251,7 +268,7 @@ public partial class GameManager
     }
 
     // 기지/탐사선 강화가 이번 회차 상한에 닿았지만 다음 회차에 더 오르는가
-    bool HbUpRunCapped(int i) => i == (int)Balance.Up.BaseEvolve && state.EvolveCap < Balance.Upgrades[i].maxLevel;
+    bool HbUpRunCapped(int i) => state.IsRunCapped(i);
 
     // 키트 강화 창은 레벨을 "Lv 3 / 8", 비용을 "12,345"로만 적는다. 다시 그린 직후 글자만 게임 표기로 고쳐 쓴다 (키트 파일은 고치지 않는다):
     //  - 무한 강화: "Lv 3 / 목표 8", 목표를 채운 뒤에는 "Lv 9 · 목표 달성"
@@ -315,7 +332,9 @@ public partial class GameManager
     // 일시정지·보상 창·이동 중에는 Update가 HandleUpgradeInput까지 내려오지 않으므로 그동안 키트 강화 창은 입력을 받지 않는다
     void HbUpgradeInput()
     {
-        if (!hbUpShown || !HbUpgradePanel.IsVisible) return;
+        if (!hbUpShown) return;
+        if (hbBuildShown) { HbBuildKeys(); return; }   // 전체 화면 격자 (HbUpgradeBuild.cs)
+        if (!HbUpgradePanel.IsVisible) return;
         if (Input.GetKeyDown(KeyCode.DownArrow)) HbUpgradePanel.MoveSelection(1);
         if (Input.GetKeyDown(KeyCode.UpArrow)) HbUpgradePanel.MoveSelection(-1);
         float wheel = Input.mouseScrollDelta.y;

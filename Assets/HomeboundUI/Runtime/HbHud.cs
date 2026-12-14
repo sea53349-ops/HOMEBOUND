@@ -210,9 +210,9 @@ namespace HbUiKit
                 HbUI.Place(r.rt, HbUI.TL, HbUI.TL, new Vector2(P, -ObjHead - idx * RowH), new Vector2(ObjW - 2f * P, RowH - 8f));
                 r.icon = HbUI.Img("icon", r.rt, HbSprites.IconDiamond, HbTheme.TextDim);
                 HbUI.Place(r.icon.rectTransform, HbUI.TL, HbUI.MC, new Vector2(11f, -14f), new Vector2(22f, 22f));
-                r.label = HbUI.Label("label", r.rt, "", 20, HbTheme.Text);
+                r.label = HbUI.Label("label", r.rt, "", HbTheme.Px(20), HbTheme.Text);
                 HbUI.Place(r.label.rectTransform, HbUI.TL, HbUI.TL, new Vector2(32f, 0f), new Vector2(220f, 28f));
-                r.value = HbUI.Label("value", r.rt, "", 20, HbTheme.Text, TextAnchor.MiddleRight, true);
+                r.value = HbUI.Label("value", r.rt, "", HbTheme.Px(20), HbTheme.Text, TextAnchor.MiddleRight, true);
                 HbUI.Place(r.value.rectTransform, HbUI.TR, HbUI.TR, Vector2.zero, new Vector2(200f, 28f));
                 r.bar = HbUI.Bar("bar", r.rt, HbTheme.Accent, false);
                 var b = r.bar.rt;
@@ -414,7 +414,7 @@ namespace HbUiKit
                 HbUI.Place(c.shape.rectTransform, HbUI.ML, HbUI.MC, new Vector2(40f, -14f), i == 3 ? new Vector2(11f, 11f) : new Vector2(15f, 15f));
                 if (i == 2) c.shape.rectTransform.localEulerAngles = new Vector3(0f, 0f, 90f);
                 c.shape.enabled = oreShapes;
-                c.count = HbUI.Label("count", c.rt, "0", 22, HbTheme.Text, TextAnchor.MiddleLeft, true);
+                c.count = HbUI.Label("count", c.rt, "0", HbTheme.Px(22), HbTheme.Text, TextAnchor.MiddleLeft, true);
                 HbUI.Place(c.count.rectTransform, HbUI.ML, HbUI.ML, new Vector2(54f, 0f), new Vector2(ChipW - 56f, 30f));
                 chips[i] = c;
             }
@@ -495,8 +495,12 @@ namespace HbUiKit
             }, () => t.enabled = false, HbEase.OutCubic);
         }
 
+        /// 게임 쪽 큰 수 표기 (예: Balance.Format). 연결하면 보유량 "+N" 도 같은 단위로 나온다. 비우면 키트 기본(K/M)
+        public static System.Func<long, string> NumberFormat;
+
         static string Compact(long n)
         {
+            if (NumberFormat != null) return NumberFormat(n);
             if (n < 100000) return HbUI.Num(n);
             if (n < 1000000) return (n / 1000f).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "K";
             return (n / 1000000f).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "M";
@@ -704,7 +708,7 @@ namespace HbUiKit
             for (int i = 0; i < hints.Length; i++)
             {
                 keys[i] = HbUI.KeyCap(promptRt, hints[i].key, keyH, out keyW[i]);
-                labels[i] = HbUI.Label("label", promptRt, hints[i].label, 22, HbTheme.Text);
+                labels[i] = HbUI.Label("label", promptRt, hints[i].label, HbTheme.Px(22), HbTheme.Text);
                 labelW[i] = Mathf.Ceil(labels[i].preferredWidth);
                 total += keyW[i] + gapKeyLabel + labelW[i];
                 if (i > 0) total += gapItems;

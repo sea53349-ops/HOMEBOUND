@@ -67,6 +67,8 @@ namespace HbUiKit
             HbTheme.TitleFont = GameManager.HbTitleFont;
             HbTheme.BodyFont = GameManager.HbBodyFont;
             if (HbTheme.TitleFont != null) HbTheme.TitleStyle = FontStyle.Normal; // 전용 제목 글꼴은 굵게 처리하지 않습니다
+            // 보유량 칸의 "+N" 도 게임의 큰 수 표기(K, M, B … Dc)를 쓴다. 키트 기본은 K/M 까지라 옆 숫자와 단위가 어긋났다
+            HbHud.NumberFormat = v => Balance.Format(v);
 
             // 효과음: UI가 요청하는 이름을 원본의 재생 함수로 넘깁니다.
             // toast, type, collect, banner 파일은 Assets/StreamingAssets/Audio/sfx 에 넣어 두었습니다.
@@ -113,6 +115,8 @@ namespace HbUiKit
         {
             var g = GameManager.Hb;
             HbHud.FuelLabel = g != null && g.HbRun > 1 ? "에너지" : "귀환 연료";
+            // 글자 크기 '크게': 화물 패널의 상태 글이 오른쪽의 적재량 숫자와 겹치지 않게 줄여 적습니다
+            HbHud.CargoFullLabel = HbTheme.FontScale > 1f ? "가득 참 · 귀환" : "가득 참 · 기지로 귀환";
         }
 
         // ══ 3. 매 프레임: 게임 값을 HUD에 넘깁니다 ════════════
@@ -139,6 +143,7 @@ namespace HbUiKit
             cargoShown = -1; cargoCapShown = -1;
             promptShown = -1; legendSet = false;
             slowTimer = 0f;
+            fuelSeen = -1f; fuelHud = -1f; fuelFlying = false; fuelGen++;   // 다음 연료 값은 연출 없이 그대로 넣는다
         }
 
         void Update()
@@ -195,7 +200,7 @@ namespace HbUiKit
         // 연료, 광물, 화물: 숫자만 넘기므로 매 프레임 불러도 됩니다. (바뀌었을 때만 다시 그립니다)
         void PushFast(GameManager g)
         {
-            HbHud.SetFuel(g.HbFuel01);
+            PushFuel(g.HbFuel01);
 
             // 광물 칸 = 기지 창고 보유량
             for (int i = 0; i < 4; i++)
@@ -226,6 +231,129 @@ namespace HbUiKit
                 HbHud.SetCargo(ci, capi);
                 SetKitText("hud/cargo/value", Balance.Format(c) + " / " + Balance.Format(cap));
             }
+        }
+
+        // ── 연료가 오르는 까닭: 원인이 된 자리에서 연료 막대로 작은 빛이 날아갑니다 ──
+        // 연료 값(GameState.FuelProgress)은 광물을 캘 때(단계 목표), 강화를 살 때, 기지를 세울 때 오릅니다. 제출만으로는 오르지 않습니다.
+        // 그래서 '마지막으로 일어난 일의 자리'를 기억해 두었다가, 퍼센트 숫자가 실제로 오를 때에만 그 자리에서 날립니다.
+        // 1%보다 작게 오를 때는 막대만 조용히 움직이고, 날아가는 동안 더 오른 값은 닿을 때 한꺼번에 올립니다(묶음).
+
+        public static bool FuelFly = true;            // false 면 날아가는 연출 없이 값만 올립니다
+        public static int FuelFlyPieces = 3;          // 날아가는 빛 조각 수
+        public static float FuelFlySize = 18f;        // 조각 크기
+        public static float FuelCauseLife = 30f;      // 원인이 된 자리를 기억하는 시간(초). 보상 고르기 창을 거쳐 돌아와도 이어지게 넉넉히 둡니다
+        public static float FuelFlyTimeout = 1.5f;    // 이 시간 안에 닿지 못해도 값은 맞춥니다
+
+        float fuelSeen = -1f;   // 마지막으로 읽은 게임 값 (-1 = 아직 없음: 불러온 직후)
+        float fuelHud = -1f;    // HUD에 넘긴 값
+        bool fuelFlying;
+        float fuelFlyUntil;
+        int fuelGen;            // HUD를 새로 만들거나 세이브를 바꾸면 올라갑니다: 그 전에 날린 조각이 닿아도 무시합니다
+
+        static int causeKind;   // 0 없음, 1 월드의 한 지점, 2 광물 보유량 칸
+        static Vector3 causeWorld;
+        static int causeOre;
+        static float causeAt;
+
+        /// <summary>연료가 오를 만한 일이 월드의 한 지점(캔 광물, 세운 기지)에서 일어났습니다.</summary>
+        public static void NoteFuelCause(Vector3 worldPos)
+        {
+            causeKind = 1; causeWorld = worldPos; causeAt = Time.unscaledTime;
+        }
+
+        static void NoteFuelCauseOre(int ore)
+        {
+            causeKind = 2; causeOre = ore; causeAt = Time.unscaledTime;
+        }
+
+        static int FuelPct(float v) { return Mathf.FloorToInt(v * 100f + 0.0001f); }
+
+        void PushFuel(float v)
+        {
+            if (fuelSeen < 0f)
+            {
+                // 불러온 직후·새 HUD: 연출 없이 그대로
+                fuelSeen = v; fuelHud = v;
+                HbHud.SetFuel(v);
+                return;
+            }
+            fuelSeen = v;
+            if (fuelFlying)
+            {
+                if (Time.unscaledTime <= fuelFlyUntil) return;   // 닿을 때 가장 새 값으로 올립니다
+                fuelFlying = false;
+            }
+            if (v == fuelHud) return;
+            if (v > fuelHud && FuelPct(v) > FuelPct(fuelHud) && TryFuelFly(fuelHud)) return;
+            fuelHud = v;
+            HbHud.SetFuel(v);
+        }
+
+        bool TryFuelFly(float shown01)
+        {
+            if (!FuelFly || FuelFlyPieces <= 0 || !HbHud.IsBuilt || causeKind == 0) return false;
+            if (Time.unscaledTime - causeAt > FuelCauseLife) { causeKind = 0; return false; }
+            RectTransform layer = HbHud.FxLayer;
+            var bar = HbHud.Canvas.transform.Find("hud/fuel/bar") as RectTransform;
+            if (layer == null || bar == null) return false;
+
+            Vector2 from;
+            if (causeKind == 1)
+            {
+                if (!HbWorldFx.ToLocal(causeWorld, out from)) return false;   // 카메라 뒤: 날리지 않고 값만 올립니다
+            }
+            else
+            {
+                RectTransform icon = HbHud.OreIconRect(causeOre);
+                if (icon == null) return false;
+                from = layer.InverseTransformPoint(icon.position);
+            }
+            causeKind = 0;
+            Rect lr = layer.rect;
+            from.x = Mathf.Clamp(from.x, lr.xMin + 24f, lr.xMax - 24f);
+            from.y = Mathf.Clamp(from.y, lr.yMin + 24f, lr.yMax - 24f);
+            // 닿는 곳: 막대의 지금 채워진 끝
+            Rect br = bar.rect;
+            Vector2 to = layer.InverseTransformPoint(bar.TransformPoint(new Vector3(Mathf.Lerp(br.xMin, br.xMax, Mathf.Clamp01(shown01)), br.center.y, 0f)));
+
+            fuelFlying = true;
+            fuelFlyUntil = Time.unscaledTime + FuelFlyTimeout;
+            int gen = fuelGen;
+            int pieces = Mathf.Clamp(FuelFlyPieces, 1, 6);
+            for (int i = 0; i < pieces; i++)
+            {
+                bool last = i == pieces - 1;
+                var img = HbUI.Img("fuelFly", layer, HbSprites.Dot, HbTheme.Accent);
+                RectTransform rt = img.rectTransform;
+                HbUI.Place(rt, HbUI.MC, HbUI.MC, from, new Vector2(FuelFlySize, FuelFlySize));
+                // 조각마다 조금씩 다른 곡선 (난수 없이 번호로 벌립니다)
+                float side = (i - (pieces - 1) * 0.5f) * 46f;
+                Vector2 burst = from + new Vector2(side, 36f + 10f * i);
+                Vector2 ctrl = Vector2.Lerp(burst, to, 0.4f) + new Vector2(side * 1.4f, 70f);
+                HbTween.Run(0.18f, k =>
+                {
+                    if (rt == null) return;
+                    rt.anchoredPosition = Vector2.LerpUnclamped(from, burst, k);
+                }, () =>
+                {
+                    HbTween.Run(0.45f, k =>
+                    {
+                        if (rt == null) return;
+                        float u = 1f - k;
+                        rt.anchoredPosition = u * u * burst + 2f * u * k * ctrl + k * k * to;
+                        float s = Mathf.Lerp(1f, 0.6f, k);
+                        rt.localScale = new Vector3(s, s, 1f);
+                    }, () =>
+                    {
+                        if (rt != null) HbUI.Kill(rt.gameObject);
+                        if (!last || gen != fuelGen) return;
+                        fuelFlying = false;
+                        fuelHud = fuelSeen;
+                        HbHud.SetFuel(fuelSeen);   // 막대가 차오르고 퍼센트 숫자가 튑니다 (25/50/75/100% 축하도 이때)
+                    }, HbEase.InQuad);
+                }, HbEase.OutCubic, i * 0.06f);
+            }
+            return true;
         }
 
         // 키트 HUD의 글자 하나를 게임 표기로 덮어씁니다. 키트 파일은 고치지 않고, 대상이 없으면 아무 일도 하지 않습니다.
@@ -346,6 +474,20 @@ namespace HbUiKit
             instance.ForgetPushed();
             // 새로 만든 HUD는 숨긴 채로 두었다가, 탐사 화면이 열리면 값이 채워진 상태로 나타나게 합니다.
             HbHud.SetVisible(false, 0f);
+            instance.hudState = 0;
+        }
+
+        /// <summary>
+        /// 글자 크기 설정이 바뀌어 HUD가 새로 만들어졌을 때(HbSettings.SetLargeText). 알림·대사·연출 기억은 그대로 두고,
+        /// HUD에 넘겼던 값만 잊어 다음 갱신 때 새 HUD를 다시 채웁니다. "+N" 표시와 연료 축하는 뜨지 않습니다.
+        /// </summary>
+        public static void OnThemeChanged()
+        {
+            keyTextsDirty = true;
+            ApplyRunLabels();
+            if (instance == null) return;
+            instance.ForgetPushed();
+            HbHud.SetVisible(false, 0f);   // 설정 창 뒤에서 조용히 새로 만들고, 탐사 화면으로 돌아오면 값이 채워진 채 나타납니다
             instance.hudState = 0;
         }
 
@@ -510,6 +652,7 @@ namespace HbUiKit
             for (int i = 0; i < oreFlying.Length; i++) oreFlying[i] = 0;
             for (int i = 0; i < minedSum.Length; i++) { minedSum[i] = 0; minedCount[i] = 0; minedDirect[i] = false; }
             minedAny = false;
+            causeKind = 0;
             HbScreenFx.Vignette(0f, 0.01f);
         }
 
@@ -553,6 +696,7 @@ namespace HbUiKit
             minedCount[ore]++;
             minedDirect[ore] |= direct;
             minedAny = true;
+            if (direct || causeAt != Time.unscaledTime) NoteFuelCause(pos);   // 캔 광물이 단계 목표를 채워 연료가 오릅니다 (같은 프레임이면 직접 캔 광물 자리가 우선)
         }
 
         void LateUpdate()
@@ -662,6 +806,7 @@ namespace HbUiKit
             sp += new Vector2(36f, -64f) * (Screen.height / 1080f);
             HbWorldFx.FloatTextScreen(sp, "-" + Balance.Format(cost), HbTheme.Warn, 26);
             HbHud.PulseOre(ore);
+            NoteFuelCauseOre(ore);   // 강화 목표를 채워 연료가 오르면, 쓴 광물 칸에서 연료 막대로 날아갑니다
         }
 
         /// <summary>기지·탐사선 모델이 다음 단계로 바뀐 프레임. 원본의 축포·섬광 위에 고리와 폭죽, 약한 흔들림을 얹습니다.</summary>
@@ -677,6 +822,7 @@ namespace HbUiKit
         public static void OnBaseBuilt(Vector3 pos)
         {
             if (instance == null) return;
+            NoteFuelCause(pos);   // 기지를 세우면 단계 목표가 채워져 연료가 오릅니다
             HbTween.Delay(BuildFxDelay, () =>
             {
                 var g = GameManager.Hb;

@@ -34,12 +34,45 @@ namespace HbUiKit
         public static float LineAlpha = 0.42f;
 
         // ── 글자 크기 (3단계 + 보조) ─────────────────────────
-        public const int SizeDisplay = 60;   // 배너 제목
-        public const int SizeTitle = 28;     // 패널 제목
-        public const int SizeHeading = 24;   // 숫자, 강조 값
-        public const int SizeBody = 21;      // 본문
-        public const int SizeSmall = 18;     // 보조 설명
-        public const int SizeTiny = 15;      // 캡션
+        // SizeTitle~SizeTiny 는 설정의 "글자 크기"(SetFontScale)에 따라 바뀌는 값입니다. 화면을 만들 때마다 지금 값을 읽습니다.
+        public const int SizeDisplay = 60;   // 배너 제목 (이미 충분히 커서 글자 크기 설정을 따르지 않습니다)
+        const int BaseTitle = 28, BaseHeading = 24, BaseBody = 21, BaseSmall = 18, BaseTiny = 15;
+        public static int SizeTitle = BaseTitle;       // 패널 제목
+        public static int SizeHeading = BaseHeading;   // 숫자, 강조 값
+        public static int SizeBody = BaseBody;         // 본문
+        public static int SizeSmall = BaseSmall;       // 보조 설명
+        public static int SizeTiny = BaseTiny;         // 캡션
+
+        /// <summary>글자 크기 배수: 보통 1, 크게 1.2.</summary>
+        public const float FontScaleNormal = 1f, FontScaleLarge = 1.2f;
+        static float fontScale = FontScaleNormal;
+        /// <summary>지금 글자 크기 배수.</summary>
+        public static float FontScale { get { return fontScale; } }
+
+        /// <summary>
+        /// 글자 크기 배수를 바꿉니다(1~1.5). SizeTitle~SizeTiny 와 Px() 가 새 값을 돌려줍니다.
+        /// 이미 만들어진 화면의 글자는 바뀌지 않으므로, 부른 뒤 HbHud.Rebuild() 등으로 화면을 새로 만드세요(HbSettings.SetLargeText 가 대신 해 줍니다).
+        /// </summary>
+        public static void SetFontScale(float scale)
+        {
+            fontScale = Mathf.Clamp(scale, 1f, 1.5f);
+            SizeTitle = Scaled(BaseTitle);
+            SizeHeading = Scaled(BaseHeading);
+            SizeBody = Scaled(BaseBody);
+            SizeSmall = Scaled(BaseSmall);
+            SizeTiny = Scaled(BaseTiny);
+        }
+
+        /// <summary>테마 값이 아닌 글자 크기(예: 20)를 지금 글자 크기 배수에 맞춥니다. 본문·버튼 글자에 씁니다.</summary>
+        public static int Px(int size)
+        {
+            return Scaled(size);
+        }
+
+        static int Scaled(int size)
+        {
+            return fontScale == 1f ? size : Mathf.RoundToInt(size * fontScale);
+        }
 
         // ── 간격 ─────────────────────────────────────────────
         public const float Margin = 32f;     // 화면 가장자리 여백
@@ -101,6 +134,7 @@ namespace HbUiKit
         internal static void ResetStatics()
         {
             fallbackFont = null;
+            SetFontScale(FontScaleNormal);
         }
 
         static Color C(byte r, byte g, byte b, byte a = 255)

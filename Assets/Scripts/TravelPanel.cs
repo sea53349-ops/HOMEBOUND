@@ -6,59 +6,134 @@ public partial class GameManager
 {
     GameObject shipListRoot;
     Image[] travelRowBg;
+    Image[] travelRowIcon;     // 행성 썸네일 (Art/UI/ui_planet_*.png). 잠기면 어둡게
+    Image[] travelRowThumb;    // 썸네일 칸 틀
+    Image[] travelRowHatch;    // 잠김 빗금
+    Image[] travelRowScan;     // 지구 귀환 준비 완료일 때 주사선
     Text[] travelRowText;
+    Text[] travelRowTag;       // 오른쪽 상태 표 (현재 위치 / 이동 가능 / 잠김 …)
+    // 배치 (1920×1080 기준). 틀은 코드로 만든 9분할 홀로그램 패널 (HbHolo.cs).
+    // 예전에는 16:9 틀 그림(ui_travel_frame.png)을 세로로 늘려 깔고 줄을 따로 쌓아, 줄이 그림 속 칸과 어긋나고 틀 밖으로 넘쳤다.
+    const float TravelPanelW = 560f;
+    const float TravelPad = 16f;
+    const float TravelHeadH = 44f;
+    const float TravelRowH = 72f;
+    const float TravelRowGap = 8f;
+    const float TravelListMaxH = 600f;   // 줄이 더 늘어나면 이 높이에서 멈추고 스크롤한다
+    static readonly string[] TravelIconPaths =
+    {
+        "Art/UI/ui_planet_rock.png", "Art/UI/ui_planet_ice.png", "Art/UI/ui_planet_crystal.png",
+        "Art/UI/ui_planet_lava.png", "Art/UI/ui_planet_earth.png",
+    };
     bool travelPanelOpen;
     const float TravelPanelReach = 16f;   // 탐사선에서 이 거리를 넘어가면 목록이 닫힌다
 
     void BuildTravelPanel(Transform H)
     {
         int rows = Balance.Planets.Length + 1;
-        shipListRoot = new GameObject("TravelPanel", typeof(RectTransform), typeof(Image), typeof(VerticalLayoutGroup));
-        shipListRoot.transform.SetParent(H, false);
-        var rt = shipListRoot.GetComponent<RectTransform>();
+        float contentH = rows * TravelRowH + (rows - 1) * TravelRowGap;
+        float viewH = Mathf.Min(contentH, TravelListMaxH);
+        float panelH = TravelPad + TravelHeadH + TravelRowGap + viewH + TravelPad;
+
+        var frame = HbHolo.BuildPanel(H, "TravelPanel");
+        shipListRoot = frame.gameObject;
+        var rt = frame.rectTransform;
         rt.anchorMin = new Vector2(0.5f, 0.5f);
         rt.anchorMax = new Vector2(0.5f, 0.5f);
         rt.pivot = new Vector2(0.5f, 0.5f);
         rt.anchoredPosition = Vector2.zero;
-        rt.sizeDelta = new Vector2(460f, 40f + rows * 46f + 40f);
-        var bg = shipListRoot.GetComponent<Image>();
-        bg.color = new Color(0.02f, 0.04f, 0.08f, 0.88f);
-        bg.raycastTarget = false;
-        var vlg = shipListRoot.GetComponent<VerticalLayoutGroup>();
-        vlg.padding = new RectOffset(18, 18, 14, 14);
-        vlg.spacing = 6f;
-        vlg.childControlWidth = true;
-        vlg.childControlHeight = false;
-        vlg.childForceExpandWidth = true;
-        vlg.childForceExpandHeight = false;
+        rt.sizeDelta = new Vector2(TravelPanelW, panelH);
 
-        var title = MakeText(shipListRoot.transform, 24, TextAnchor.MiddleCenter);
+        // 머리글 + 강조선
+        var title = MakeText(shipListRoot.transform, 24, TextAnchor.MiddleLeft);
         title.supportRichText = true;
-        title.text = "<b>행성 이동</b>  <size=18><color=#9fb4c8>Esc 닫기</color></size>";
-        title.gameObject.AddComponent<LayoutElement>().preferredHeight = 40f;
+        title.text = "<b>행성 이동</b>   <size=17><color=" + HbHolo.TxtSub + ">숫자 키로 출발 · Esc 닫기</color></size>";
+        var tr = title.rectTransform;
+        tr.anchorMin = new Vector2(0f, 1f); tr.anchorMax = new Vector2(1f, 1f); tr.pivot = new Vector2(0.5f, 1f);
+        tr.offsetMin = new Vector2(TravelPad + 8f, -(TravelPad + TravelHeadH));
+        tr.offsetMax = new Vector2(-(TravelPad + 8f), -TravelPad);
+        var line = HbHolo.Line(shipListRoot.transform, "HeadLine");
+        var lr = line.rectTransform;
+        lr.anchorMin = new Vector2(0f, 1f); lr.anchorMax = new Vector2(1f, 1f); lr.pivot = new Vector2(0.5f, 1f);
+        lr.offsetMin = new Vector2(TravelPad, -(TravelPad + TravelHeadH + 1.5f));
+        lr.offsetMax = new Vector2(-TravelPad, -(TravelPad + TravelHeadH));
+
+        // 스크롤 영역: 보이는 칸(Viewport, 가림) 안에 줄 목록(Content). 줄이 모자라면 스크롤 막대는 숨는다
+        var view = new GameObject("Viewport", typeof(RectTransform), typeof(RectMask2D), typeof(ScrollRect));
+        view.transform.SetParent(shipListRoot.transform, false);
+        var vrt = view.GetComponent<RectTransform>();
+        vrt.anchorMin = Vector2.zero; vrt.anchorMax = Vector2.one;
+        vrt.offsetMin = new Vector2(TravelPad, TravelPad);
+        vrt.offsetMax = new Vector2(-TravelPad, -(TravelPad + TravelHeadH + TravelRowGap));
+
+        var content = new GameObject("Content", typeof(RectTransform), typeof(VerticalLayoutGroup));
+        content.transform.SetParent(view.transform, false);
+        var crt = content.GetComponent<RectTransform>();
+        crt.anchorMin = new Vector2(0f, 1f); crt.anchorMax = new Vector2(1f, 1f); crt.pivot = new Vector2(0.5f, 1f);
+        crt.anchoredPosition = Vector2.zero;
+        crt.sizeDelta = new Vector2(contentH > viewH ? -14f : 0f, contentH);   // 넘칠 때만 오른쪽 스크롤 홈 자리를 비운다
+        var vlg = content.GetComponent<VerticalLayoutGroup>();
+        vlg.spacing = TravelRowGap;
+        vlg.childAlignment = TextAnchor.UpperCenter;
+        vlg.childControlWidth = true; vlg.childControlHeight = true;
+        vlg.childForceExpandWidth = true; vlg.childForceExpandHeight = false;
+
+        var sr = view.GetComponent<ScrollRect>();
+        sr.viewport = vrt;
+        sr.content = crt;
+        sr.horizontal = false;
+        sr.vertical = true;
+        sr.movementType = ScrollRect.MovementType.Clamped;
+        sr.scrollSensitivity = 24f;
+        if (contentH > viewH)
+        {
+            // 시안 홀로그램 스크롤 막대 (오른쪽 홈)
+            var bar = new GameObject("Scrollbar", typeof(RectTransform), typeof(Image), typeof(Scrollbar));
+            bar.transform.SetParent(view.transform, false);
+            var brt = bar.GetComponent<RectTransform>();
+            brt.anchorMin = new Vector2(1f, 0f); brt.anchorMax = new Vector2(1f, 1f); brt.pivot = new Vector2(1f, 0.5f);
+            brt.sizeDelta = new Vector2(6f, 0f);
+            bar.GetComponent<Image>().color = new Color(HbHolo.Cyan.r, HbHolo.Cyan.g, HbHolo.Cyan.b, 0.12f);
+            var handle = HbHolo.Child(bar.transform, "Handle");
+            handle.color = new Color(HbHolo.Cyan.r, HbHolo.Cyan.g, HbHolo.Cyan.b, 0.8f);
+            HbHolo.Inset(handle.rectTransform, 0f);
+            var sb = bar.GetComponent<Scrollbar>();
+            sb.direction = Scrollbar.Direction.BottomToTop;
+            sb.handleRect = handle.rectTransform;
+            sb.targetGraphic = handle;
+            sr.verticalScrollbar = sb;
+            sr.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.Permanent;
+        }
 
         travelRowBg = new Image[rows];
         travelRowText = new Text[rows];
+        travelRowTag = new Text[rows];
+        travelRowIcon = new Image[rows];
+        travelRowThumb = new Image[rows];
+        travelRowHatch = new Image[rows];
+        travelRowScan = new Image[rows];
         for (int k = 0; k < rows; k++)
         {
             var row = new GameObject("Row" + k, typeof(RectTransform), typeof(Image), typeof(LayoutElement));
-            row.transform.SetParent(shipListRoot.transform, false);
-            row.GetComponent<LayoutElement>().preferredHeight = 40f;
+            row.transform.SetParent(content.transform, false);
+            var le = row.GetComponent<LayoutElement>();
+            le.preferredHeight = TravelRowH;
+            le.minHeight = TravelRowH;
             travelRowBg[k] = row.GetComponent<Image>();
+            HbHolo.Sliced(travelRowBg[k], HbHolo.CardSprite(HbHolo.Card.Normal));
             travelRowBg[k].raycastTarget = false;
 
-            // 키캡 (숫자) + 이름
+            travelRowHatch[k] = HbHolo.Overlay(row.transform, "Hatch", HbHolo.Hatch(), new Color(0.85f, 0.62f, 0.25f, 0.07f));
+            travelRowScan[k] = HbHolo.Overlay(row.transform, "Scan", HbHolo.Scan(), new Color(HbHolo.Cyan.r, HbHolo.Cyan.g, HbHolo.Cyan.b, 0.08f));
+            travelRowScan[k].gameObject.AddComponent<HbHoloPulse>();
+
+            // 키캡 (숫자)
             var key = new GameObject("Keycap", typeof(RectTransform), typeof(Image));
             key.transform.SetParent(row.transform, false);
             var ki = key.GetComponent<Image>();
             ki.sprite = KeycapSprite();
             ki.raycastTarget = false;
-            var krt = ki.rectTransform;
-            krt.anchorMin = new Vector2(0f, 0.5f);
-            krt.anchorMax = new Vector2(0f, 0.5f);
-            krt.pivot = new Vector2(0f, 0.5f);
-            krt.anchoredPosition = new Vector2(8f, 0f);
-            krt.sizeDelta = new Vector2(30f, 34f);
+            PlaceRect(ki.rectTransform, new Vector2(12f, 0f), new Vector2(30f, 34f), new Vector2(0f, 0.5f));
             var kt = MakeText(key.transform, 20, TextAnchor.MiddleCenter);
             kt.text = k < rows - 1 ? (k + 1).ToString() : EndingKeyNumber.ToString();
             kt.color = new Color(0.12f, 0.14f, 0.18f);
@@ -69,12 +144,29 @@ public partial class GameManager
             ktr.offsetMin = new Vector2(0f, 2f);
             ktr.offsetMax = Vector2.zero;
 
-            travelRowText[k] = MakeText(row.transform, 22, TextAnchor.MiddleLeft);
+            // 행성 썸네일 칸 + 그림
+            var th = HbHolo.Child(row.transform, "Thumb");
+            HbHolo.Sliced(th, HbHolo.Slot());
+            PlaceRect(th.rectTransform, new Vector2(52f, 0f), new Vector2(58f, 58f), new Vector2(0f, 0.5f));
+            travelRowThumb[k] = th;
+            var ii = HbHolo.Child(th.transform, "Planet");
+            ii.preserveAspect = true;
+            ii.sprite = LoadSpriteCached(TravelIconPaths[Mathf.Min(k, TravelIconPaths.Length - 1)]);
+            ii.enabled = ii.sprite != null;
+            HbHolo.Inset(ii.rectTransform, 5f);
+            travelRowIcon[k] = ii;
+
+            // 이름 (가운데 왼쪽), 상태 표 (오른쪽)
+            travelRowText[k] = MakeText(row.transform, 23, TextAnchor.MiddleLeft);
+            travelRowText[k].supportRichText = true;
             var trt = travelRowText[k].rectTransform;
             trt.anchorMin = Vector2.zero;
             trt.anchorMax = Vector2.one;
-            trt.offsetMin = new Vector2(52f, 0f);
-            trt.offsetMax = new Vector2(-8f, 0f);
+            trt.offsetMin = new Vector2(124f, 0f);
+            trt.offsetMax = new Vector2(-150f, 0f);
+            travelRowTag[k] = MakeText(row.transform, 17, TextAnchor.MiddleRight);
+            travelRowTag[k].supportRichText = true;
+            PlaceRect(travelRowTag[k].rectTransform, new Vector2(-16f, 0f), new Vector2(150f, 30f), new Vector2(1f, 0.5f));
         }
         shipListRoot.SetActive(false);
     }
@@ -95,24 +187,35 @@ public partial class GameManager
         if (shipListRoot.activeSelf != travelPanelOpen) shipListRoot.SetActive(travelPanelOpen);
         if (!travelPanelOpen) return;
 
-        var lit = new Color(1f, 0.78f, 0.3f, 0.95f);
-        var normal = new Color(0.14f, 0.24f, 0.34f, 0.9f);
-        var dim = new Color(0.07f, 0.09f, 0.13f, 0.8f);
         int n = travelRowText.Length;
         for (int p = 0; p < n - 1; p++)
         {
             string name = Balance.Planets[p].name.Replace(" 행성", "");
-            string s;
-            if (p == planetIndex) { travelRowBg[p].color = lit; travelRowText[p].color = new Color(0.08f, 0.06f, 0.02f); s = name + "  · 현재"; }
-            else if (state.IsPlanetUnlocked(p)) { travelRowBg[p].color = normal; travelRowText[p].color = new Color(0.9f, 0.97f, 1f); s = name; }
-            else { travelRowBg[p].color = dim; travelRowText[p].color = new Color(0.42f, 0.46f, 0.52f); s = "???  · 잠김"; }
-            if (travelRowText[p].text != s) travelRowText[p].text = s;
+            if (p == planetIndex)
+                TravelRowLook(p, HbHolo.Card.Maxed, "#fff2c2", name, "<color=" + HbHolo.TxtGold + "><b>현재 위치</b></color>", false);
+            else if (state.IsPlanetUnlocked(p))
+                TravelRowLook(p, HbHolo.Card.Normal, HbHolo.TxtMain, name, "<color=" + HbHolo.TxtGood + ">이동 가능</color>", false);
+            else
+                TravelRowLook(p, HbHolo.Card.Locked, HbHolo.TxtDim, "???", "<color=" + HbHolo.TxtLockNote + ">잠김</color>", true);
         }
         bool ready = EndingReady();
         int last = n - 1;
-        travelRowBg[last].color = ready ? new Color(0.4f, 0.9f, 1f, 0.95f) : dim;
-        travelRowText[last].color = ready ? new Color(0.03f, 0.08f, 0.1f) : new Color(0.42f, 0.46f, 0.52f);
-        string es = ready ? "지구 귀환" : "지구 귀환 · 조건 미달";
-        if (travelRowText[last].text != es) travelRowText[last].text = es;
+        if (ready) TravelRowLook(last, HbHolo.Card.Selected, HbHolo.TxtMain, "지구 귀환", "<color=" + HbHolo.TxtGood + "><b>준비 완료</b></color>", false);
+        else TravelRowLook(last, HbHolo.Card.Locked, HbHolo.TxtDim, "지구 귀환", "<color=" + HbHolo.TxtLockNote + ">조건 미달</color>", true);
+    }
+
+    // 줄 하나의 모양: 카드 상태, 글자, 상태 표, 썸네일 밝기. 바뀐 것만 다시 넣는다 (매 프레임 불린다)
+    void TravelRowLook(int k, HbHolo.Card look, string nameColor, string name, string tag, bool dark)
+    {
+        var sp = HbHolo.CardSprite(look);
+        if (travelRowBg[k].sprite != sp) travelRowBg[k].sprite = sp;
+        bool hatch = look == HbHolo.Card.Locked, scan = look == HbHolo.Card.Selected;
+        if (travelRowHatch[k].gameObject.activeSelf != hatch) travelRowHatch[k].gameObject.SetActive(hatch);
+        if (travelRowScan[k].gameObject.activeSelf != scan) travelRowScan[k].gameObject.SetActive(scan);
+        string s = "<color=" + nameColor + "><b>" + name + "</b></color>";
+        if (travelRowText[k].text != s) travelRowText[k].text = s;
+        if (travelRowTag[k].text != tag) travelRowTag[k].text = tag;
+        travelRowIcon[k].color = dark ? new Color(0.25f, 0.27f, 0.32f, 1f) : Color.white;
+        travelRowThumb[k].color = dark ? new Color(0.55f, 0.55f, 0.62f, 1f) : Color.white;
     }
 }

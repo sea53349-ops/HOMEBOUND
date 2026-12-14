@@ -265,7 +265,7 @@ public partial class GameManager
         {
             if (said[i] || i == NovaFinalLine || !NovaCondition(i)) continue;
             said[i] = true;
-            NovaEnqueue(NovaLines[i]);
+            NovaEnqueue(HbNovaLine(i));   // 새 UI: 키 이름이 든 대사는 바꾼 키로 적는다 (HbInput.cs)
             GameLog.Write("노바 대사 " + (i + 1));
             return;
         }
@@ -648,7 +648,7 @@ public partial class GameManager
                     ProbeRollFix[tier] + Mathf.Sin(t * 1.3f) * -12f + fallK * 35f * Mathf.Sin(t * 0.9f + 1f));
             }
 
-            Vector3 camLocal = new Vector3(3.2f, 1.6f + fallK * 1.5f, -7.5f) + shake;
+            Vector3 camLocal = new Vector3(3.2f, 1.6f + fallK * 1.5f, -7.5f) + shake * HbShakeMul;   // 새 UI 설정의 '화면 흔들림: 끔'이면 카메라는 흔들지 않는다 (우주선의 떨림은 그대로)
             cam.transform.position = TravelOrigin + camLocal;
             cam.transform.LookAt(TravelOrigin + new Vector3(0f, 0.3f - fallK * 3f, 12f));
 
@@ -751,7 +751,7 @@ public partial class GameManager
             float jitter = t < 0.6f ? 0.05f : 0.02f;
             pt.position = p0 + new Vector3(Random.Range(-jitter, jitter), rise, Random.Range(-jitter, jitter));
             glow.intensity = 3f + Mathf.PerlinNoise(t * 20f, 0f) * 3f;
-            Vector3 shake = Random.insideUnitSphere * (t < 1.2f ? 0.06f : 0.02f);
+            Vector3 shake = Random.insideUnitSphere * (t < 1.2f ? 0.06f : 0.02f) * HbShakeMul;   // 새 UI 설정의 '화면 흔들림: 끔'이면 0
             cam.transform.position = low + shake;
             cam.transform.rotation = Quaternion.Slerp(cam.transform.rotation, Quaternion.LookRotation(center + Vector3.up * rise - low), 8f * Time.deltaTime);
             yield return null;

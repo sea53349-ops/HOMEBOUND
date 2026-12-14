@@ -25,10 +25,11 @@ public partial class GameManager
         GameState.SaveDirOverride = Path.Combine(Application.temporaryCachePath, "uishots_save");
         if (Directory.Exists(GameState.SaveDirOverride)) Directory.Delete(GameState.SaveDirOverride, true);
         Directory.CreateDirectory(GameState.SaveDirOverride);
-        uiShotDir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "Screenshots", "ui"));
+        bool tools = Array.IndexOf(Environment.GetCommandLineArgs(), "-toolshots") >= 0;   // 채굴 도구만 찍는다
+        uiShotDir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "Screenshots", tools ? "tools" : "ui"));
         Directory.CreateDirectory(uiShotDir);
         foreach (var f in Directory.GetFiles(uiShotDir, "*.png")) File.Delete(f);
-        StartCoroutine(UiShotsRun());
+        StartCoroutine(tools ? ToolShotsRun() : UiShotsRun());
     }
 
     IEnumerator Shot(string name, float settle = 0.6f)
@@ -39,6 +40,69 @@ public partial class GameManager
         GameLog.Write("화면 캡처: " + name);
         yield return null;
         yield return null;
+    }
+
+    bool uiShotForceMine;   // 캡처용: 마우스를 누르지 않아도 채굴 중으로 본다
+
+    // 채굴 도구 5종을 손에 든 모습: 도구마다 들어 올린 순간과 내리친 순간
+    IEnumerator ToolShotsRun()
+    {
+        float waited = 0f;
+        while (!worldReady && waited < 120f) { waited += Time.deltaTime; yield return null; }
+        yield return new WaitForSeconds(2f);
+        GameState.Slot = 1;
+        state.ResetData();
+        var d = state.Data;
+        d.tutorialVer = 1; d.tutorialStep = 6;
+        d.keyGuideShown = true; d.hopHintShown = true;
+        state.AddCargo(0, Balance.BaseBuildCost);
+        state.TryBuildBase(0);
+        for (int i = 0; i < d.cargo.Length; i++) d.cargo[i] = 0;
+        ResetRunSession();
+        EnterPlanet(0);
+        StartGame();
+        HbGameLoaded();
+        yield return new WaitForSeconds(2.5f);
+        ClearNova();
+
+        uiShotForceMine = true;
+        for (int k = 0; k < Balance.MiningTools.Length; k++)
+        {
+            d.levels[(int)Balance.Up.Mining] = Balance.MiningTools[k].minLevel;
+            for (int i = 0; i < d.cargo.Length; i++) d.cargo[i] = 0;
+            // 도구마다 아직 남은 광물 앞에 선다 (높은 레벨 도구는 금방 다 캐 버린다)
+            Deposit near = null;
+            float best = float.MaxValue;
+            foreach (var dep in deposits)
+            {
+                if (dep.t == null || dep.progress > 0.01f) continue;
+                float dist = Dist(dep.pos, probe.position);
+                if (dist < best) { best = dist; near = dep; }
+            }
+            if (near != null)
+            {
+                if (!near.scanned) { near.scanned = true; state.MarkScanned(near.index); ShowDeposit(near, true); }
+                Vector3 side = probe.position - near.pos; side.y = 0f;
+                side = side.sqrMagnitude > 0.01f ? side.normalized : Vector3.right;
+                Vector3 stand = near.pos + side * 2.2f;
+                probe.position = new Vector3(stand.x, SurfaceY(stand.x, stand.z) + 0.5f, stand.z);
+                UiShotsFace(near.pos + Vector3.up * 0.4f);
+                uiShotForceMine = false;
+                yield return new WaitForSeconds(1.5f);   // 솟아오르는 연출
+                near.revealT = -1f;
+                uiShotForceMine = true;
+            }
+            yield return null;
+            // 휘두르기 0.5초 주기: 시작 직후(들어 올림)와 0.25초 뒤(내리침)
+            swingT = 0f;
+            yield return Shot("tool" + k + "_a_raise", 0.0f);
+            swingT = 0.35f;   // 박힌 순간 (SwingCurve 0.66~0.78)
+            yield return Shot("tool" + k + "_b_strike", 0.0f);
+            ClearNova();
+        }
+        uiShotForceMine = false;
+        yield return new WaitForSeconds(0.5f);
+        Application.Quit();
     }
 
     IEnumerator UiShotsRun()
@@ -293,6 +357,122 @@ public partial class GameManager
         yield return Shot("79_pause_right_after_banner", 0.4f);
         HbUiShotsCloseOverlays();
         yield return null;
+
+        // ── 80번대: 마감 (광물 모양 표시, 글자 크기 '크게', 연료가 오르는 까닭) ──
+        // 사용자의 실제 설정을 바꾸지 않는다: 두 설정 모두 PlayerPrefs에 쓰지 않는 길로만 켜고, 끝나면 처음 값으로 되돌린다.
+        bool large0 = HbSettings.LargeText;
+        HbToast.ClearAll();
+        ClearNova();
+
+        // 광물 모양 표시: 주변 광물을 드러내고, 조금 떨어진 광물 쪽을 본다 (광물 위의 표식 + 오른쪽 위 광물 칸의 표식)
+        hbMarkForce = true;
+        HbHud.SetOreShapes(true);
+        near = null; best = float.MaxValue;
+        foreach (var dep in deposits)
+        {
+            if (dep.t == null) continue;
+            float dist = Dist(dep.pos, probe.position);
+            if (dist < 45f && !dep.scanned) { dep.scanned = true; state.MarkScanned(dep.index); ShowDeposit(dep, true); }
+            if (dist > 8f && dist < best) { best = dist; near = dep; }
+        }
+        if (near != null) UiShotsFace(near.pos + Vector3.up * 1.2f);
+        yield return Shot("80_ore_shapes", 2.2f);
+
+        // 글자 크기 '크게'(1.2배): HUD + 알림 카드 + 말풍선
+        HbSettings.SetLargeText(true, false);
+        ShowFeedback("스캔 완료: 자원 6개 발견");
+        NovaEnqueue("글자 크기 '크게' 검수용 대사예요. 말풍선과 알림 카드의 글자가 상자 밖으로 넘치지 않는지 봐 주세요.");
+        yield return Shot("81_large_hud", 2.5f);
+        HbFontAudit("81_large_hud");
+        ClearNova();
+        HbToast.ClearAll();
+
+        // '크게': 강화 창
+        probe.position = new Vector3(LandingX, SurfaceY(LandingX, 0f) + 0.5f, 0f);
+        yield return null;
+        OpenUpgradePanel(true);
+        yield return Shot("82_large_upgrade", 1.2f);
+        HbFontAudit("82_large_upgrade");
+        OpenUpgradePanel(false);
+
+        // '크게': 일시정지(조작법 표 포함)와 설정
+        if (!paused) PauseGame();
+        yield return Shot("83_large_pause", 1.0f);
+        HbFontAudit("83_large_pause");
+        HbPause.MoveSelection(1);
+        if (HbPause.Selected == 1) HbPause.Confirm();
+        yield return Shot("84_large_settings", 0.8f);
+        HbFontAudit("84_large_settings");
+        HbUiShotsCloseOverlays();
+        HbSettings.SetLargeText(large0, false);   // 처음 값으로 (저장하지 않는다)
+        hbMarkForce = false;
+        HbHud.SetOreShapes(HbSettings.OreShapes);
+        yield return null;
+
+        // 연료가 오르는 까닭: 기지 쪽을 본 채로 연료 값이 오르면, 그 자리에서 연료 막대로 빛 조각이 날아간다.
+        // (원본 규칙: 연료는 제출이 아니라 채굴량·강화 레벨·기지 수로 오른다. 여기서는 값만 올려 연출을 확인한다)
+        UiShotsFace(HbBaseFxPos());
+        yield return new WaitForSeconds(0.6f);   // 새로 만든 HUD가 지금 연료 값을 먼저 받게 한다
+        float fuel0 = HbFuel01;
+        HomeboundUiBridge.NoteFuelCause(HbBaseFxPos());
+        for (int s = 0; s < Balance.Stages.Length - 1 && HbFuel01 < fuel0 + 0.02f; s++)
+            if (Balance.Stages[s].ore >= 0) state.AddMined(Balance.Stages[s].ore, state.StageGoal(s) * 0.4);
+        for (int i = 0; i < d.levels.Length && HbFuel01 < fuel0 + 0.02f; i++)
+            if (state.IsOpenInRun(i) && d.levels[i] < state.GoalLevel(i)) d.levels[i] = state.GoalLevel(i);
+        if (HbFuel01 <= fuel0) GameLog.Write("화면 캡처 85: 연료 값을 더 올릴 수 없어 날아가는 연출이 찍히지 않습니다");
+        yield return Shot("85_fuel_fly", 0.3f);
+        yield return Shot("86_fuel_after", 1.0f);
+    }
+
+    // 글자 검사 (화면 캡처 때만): 키트 캔버스에 지금 보이는 글자들의 그려지는 범위를 계산해,
+    // 서로 겹치거나 화면 밖으로 나가는 것을 게임 로그에 적는다. 글자 크기 '크게'에서 잘리는 곳을 찾는 데 쓴다.
+    void HbFontAudit(string shot)
+    {
+        int found = 0;
+        var rects = new System.Collections.Generic.List<Rect>();
+        var names = new System.Collections.Generic.List<string>();
+        var corners = new Vector3[2];
+        foreach (var cv in FindObjectsByType<Canvas>())
+        {
+            if (!cv.isRootCanvas || !cv.name.StartsWith("Hb", StringComparison.Ordinal)) continue;
+            rects.Clear(); names.Clear();
+            foreach (var t in cv.GetComponentsInChildren<UnityEngine.UI.Text>(false))
+            {
+                if (!t.enabled || string.IsNullOrEmpty(t.text) || t.color.a < 0.05f) continue;
+                float alpha = 1f;
+                foreach (var g in t.GetComponentsInParent<CanvasGroup>()) alpha *= g.alpha;
+                if (alpha < 0.05f) continue;
+                Rect r = t.rectTransform.rect;
+                bool wrap = t.horizontalOverflow == HorizontalWrapMode.Wrap;
+                float pw = wrap ? Mathf.Min(t.preferredWidth, r.width) : t.preferredWidth;
+                float ph = t.preferredHeight * 0.8f;   // 줄 간격 여백을 뺀 글자 높이쯤
+                int al = (int)t.alignment;
+                float hx = (al % 3) * 0.5f, vy = 1f - (al / 3) * 0.5f;
+                float x0 = Mathf.Lerp(r.xMin, r.xMax - pw, hx), y0 = Mathf.Lerp(r.yMin, r.yMax - ph, vy);
+                corners[0] = t.rectTransform.TransformPoint(new Vector3(x0, y0, 0f));
+                corners[1] = t.rectTransform.TransformPoint(new Vector3(x0 + pw, y0 + ph, 0f));
+                var sr = Rect.MinMaxRect(corners[0].x, corners[0].y, corners[1].x, corners[1].y);
+                string path = cv.name + "/…/" + (t.transform.parent != null ? t.transform.parent.name + "/" : "") + t.name + " \"" + (t.text.Length > 14 ? t.text.Substring(0, 14) + "…" : t.text) + "\"";
+                if (sr.xMin < -2f || sr.yMin < -2f || sr.xMax > Screen.width + 2f || sr.yMax > Screen.height + 2f)
+                {
+                    found++;
+                    GameLog.Write("글자 검사 [" + shot + "] 화면 밖: " + path);
+                }
+                rects.Add(sr); names.Add(path);
+            }
+            for (int a = 0; a < rects.Count; a++)
+            {
+                for (int b = a + 1; b < rects.Count; b++)
+                {
+                    float ox = Mathf.Min(rects[a].xMax, rects[b].xMax) - Mathf.Max(rects[a].xMin, rects[b].xMin);
+                    float oy = Mathf.Min(rects[a].yMax, rects[b].yMax) - Mathf.Max(rects[a].yMin, rects[b].yMin);
+                    if (ox < 4f || oy < 4f) continue;
+                    found++;
+                    if (found <= 24) GameLog.Write("글자 검사 [" + shot + "] 겹침 " + Mathf.RoundToInt(ox) + "x" + Mathf.RoundToInt(oy) + "px: " + names[a] + "  ×  " + names[b]);
+                }
+            }
+        }
+        GameLog.Write("글자 검사 [" + shot + "] 끝: 의심 " + found + "건 (글자 배수 " + HbTheme.FontScale + ", 화면 " + Screen.width + "x" + Screen.height + ")");
     }
 
     // 카메라가 한 지점을 보게 한다 (캡처용)

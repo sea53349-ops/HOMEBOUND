@@ -36,6 +36,7 @@ public partial class GameManager
         public float age, warn, radius;
         public bool erupt;      // false: 유성, true: 분출
         public bool done;       // 충돌·분출이 끝나고 잔상만 남은 상태
+        public bool meteorSent; // 이 낙하 지점으로 운석을 떨어뜨렸는지 (HazardFx.cs)
     }
     readonly List<HazardStrike> hazardStrikes = new List<HazardStrike>();
     readonly Stack<HazardStrike> hazardPool = new Stack<HazardStrike>();
@@ -62,13 +63,14 @@ public partial class GameManager
 
     void BuildHazardBanner(Transform H)
     {
-        hazardBg = MakePanel(H, new Vector2(0, 330), new Vector2(620, 64), new Vector2(0.5f, 0.5f));
+        // 두 줄: 이름·남은 시간·피하는 법 / 무슨 일이 일어나는지 (예전 한 줄은 설명이 너무 짧았다)
+        hazardBg = MakePanel(H, new Vector2(0, 322), new Vector2(900, 88), new Vector2(0.5f, 0.5f));
         hazardBg.color = new Color(0.35f, 0.05f, 0.03f, 0.82f);
         hazardBg.raycastTarget = false;
         hazardBg.gameObject.SetActive(false);
         hazardText = MakeText(H, 24, TextAnchor.MiddleCenter);
         hazardText.supportRichText = true;
-        Place(hazardText.rectTransform, new Vector2(0, 330), new Vector2(900, 64), new Vector2(0.5f, 0.5f));
+        Place(hazardText.rectTransform, new Vector2(0, 322), new Vector2(1000, 88), new Vector2(0.5f, 0.5f));
         hazardText.gameObject.SetActive(false);
     }
 
@@ -76,6 +78,7 @@ public partial class GameManager
     void ResetHazard()
     {
         EndHazardEffects();
+        ClearMeteors();   // 박혀 있던 운석도 치운다 (HazardFx.cs)
         hazardPhase = HazardPhase.Idle;
         hazardWait = -1f;
         hazardT = 0f;
@@ -92,6 +95,7 @@ public partial class GameManager
             hazardFogSaved = false;
         }
         if (hazardBeamsHidden) SetBeamsVisible(true);
+        HideBlizzardFx();
         for (int i = hazardStrikes.Count - 1; i >= 0; i--) RetireStrike(i);
     }
 
@@ -117,6 +121,7 @@ public partial class GameManager
     void UpdateHazard(float dt)
     {
         if (hazardHitCooldown > 0f) hazardHitCooldown -= dt;
+        UpdateMeteors(dt);   // 떨어진 운석은 재해가 끝난 뒤에도 식고 가라앉을 때까지 남는다 (HazardFx.cs)
         int kind = HazardKind;
 
         if (hazardPhase == HazardPhase.Idle)
@@ -129,6 +134,7 @@ public partial class GameManager
             hazardT = Balance.HazardWarnSeconds;
             Sfx.Play("scan_cooldown");
             if (novaCur == null && novaQueue.Count == 0) NovaSayNow(Balance.HazardWarnLines[kind], 4f);   // 다른 대사 중이면 끼어들지 않는다
+            HazardIntro(kind);   // 처음 만나면 무엇이 일어나고 어떻게 피하는지 크게 알린다 (HazardFx.cs)
             GameLog.Write("재해 경고: " + Balance.HazardNames[kind]);
         }
 
@@ -136,7 +142,7 @@ public partial class GameManager
         {
             hazardT -= dt;
             ShowHazardBanner("<color=#ffd76a><b>" + Balance.HazardNames[kind] + " 접근</b></color>  " + Mathf.CeilToInt(Mathf.Max(0f, hazardT)) + "초  ·  "
-                             + Balance.HazardTips[kind]);
+                             + Balance.HazardTips[kind] + "\n<size=19><color=#ffd2c8>" + Balance.HazardEffects[kind] + "</color></size>");
             if (hazardT > 0f) return;
             hazardPhase = HazardPhase.Active;
             hazardT = Balance.HazardDuration[kind];
@@ -156,9 +162,10 @@ public partial class GameManager
         bool safe = InHazardSafeZone();
         float left = Mathf.Max(0f, hazardT);
         ShowHazardBanner("<color=#ff8a70><b>" + Balance.HazardNames[kind] + "</b></color>  " + Mathf.CeilToInt(left) + "초  ·  "
-                         + (safe ? "<color=#9be29b>안전 구역</color>" : Balance.HazardTips[kind]));
+                         + (safe ? "<color=#9be29b>안전 구역</color>" : Balance.HazardTips[kind])
+                         + "\n<size=19><color=#ffd2c8>" + (safe ? Balance.HazardAvoid[kind] : Balance.HazardEffects[kind]) + "</color></size>");
 
-        if (kind == 0) UpdateStrikeSpawns(dt, false, safe);
+        if (kind == 0) { UpdateStrikeSpawns(dt, false, safe); if (hazardT > 0f) UpdateSkyMeteors(dt); }
         else if (kind == 1) UpdateBlizzard(dt, left);
         else if (kind == 2) UpdateDischarge(dt);
         else UpdateStrikeSpawns(dt, true, safe);
@@ -181,6 +188,7 @@ public partial class GameManager
         float k = Mathf.Clamp01(Mathf.Min((total - left) / 2.5f, left / 2.5f));   // 2.5초에 걸쳐 짙어지고 걷힌다
         RenderSettings.fogDensity = Mathf.Lerp(hazardFogDensity, Balance.BlizzardFogDensity, k);
         RenderSettings.fogColor = Color.Lerp(hazardFogColor, new Color(0.86f, 0.9f, 0.95f), k * 0.8f);
+        UpdateBlizzardFx(k);   // 날리는 눈발 + 눈바람 판 (HazardFx.cs)
     }
 
     // 방전 폭풍: 주변 땅에 방전 고리가 번쩍인다 (스캔과 빛 기둥은 꺼져 있다)
@@ -191,7 +199,15 @@ public partial class GameManager
         hazardSpawnT = Random.Range(0.25f, 0.6f);
         Vector2 off = Random.insideUnitCircle * 16f;
         float x = probe.position.x + off.x, z = probe.position.z + off.y;
-        SpawnPing(new Vector3(x, SurfaceY(x, z), z), Random.Range(1.5f, 4f), true);
+        var at = new Vector3(x, SurfaceY(x, z), z);
+        SpawnPing(at, Random.Range(1.5f, 4f), true);
+        // 셋 중 하나꼴로 하늘에서 번개가 내리친다 (피해 없음)
+        if (Random.value < 0.4f)
+        {
+            SpawnLightning(at);
+            float d = Dist(probe.position, at);
+            if (d < 20f) shakeT = Mathf.Max(shakeT, 0.12f);
+        }
     }
 
     // 유성 낙하 지점·분출 균열을 플레이어 근처에 만든다 (안전 구역 안에 있으면 만들지 않는다)
@@ -229,7 +245,7 @@ public partial class GameManager
             ringGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);   // 땅에 눕힌다
             ringGo.AddComponent<MeshFilter>().sharedMesh = QuadMesh();
             s.ring = ringGo.AddComponent<MeshRenderer>();
-            s.ring.sharedMaterial = PingMat("Art/VFX/fx_mine_ring_v2.png");
+            s.ring.sharedMaterial = VfxAdditiveMat(VfxHazardTex, PingMat("Art/VFX/fx_mine_ring_v2.png"));   // 경고 홀로그램 링 (없으면 예전 고리)
             s.ring.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             s.ring.receiveShadows = false;
             var lineGo = new GameObject("Line");
@@ -245,7 +261,8 @@ public partial class GameManager
         s.age = 0f;
         s.erupt = erupt;
         s.done = false;
-        s.warn = erupt ? Balance.EruptWarnSeconds : Balance.MeteorWarnSeconds;
+        s.meteorSent = false;
+        s.warn =erupt ? Balance.EruptWarnSeconds : Balance.MeteorWarnSeconds;
         s.radius = erupt ? Balance.EruptRadius : Balance.MeteorRadius;
         s.go.transform.position = at + Vector3.up * 0.08f;
         s.line.enabled = false;
@@ -278,32 +295,26 @@ public partial class GameManager
                 float bright = (0.9f + 1.6f * k) * blink;
                 SetStrikeRing(s, s.radius * (s.erupt ? 0.5f + 0.5f * k : 1f), hot * bright, 1f);
 
-                // 유성: 마지막 0.7초 동안 하늘에서 줄기가 내려온다
-                if (!s.erupt && s.age > s.warn - 0.7f)
+                // 유성: 실제 바위에 불덩이를 입힌 운석이 하늘에서 떨어져 경고 원이 끝나는 순간 닿는다 (HazardFx.cs)
+                if (!s.erupt && !s.meteorSent && s.age >= s.warn - MeteorFallTime)
                 {
-                    float f = Mathf.Clamp01((s.age - (s.warn - 0.7f)) / 0.7f);
-                    Vector3 sky = s.pos + new Vector3(14f, 38f, 9f);
-                    Vector3 head = Vector3.Lerp(sky, s.pos, f);
-                    s.line.enabled = true;
-                    s.line.SetPosition(0, Vector3.Lerp(sky, head, 0.6f));
-                    s.line.SetPosition(1, head);
-                    s.line.startWidth = 0.1f;
-                    s.line.endWidth = 0.7f;
-                    s.line.startColor = new Color(1f, 0.6f, 0.2f, 0f);
-                    s.line.endColor = new Color(1f, 0.85f, 0.5f, 1f);
+                    s.meteorSent = true;
+                    SpawnMeteor(s.pos, s.warn - s.age);
                 }
+                if (s.erupt) EruptWarnEmbers(s.pos, k);   // 분출 직전 균열에서 열기 불티
 
                 if (s.age < s.warn) continue;
                 s.done = true;
                 s.age = 0f;
                 StrikeImpact(s, safe);
+                if (s.erupt) SpawnLavaFountain(s.pos, s.radius);   // 용암 분수 + 튀는 용암 방울 (HazardFx.cs)
                 continue;
             }
 
-            // 잔상: 원이 퍼지며 사라지고, 분출은 불기둥이 솟았다 꺼진다
+            // 잔상: 원이 퍼지며 사라지고, 분출은 불기둥이 솟았다 꺼진다 (용암 분수 그림이 없을 때만 예전 선 기둥)
             float t = Mathf.Clamp01(s.age / HazardAfterglow);
             SetStrikeRing(s, s.radius * (1f + 0.5f * t), hot * 2.2f, 1f - t);
-            if (s.erupt)
+            if (s.erupt && VfxAdditiveMat(FxLavaFountainTex, null) == null)
             {
                 s.line.enabled = true;
                 s.line.SetPosition(0, s.pos);

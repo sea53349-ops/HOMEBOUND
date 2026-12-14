@@ -52,6 +52,11 @@ public partial class GameManager
         int hit = Mathf.Clamp(Mathf.RoundToInt(Mathf.Clamp01(t.progress) * HbMineSeconds(t) / HbSwingPeriod + 0.5f), 1, total - 1);
         Transform ore = t.revealT < 0f ? t.t : null;   // 솟아오르는 중인 광물은 크기를 건드리지 않는다
         if (ore != null) { hbSquashDep = t; hbSquashUntil = Time.unscaledTime + 0.14f; }
+        // 좋은 도구일수록 흔들림·찌그러짐·불꽃이 세다 (낡은 곡괭이 = 기본값)
+        float pw = ToolPower;
+        HomeboundUiBridge.MineShake = 0.06f * pw;
+        HomeboundUiBridge.MineSquash = Mathf.Min(1.5f, 1.1f * pw);
+        HomeboundUiBridge.MineSparks = Mathf.RoundToInt(7 * pw);
         HomeboundUiBridge.OnMineHit(ore, t.pos + Vector3.up * 0.5f, HbOreColor(t.ore), hit, total);
     }
 

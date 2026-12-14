@@ -550,6 +550,8 @@ public static class Sfx
             case "pick_hit": return 0.85f;     // 채굴 타격은 게임의 중심 손맛이라 가장 크게
             case "pick_hit_b": return 0.85f;
             case "pick_miss": return 0.35f;
+            case "rock_impact": case "rock_impact_b": return 0.55f;   // 타격음 아래에 깔리는 묵직한 바위 소리 (VARCO)
+            case "drill_hit": return 0.6f;                              // 채굴 드릴이 파고드는 소리 (VARCO)
             case "scan_fire": return 0.6f;
             case "scan_find": return 0.75f;
             case "scan_cooldown": return 0.45f;

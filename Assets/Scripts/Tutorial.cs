@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -12,7 +13,7 @@ public partial class GameManager
         "<b>E</b>를 누르면 주변의 광물 매장지가 드러납니다.",
         "광물 가까이 가서 <b>좌클릭</b>을 누르고 있으면 캐져요. 캔 광석은 화물칸에 쌓입니다.",
         "행성 중앙(착륙 지점)에서 <b>B</b>를 누르세요. 같은 행성 광석 5개가 필요합니다.",
-        "기지 근처에서 <b>F</b>를 누르면 화물이 창고에 들어가고 강화 창이 열립니다.",
+        "기지 근처에서 기지에 커서를 맞추고 <b>F</b>를 누르면 화물이 창고에 들어가고 강화 창이 열립니다.",
         "강화 창에서 칸을 <b>클릭</b>하거나 <b>↑↓</b>로 고르고 <b>Enter</b>로 강화하세요.",
     };
     // 단계 대사: 노바가 말하며 단계를 알려 준다 (카드 문구와 같은 행동을 가리킨다)
@@ -176,8 +177,51 @@ public partial class GameManager
         return Mathf.Max(y0, y1) >= b.min.y && Mathf.Min(y0, y1) <= b.max.y;
     }
 
-    bool AimingAtBase() => AimHitsMeshes(baseRoot);
-    bool AimingAtParked() => parkedProbe != null && AimHitsMeshes(parkedProbe.transform);
+    // 조준 대상: 0 없음, 1 탐사기지, 2 세워 둔 탐사선.
+    // 예전에는 둘 다 '모델 전체를 감싼 원기둥'으로 쟀다. 기지 원기둥이 커서 바로 옆에 세운 탐사선까지 덮어,
+    // 탐사선을 누르려 해도 기지가 눌리곤 했다. 이제 실제 모델 면(메시 충돌체)에 광선을 쏘아 가장 가까운 쪽을 고른다.
+    readonly HashSet<MeshFilter> aimColliderDone = new HashSet<MeshFilter>();
+    readonly List<MeshFilter> aimFilterBuf = new List<MeshFilter>();
+    int aimFrame = -1, aimTarget;
+
+    void EnsureAimColliders(Transform root)
+    {
+        if (root == null) return;
+        root.GetComponentsInChildren(true, aimFilterBuf);
+        foreach (var mf in aimFilterBuf)
+        {
+            if (mf.sharedMesh == null || !aimColliderDone.Add(mf)) continue;
+            if (aimColliderDone.Count > 4000) { aimColliderDone.RemoveWhere(x => x == null); }   // 지워진 기지·탐사선 항목 정리
+            if (mf.GetComponent<Collider>() != null) continue;
+            var mc = mf.gameObject.AddComponent<MeshCollider>();
+            mc.sharedMesh = mf.sharedMesh;
+        }
+    }
+
+    int AimTarget()
+    {
+        if (aimFrame == Time.frameCount) return aimTarget;
+        aimFrame = Time.frameCount;
+        aimTarget = 0;
+        if (cam == null) return 0;
+        Transform baseT = baseRoot, shipT = parkedProbe != null ? parkedProbe.transform : null;
+        EnsureAimColliders(baseT);
+        EnsureAimColliders(shipT);
+        Vector3 sp = Cursor.lockState == CursorLockMode.Locked
+            ? new Vector3(Screen.width * 0.5f, Screen.height * 0.5f, 0f) : Input.mousePosition;
+        var hits = Physics.RaycastAll(cam.ScreenPointToRay(sp), AimMaxDist, ~0, QueryTriggerInteraction.Collide);
+        float best = float.MaxValue;
+        foreach (var h in hits)
+        {
+            if (h.distance >= best) continue;
+            if (shipT != null && h.transform.IsChildOf(shipT)) { best = h.distance; aimTarget = 2; }
+            else if (baseT != null && h.transform.IsChildOf(baseT)) { best = h.distance; aimTarget = 1; }
+        }
+        return aimTarget;
+    }
+
+    bool AimingAtBase() => AimTarget() == 1;
+    bool AimingAtParked() => parkedProbe != null && AimTarget() == 2;
     bool BaseTargeted() => AtBase() && AimingAtBase();
 
     // 기지 근처에서, 커서가 기지 위에 있을 때만 보이고, 커서를 따라간다 (화면 밖으로 나가지 않게 가장자리에서 멈춘다)

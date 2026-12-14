@@ -129,7 +129,8 @@ public static class Balance
         new StageDef { title = "1단계 첫 착륙",   goal = "기지를 세우고 청색 결정 {0}개 채굴",              ore = 0,  oreAmount = 200, probeLevel = 0 },
         new StageDef { title = "2단계 얼음 탐사", goal = "금빛 광석 {0}개 채굴, 탐사선 Lv 3",              ore = 1,  oreAmount = 1200, probeLevel = 3 },
         new StageDef { title = "3단계 결정 채집", goal = "보라 성운 결정 {0}개 채굴, 탐사선 Lv 6",               ore = 2,  oreAmount = 3000, probeLevel = 6 },
-        new StageDef { title = "4단계 기지 완성", goal = "행성 4곳에 탐사기지, 기지/탐사선 강화 Lv {0}",                  ore = -1, oreAmount = 0,  probeLevel = 0 },
+        // 4단계에도 용암 결정 채굴을 넣는다: 예전에는 용암을 직접 캘 목표가 없어 시추 설비만 세우고 넘어가는 경우가 많았다 (시추량은 단계 목표에 들어가지 않는다)
+        new StageDef { title = "4단계 기지 완성", goal = "용암 결정 {0}개 채굴, 행성 4곳에 탐사기지, 기지/탐사선 강화 Lv {1}", ore = 3, oreAmount = 600,  probeLevel = 0 },
     };
 
     // 업그레이드 순서: 앞 6개(ProbeUpgradeCount)가 탐사선, 그 뒤는 기지 쪽. 세이브의 levels 배열 순서와 같으므로 중간에 끼워 넣지 않는다
@@ -170,6 +171,24 @@ public static class Balance
     public const int RewardMineSpeed = 5;      // '채굴 속도' 보상 번호 (GameState.MineTime)
     public const int RewardRemovedSpeed = 4;   // 삭제한 '추진 강화' 보상 번호
 
+    // 채굴 도구: 채굴 팔 레벨에 따라 바뀐다 (minLevel 이상이면 그 도구). 모델은 StreamingAssets/Models
+    public struct MiningToolDef { public int minLevel; public string name; public string model; public Vector3 fixRot; public bool drill; }   // fixRot: 모델 방향 보정. drill: 휘두르지 않고 앞으로 밀며 떤다
+    public static readonly MiningToolDef[] MiningTools =
+    {
+        // 낡은 도구에서 시작해 마지막엔 드릴: 강화할수록 손에 든 것이 좋아지는 게 보이게
+        new MiningToolDef { minLevel = 0,  name = "낡은 곡괭이",      model = "Models/pickaxe_old.glb" },
+        new MiningToolDef { minLevel = 4,  name = "유압 곡괭이",      model = "Models/pickaxe_hydraulic.glb", fixRot = new Vector3(0, 90, 0) },   // 머리가 Z축으로 놓인 모델
+        new MiningToolDef { minLevel = 8,  name = "플라즈마 곡괭이",  model = "Models/pickaxe_plasma.glb", fixRot = new Vector3(0, 180, 0) },   // 뾰족한 날이 반대쪽
+        new MiningToolDef { minLevel = 12, name = "항성핵 곡괭이",    model = "Models/pickaxe_starcore.glb", fixRot = new Vector3(0, 90, 0) },   // 머리가 Z축으로 놓인 모델
+        new MiningToolDef { minLevel = 16, name = "채굴 드릴",        model = "Models/mining_drill.glb", drill = true, fixRot = new Vector3(0, -8, 0) },   // 날 끝이 +Z(앞), 조준점 쪽으로 조금 돌린다
+    };
+    public static int MiningToolAt(int miningLevel)
+    {
+        int t = 0;
+        for (int k = 0; k < MiningTools.Length; k++) if (miningLevel >= MiningTools[k].minLevel) t = k;
+        return t;
+    }
+
     public struct UpgradeDef
     {
         public string name;
@@ -190,6 +209,10 @@ public static class Balance
         // 표를 넘은 레벨의 비용은 표의 마지막 광물로, 마지막 칸 × InfiniteCostGrowth^(넘은 레벨)
         public bool infinite;
         public double costGrowth;          // 무한 업그레이드: 레벨마다 비용 배율 (0이면 1.55)
+        // 회차별 최대 레벨 (예: 채굴 팔 1회차 8 → 2회차 16). 있으면 이번 회차 최대가 곧 귀환 목표 레벨이 된다. 마지막 칸은 그 뒤 회차에도 쓴다
+        public int[] capByRun;
+        // 회차별 비용 배율 (회차 배율 ExpeditionCostMul에 더 곱한다). 마지막 칸은 그 뒤 회차에도 쓴다
+        public double[] runCostMul;
     }
 
     // 회차 배율 (인크리멘탈): 1회차 K → 2회차 수백 K → 3회차 M → 4회차 B
@@ -210,6 +233,22 @@ public static class Balance
         "스캔이 먹통이 됩니다",
         "달아오른 균열을 피하세요",
     };
+    // 재해 안내 (경고 띠 둘째 줄과 처음 만났을 때의 큰 안내): 무슨 일이 일어나는지
+    public static readonly string[] HazardEffects =
+    {
+        "하늘에서 운석이 떨어집니다. 맞으면 화물 10%를 잃습니다",
+        "앞이 하얗게 막히고, 이동 속도가 40% 느려집니다",
+        "번개가 내리치고, 스캔이 먹통이 되며 광물 빛 기둥이 꺼집니다",
+        "땅의 균열이 달아올랐다가 용암이 솟습니다. 휩쓸리면 화물 20%를 잃고 튕겨 나갑니다",
+    };
+    // 어떻게 피하는지
+    public static readonly string[] HazardAvoid =
+    {
+        "땅에 붉은 원이 뜨면 원 밖으로 피하세요 · 기지와 탐사선 근처는 안전합니다",
+        "기지나 탐사선 근처로 가면 느려지지 않습니다 · 끝날 때까지 기다려도 됩니다",
+        "화물에는 피해가 없습니다 · 미리 찾아 둔 광물을 캐며 기다리세요",
+        "주황색으로 달아오른 원을 밟지 마세요 · 기지와 탐사선 근처는 안전합니다",
+    };
     public static readonly string[] HazardWarnLines =
     {
         "유성우가 와요! 땅에 붉은 원이 뜨면 그 밖으로 나가요. 기지 근처는 안전해요.",
@@ -218,7 +257,7 @@ public static class Balance
         "땅이 끓어요. 달아오른 균열은 곧 터져요. 밟지 말고 돌아가요.",
     };
     public static readonly float[] HazardDuration = { 20f, 20f, 20f, 25f };   // 재해가 이어지는 시간 (초)
-    public const float HazardMinGap = 90f, HazardMaxGap = 150f;   // 재해 사이 간격 (초)
+    public const float HazardMinGap = 60f, HazardMaxGap = 100f;   // 재해 사이 간격 (초). 예전 90~150초는 기다리는 시간이 길었다
     public const float HazardWarnSeconds = 10f;                   // 시작 전 경고 시간
     public const float HazardSafeMargin = 6f;                     // 기지 상호작용 거리 + 이만큼까지 안전 구역
     public const float HazardHitCooldown = 1.5f;                  // 한 번 맞은 뒤 다시 맞지 않는 시간
@@ -300,8 +339,12 @@ public static class Balance
                          tierOre = new[] { G, G, G, V, V, V, L, L }, tierCost = new double[] { 60, 90, 120, 40, 55, 75, 30, 40 } },
         new UpgradeDef { name = "광역 채굴", desc = "R: 일정 시간 범위 안 광물을 한꺼번에 채굴 (범위·지속 증가)", maxLevel = 20,  ore = G, hasPrereq = true, prereq = Up.Scanner, prereqLevel = 2, minExpedition = 3,
                          tierOre = new[] { G, G, G, V, V, V, L, L }, tierCost = new double[] { 60, 80, 110, 40, 56, 72, 30, 40 } },
-        new UpgradeDef { name = "채굴 팔",     desc = "채굴 속도 증가",             maxLevel = 8,  ore = B, hasPrereq = false,
-                         tierOre = new[] { B, B, G, G, V, V, L, L }, tierCost = new double[] { 25, 30, 15, 18, 8, 10, 8, 10 } , infinite = true, costGrowth = 1.5 },
+        // 채굴 팔: 무한 강화에서 최대 Lv16으로 바꿨다. 1회차엔 Lv8까지, 2회차에 Lv16까지 올려야 귀환할 수 있다 (2회차 마무리에 완성).
+        // 2회차 비용 ×15: 시뮬레이션에서 ×1이면 2회차 시작 7분 만에 Lv16이 되어, 귀환 직전(시작 약 16분 뒤)에 완성되게 늘렸다.
+        // 레벨에 따라 손에 든 도구가 바뀐다 (Balance.MiningTools)
+        new UpgradeDef { name = "채굴 팔",     desc = "채굴 속도 증가 (Lv4·8·12·16에서 새 도구, Lv16 드릴)", maxLevel = 16,  ore = B, hasPrereq = false,
+                         tierOre = new[] { B, B, G, G, V, V, L, L }, tierCost = new double[] { 25, 30, 15, 18, 8, 10, 8, 10 } , costGrowth = 1.5,
+                         capByRun = new[] { 8, 16 }, runCostMul = new double[] { 1, 15 } },
         // 화물칸: 1회차 목표 Lv12 (무한 강화). 용량은 30 × 1.35^Lv
         new UpgradeDef { name = "화물칸",      desc = "화물 용량 증가",  maxLevel = 12, ore = B, hasPrereq = false,
                          tierOre = new[] { B, B, G, G, V, V, L, L, L, L, L, L }, tierCost = new double[] { 30, 36, 18, 22, 10, 12, 10, 12, 14, 16, 18, 20 } , infinite = true, costGrowth = 1.5 },

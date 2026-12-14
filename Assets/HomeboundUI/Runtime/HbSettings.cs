@@ -6,7 +6,7 @@ using UnityEngine.UI;
 namespace HbUiKit
 {
     /// <summary>
-    /// 설정 화면: 전체 소리, 마우스 감도, 화면 모드, 해상도, 화면 흔들림, 채굴 타이밍, 광물 모양 표시, 조작 키 바꾸기(HbKeys 화면을 엽니다).
+    /// 설정 화면: 전체 소리, 마우스 감도, 화면 모드, 해상도, 화면 흔들림, 채굴 타이밍, 광물 모양 표시, 글자 크기, 조작 키 바꾸기(HbKeys 화면을 엽니다).
     /// 값은 PlayerPrefs 에 저장되고, 게임을 켤 때 HbSettings.Load() 한 번이면 다시 적용됩니다.
     ///
     ///   HbSettings.Load();                       // 게임 시작 시 한 번
@@ -25,6 +25,8 @@ namespace HbUiKit
         public static string LabelShake = "화면 흔들림";
         public static string LabelTiming = "채굴 타이밍";
         public static string LabelShapes = "광물 모양 표시";
+        public static string LabelFont = "글자 크기";
+        public static string TextFontNormal = "보통", TextFontLarge = "크게";
         public static string TextOn = "켬", TextOff = "끔";
         public static string LabelKeys = "조작 키 바꾸기";
         public static string LabelClose = "닫기";
@@ -59,11 +61,14 @@ namespace HbUiKit
         public static bool TimingEnabled { get { return timing; } }
         /// <summary>광물 아이콘에 모양 표시를 다는가(색 구분 보조).</summary>
         public static bool OreShapes { get { return shapes; } }
+        /// <summary>글자를 크게(1.2배) 쓰는가. 켜면 HbTheme 의 글자 크기 값이 커지고 HUD 가 새로 만들어집니다.</summary>
+        public static bool LargeText { get { return largeText; } }
 
         const string KeyVolume = "hb.settings.volume", KeySens = "hb.settings.sensitivity";
         const string KeyShake = "hb.settings.shake", KeyTiming = "hb.settings.timing", KeyShapes = "hb.settings.shapes";
+        const string KeyLargeText = "hb.settings.largetext";
         const float PanelW = 780f, RowW = 700f, RowH = 58f, RowGap = 10f;
-        const int RowCount = 9;
+        const int RowCount = 10, RowFont = 7;   // 줄 순서: 소리, 감도, 화면 모드, 해상도, 흔들림, 타이밍(게임 전용 줄), 광물 모양, 글자 크기, 조작 키, 닫기
 
         sealed class Row
         {
@@ -77,7 +82,7 @@ namespace HbUiKit
 
         static float volume = 0.8f, sensitivity = 1f;
         static bool fullscreen = true, loaded;
-        static bool shake = true, timing = true, shapes;
+        static bool shake = true, timing = true, shapes, largeText;
         static readonly List<Vector2Int> sizes = new List<Vector2Int>();
         static int sizeIndex;
 
@@ -102,8 +107,10 @@ namespace HbUiKit
             shake = PlayerPrefs.GetInt(KeyShake, 1) != 0;
             timing = PlayerPrefs.GetInt(KeyTiming, 1) != 0;
             shapes = PlayerPrefs.GetInt(KeyShapes, 0) != 0;
+            largeText = PlayerPrefs.GetInt(KeyLargeText, 0) != 0;
             PushVolume();
             PushToggles();
+            PushFont();
         }
 
         static void PushToggles()
@@ -116,6 +123,42 @@ namespace HbUiKit
         public static void SetShake(bool on) { shake = on; PlayerPrefs.SetInt(KeyShake, on ? 1 : 0); PushToggles(); Notify(); }
         public static void SetTiming(bool on) { timing = on; PlayerPrefs.SetInt(KeyTiming, on ? 1 : 0); PushToggles(); Notify(); }
         public static void SetOreShapes(bool on) { shapes = on; PlayerPrefs.SetInt(KeyShapes, on ? 1 : 0); PushToggles(); Notify(); }
+
+        /// <summary>
+        /// 글자 크기: 보통(false) / 크게(true, 1.2배). 저장하고 바로 적용합니다: HUD 는 새로 만들어지므로
+        /// 값을 다시 Set 해 주어야 하고(Changed 에서 처리하세요), 열려 있는 설정 화면은 새 크기로 다시 그립니다.
+        /// save 를 false 로 주면 PlayerPrefs 에 남기지 않습니다(화면 검수용).
+        /// </summary>
+        public static void SetLargeText(bool on, bool save = true)
+        {
+            largeText = on;
+            if (save) PlayerPrefs.SetInt(KeyLargeText, on ? 1 : 0);
+            PushFont();
+            if (visible && canvas != null) Redraw();
+            Notify();
+        }
+
+        // 글자 크기 배수를 테마에 넣고, 이미 만들어진 화면을 새 크기로 맞춥니다.
+        static void PushFont()
+        {
+            float scale = largeText ? HbTheme.FontScaleLarge : HbTheme.FontScaleNormal;
+            if (Mathf.Approximately(scale, HbTheme.FontScale)) return;
+            HbTheme.SetFontScale(scale);
+            HbScreenFx.RefreshFonts();
+            if (HbHud.IsBuilt) HbHud.Rebuild();   // 알림과 말풍선은 다음에 띄울 때 새 HUD 위에 다시 만들어집니다
+        }
+
+        // 열려 있는 설정 화면을 같은 줄을 고른 채로 다시 만듭니다(글자 크기를 바꿨을 때).
+        static void Redraw()
+        {
+            int keep = selected;
+            Action cb = onClosed;
+            Show(cb);
+            selected = Mathf.Clamp(keep, 0, RowCount - 1);
+            for (int i = 0; i < rows.Count; i++) { rows[i].sel = i == selected ? 1f : 0f; Apply(rows[i]); }
+            HbTween.KillOwner(group);
+            group.alpha = 1f;
+        }
 
         public static void SetVolume(float value01)
         {
@@ -196,7 +239,7 @@ namespace HbUiKit
             var title = HbUI.Label("title", panel.rt, Title, 38, HbTheme.Text, TextAnchor.MiddleCenter, true);
             HbUI.Place(title.rectTransform, HbUI.TC, HbUI.TC, new Vector2(0f, -24f), new Vector2(PanelW - 80f, 48f));
 
-            string[] labels = { LabelVolume, LabelSensitivity, LabelScreen, LabelResolution, LabelShake, CustomLabel ?? LabelTiming, LabelShapes, LabelKeys, LabelClose };
+            string[] labels = { LabelVolume, LabelSensitivity, LabelScreen, LabelResolution, LabelShake, CustomLabel ?? LabelTiming, LabelShapes, LabelFont, LabelKeys, LabelClose };
             for (int i = 0; i < RowCount; i++)
             {
                 var r = new Row();
@@ -204,7 +247,7 @@ namespace HbUiKit
                 r.rt = r.panel.rt;
                 HbUI.Place(r.rt, HbUI.TC, HbUI.TC, new Vector2(0f, -96f - i * (RowH + RowGap)), new Vector2(RowW, RowH));
                 bool close = i >= RowCount - 2; // 아래 두 줄(조작 키 바꾸기, 닫기)은 값이 없는 버튼입니다
-                r.label = HbUI.Label("label", r.rt, labels[i], 26, HbTheme.Text, close ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft, true);
+                r.label = HbUI.Label("label", r.rt, labels[i], HbTheme.Px(26), HbTheme.Text, close ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft, true);
                 if (close) HbUI.Fill(r.label.rectTransform);
                 else
                 {
@@ -314,6 +357,7 @@ namespace HbUiKit
                     }
                     break;
                 case 6: SetOreShapes(!shapes); break;
+                case RowFont: SetLargeText(!largeText); break;
                 default:
                     return;
             }
@@ -351,6 +395,7 @@ namespace HbUiKit
             rows[4].value.text = shake ? TextOn : TextOff;
             rows[5].value.text = CustomLabel != null ? (CustomValue != null ? CustomValue() : "") : (timing ? TextOn : TextOff);
             rows[6].value.text = shapes ? TextOn : TextOff;
+            rows[RowFont].value.text = largeText ? TextFontLarge : TextFontNormal;
         }
 
         static void Tick(float dt)
@@ -423,7 +468,7 @@ namespace HbUiKit
             selected = 0; visible = false; loaded = false;
             showFrame = -1; sizeIndex = 0;
             volume = 0.8f; sensitivity = 1f; fullscreen = true;
-            shake = true; timing = true; shapes = false;
+            shake = true; timing = true; shapes = false; largeText = false;
             ApplyVolume = null; ApplyScreen = true; Changed = null;
             CustomLabel = null; CustomValue = null; CustomAdjust = null;
         }

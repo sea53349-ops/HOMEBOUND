@@ -68,7 +68,9 @@ namespace HbUiKit
             new Color32(178, 120, 255, 255), new Color32(255, 120, 70, 255)
         };
 
-        const float HeadH = 74f, FootH = 78f, GroupH = 34f, RowGap = 6f;
+        const float HeadH = 74f, GroupH = 34f, RowGap = 6f;
+        // 아래 설명 칸의 높이. 글자 크기 '크게'에서는 세 줄 설명(설명 + 효과)이 패널 아래로 넘치지 않게 넓힙니다(줄 높이는 그만큼 줄어듭니다).
+        static float FootH { get { return HbTheme.FontScale > 1f ? 128f : 78f; } }
 
         sealed class Row
         {

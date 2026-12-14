@@ -123,6 +123,7 @@ public class GameState
     {
         if (i == (int)Balance.Up.BaseEvolve) return EvolveCap;
         var d = Balance.Upgrades[i];
+        if (d.capByRun != null) return MaxLevelNow(i);
         if (!d.infinite) return Math.Min(d.maxLevel, Balance.FixedGoalLevel);
         return d.maxLevel + Balance.GoalLevelsPerRun * (Math.Max(1, Data.expedition) - 1);
     }
@@ -205,7 +206,7 @@ public class GameState
     public bool StageDone(int s)
     {
         // 마지막 단계: 4행성 기지 + 다음 기지/탐사선 강화 Lv 3까지 해야 끝난다 (4단계 목표 문구와 같은 조건) (기지만 세우면 1분 만에 끝났다)
-        if (s == Balance.Stages.Length - 1) return BasesBuilt >= Balance.Planets.Length && Level(Balance.Up.BaseEvolve) >= FinalBaseLevel;
+        if (s == Balance.Stages.Length - 1) return BasesBuilt >= Balance.Planets.Length && Level(Balance.Up.BaseEvolve) >= FinalBaseLevel && FinalOreMet;
         var st = Balance.Stages[s];
         // 1단계는 첫 기지 건설까지 목표에 넣는다 (B 키를 모르면 제출·업그레이드를 못 해서 2단계에서 막혔다)
         if (s == 0 && !IsBaseBuilt(0)) return false;
@@ -223,6 +224,10 @@ public class GameState
     // 자유 탐사 중인지: 마지막 엔딩을 본 뒤의 회차
     public bool IsFreeRun => Data.finalSeen && Data.expedition > Balance.FinalExpedition;
     public double StageGoal(int s) => Math.Round(Balance.Stages[s].oreAmount * ExpScale);
+    // 마지막 단계의 용암 결정 채굴 목표 (직접 캔 양만 센다. 시추 설비는 넣지 않는다)
+    int FinalStage => Balance.Stages.Length - 1;
+    public bool FinalOreMet => Balance.Stages[FinalStage].ore < 0 || Data.mined[Balance.Stages[FinalStage].ore] >= StageGoal(FinalStage);
+    public double FinalOreFrac => Balance.Stages[FinalStage].ore < 0 ? 1.0 : Math.Min(1.0, Data.mined[Balance.Stages[FinalStage].ore] / Math.Max(1, StageGoal(FinalStage)));
     public bool IsFinalExpedition => Data.expedition >= Balance.FinalExpedition;
 
     // 연료(에너지) 진행률 0~1: 단계 진행 80% + 업그레이드 목표 진행 20%. 두 조건이 모두 끝나야(귀환 가능) 1이 된다.
@@ -236,7 +241,7 @@ public class GameState
             {
                 double f;
                 if (s == Balance.Stages.Length - 1)
-                    f = 0.5 * Math.Min(1.0, BasesBuilt / (double)Balance.Planets.Length) + 0.5 * Math.Min(1.0, Level(Balance.Up.BaseEvolve) / (double)FinalBaseLevel);
+                    f = (Math.Min(1.0, BasesBuilt / (double)Balance.Planets.Length) + Math.Min(1.0, Level(Balance.Up.BaseEvolve) / (double)FinalBaseLevel) + FinalOreFrac) / 3.0;
                 else
                 {
                     var st = Balance.Stages[s];
@@ -283,7 +288,7 @@ public class GameState
             need += goal - start;
             got += Math.Max(0, Math.Min(Data.levels[i], goal) - start);
         }
-        sum += need > 0 ? got / need : 1.0;
+        sum += 0.5 * (need > 0 ? got / need : 1.0) + 0.5 * FinalOreFrac;   // 4번째 행성: 강화 절반 + 용암 결정 채굴 절반
         double p = sum / 4.0;
         if (CurrentStage < Balance.Stages.Length || !AllGoalsMet) p = Math.Min(p, 0.99);
         return p;
@@ -343,8 +348,18 @@ public class GameState
     }
 
     // 최대 레벨: 무한 업그레이드는 최대가 없다
-    public bool IsMaxed(int i) => !Balance.Upgrades[i].infinite
-                                  && Data.levels[i] >= (i == (int)Balance.Up.BaseEvolve ? EvolveCap : Balance.Upgrades[i].maxLevel);
+    public bool IsMaxed(int i) => !Balance.Upgrades[i].infinite && Data.levels[i] >= MaxLevelNow(i);
+    // 이번 회차에 올릴 수 있는 최대 레벨 (기지/탐사선 강화와 회차별 상한이 있는 강화는 회차마다 다르다)
+    public int MaxLevelNow(int i)
+    {
+        if (i == (int)Balance.Up.BaseEvolve) return EvolveCap;
+        var d = Balance.Upgrades[i];
+        if (d.capByRun != null && d.capByRun.Length > 0)
+            return Math.Min(d.maxLevel, d.capByRun[Mathf.Clamp(Data.expedition - 1, 0, d.capByRun.Length - 1)]);
+        return d.maxLevel;
+    }
+    // 이번 회차 최대가 마지막 최대보다 낮은지 (다음 회차에 더 올릴 수 있다)
+    public bool IsRunCapped(int i) => !Balance.Upgrades[i].infinite && MaxLevelNow(i) < Balance.Upgrades[i].maxLevel;
     // 목표 레벨(귀환 조건)에 닿았는지: 무한 업그레이드도 예전 최대 레벨까지는 올려야 한다
     public bool IsGoalMet(int i) => Data.levels[i] >= GoalLevel(i);
 
@@ -386,6 +401,8 @@ public class GameState
                 * Math.Pow(g, lv) * Balance.CostScale * CostExpScale;
         }
         else c = def.baseCost * Math.Pow(def.growth, lv) * Balance.CostScale * CostExpScale;
+        if (def.runCostMul != null && def.runCostMul.Length > 0)
+            c *= def.runCostMul[Mathf.Clamp(Data.expedition - 1, 0, def.runCostMul.Length - 1)];
         // 이번 회차 목표를 넘은 무한 강화: 넘은 레벨마다 ×3 (다음 회차에는 목표가 3레벨 오르므로 다시 제값이 된다)
         if (def.infinite && lv >= GoalLevel(i)) c *= Math.Pow(Balance.OverGoalCostMul, lv - GoalLevel(i) + 1);
         // 1회차에만: 금색 이상 광석으로 사는 강화는 더 비싸다 (2~4회차는 원래 비용)
@@ -477,8 +494,10 @@ public class GameState
     {
         get
         {
-            float t = Mathf.Max(0.25f, 1.6f - 0.17f * Capped(Balance.Up.Mining));
-            t *= Mathf.Pow(0.93f, Over(Balance.Up.Mining));
+            // 채굴 팔: Lv8까지 0.25초로 빨라지고, Lv9~16은 레벨마다 7%씩 더 빨라진다 (최대 Lv16)
+            int ml = Level(Balance.Up.Mining);
+            float t = Mathf.Max(0.25f, 1.6f - 0.17f * Mathf.Min(ml, 8));
+            t *= Mathf.Pow(0.93f, Mathf.Max(0, ml - 8));
             t *= Mathf.Pow(0.9f, Data.rewards[Balance.RewardMineSpeed]);   // 보상: 채굴 속도
             return Mathf.Max(0.03f, t);
         }

@@ -294,7 +294,7 @@ public partial class GameManager
             {
                 // 무한 강화의 목표는 회차마다 3레벨씩 오른다 (예전에는 1회차 목표를 그대로 보여 2회차부터 '무한'으로 잘못 보였다)
                 int goalLv = state.GoalLevel(i);
-                int maxLv = i == (int)Balance.Up.BaseEvolve ? state.EvolveCap : def.maxLevel;
+                int maxLv = state.MaxLevelNow(i);
                 string lvText = !def.infinite ? lvl + " / " + maxLv
                               : lvl >= goalLv ? lvl + "  <color=#ffd76a>무한</color>"
                               : lvl + " / 목표 " + goalLv;

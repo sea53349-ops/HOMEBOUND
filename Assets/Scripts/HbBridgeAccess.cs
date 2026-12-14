@@ -291,7 +291,7 @@ public partial class GameManager
             {
                 int sp = st.title.IndexOf(' ');
                 title = runTag + (sp > 0 ? st.title.Substring(0, sp) + " ·" + st.title.Substring(sp) : st.title);
-                if (st.ore >= 0)
+                if (st.ore >= 0 && !last)
                 {
                     rows.Add(HbGoalOf(Balance.OreName[st.ore] + " 채굴", state.Mined(st.ore), state.StageGoal(cur)));
                     if (st.probeLevel > 0)
@@ -306,6 +306,7 @@ public partial class GameManager
                 }
                 else
                 {
+                    if (st.ore >= 0) rows.Add(HbGoalOf(Balance.OreName[st.ore] + " 채굴", state.Mined(st.ore), state.StageGoal(cur)));   // 마지막 단계도 용암 결정을 직접 캔다
                     rows.Add(HbGoalOf("탐사기지", state.BasesBuilt, Balance.Planets.Length, state.BasesBuilt + " / " + Balance.Planets.Length));
                     int lv = state.Level(Balance.Up.BaseEvolve);
                     rows.Add(HbGoalOf("기지/탐사선 강화", lv, state.FinalBaseLevel, "Lv " + lv + " / " + state.FinalBaseLevel));
@@ -324,7 +325,9 @@ public partial class GameManager
         double have = state.Data.cargo[ore];
         int cost = Balance.BaseBuildCost;
         bool ready = have >= cost;
-        string text = ready ? "착륙 지점에서 " + KeyLabel(KeyBuild, "B") : "화물 " + Balance.Format(have) + " / " + cost;
+        // 가장 긴 광물 이름(보라 성운 결정)에서 이름과 값이 겹치지 않게 값은 짧게 적는다. 글자 크기 '크게'에서는 이름도 줄인다
+        string text = ready ? "착륙 지점 " + KeyLabel(KeyBuild, "B") : "화물 " + Balance.Format(have) + " / " + cost;
+        if (HbTheme.FontScale > 1f) label = "기지 건설";
         return new HbGoal(label + " · " + Balance.OreName[ore], ready ? cost : HbLong(have), cost + 1, text);
     }
 }
