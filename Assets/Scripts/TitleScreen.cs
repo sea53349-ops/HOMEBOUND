@@ -107,8 +107,12 @@ public partial class GameManager
         AddSoftShadow(help);
         Place(help.rectTransform, new Vector2(104, 26), new Vector2(600, 32), new Vector2(0f, 0f));
         var ver = MakeText(titlePanel.transform, 16, TextAnchor.MiddleRight);
-        ver.text = "<color=#7f93a8>HOMEBOUND  v0.9</color>";
+        ver.text = "<color=#7f93a8>HOMEBOUND  v" + Application.version + "</color>";
         Place(ver.rectTransform, new Vector2(-32, 26), new Vector2(300, 32), new Vector2(1f, 0f));
+        // 새 UI에서는 이 셋(버튼 묶음·안내·버전)을 끄고 키트 타이틀 메뉴가 대신한다 (HbBridgeAccess.cs)
+        hbTitleMenuGo = menu;
+        hbTitleHelpGo = help.gameObject;
+        hbTitleVerGo = ver.gameObject;
 
         BuildLoadingScreen(canvas);
         return menu.transform;

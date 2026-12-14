@@ -58,7 +58,7 @@ public partial class GameManager
     void EnsureRewardUI()
     {
         if (rewardPanel != null) return;
-        var canvas = FindAnyObjectByType<Canvas>().transform;
+        var canvas = uiCanvas.transform;
         rewardPanel = MakeScreen(canvas, new Color(0.01f, 0.02f, 0.05f, 0.7f));
         var box = MakeBox(rewardPanel.transform, new Vector2(720, 430));
         box.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, 80);   // 아래쪽 노바 대화창과 겹치지 않게

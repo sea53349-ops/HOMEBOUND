@@ -301,6 +301,7 @@ public partial class GameManager
     void HideNova()
     {
         if (novaRoot != null && novaRoot.activeSelf) novaRoot.SetActive(false);
+        if (hbNovaLine != null) { hbNovaLine = null; HbUiKit.HbDialogue.Clear(); }   // 새 UI: 키트 말풍선도 함께 닫는다
     }
 
     void ShowNovaLine(string line, float hold)
@@ -311,7 +312,12 @@ public partial class GameManager
         novaHold = hold;
         FitNovaBox(line);   // 글자가 한 자씩 나오는 동안 창 크기가 흔들리지 않게 전체 대사로 미리 맞춘다
         novaText.text = "";
-        novaRoot.SetActive(true);
+        // 새 UI: 탐사 화면에서는 키트 말풍선에, 컷신·검은 화면·보상 창 위에서는 예전 상자에 그린다 (HbBridgeAccess.cs).
+        // 큐·글자 속도·머무는 시간은 아래 원본 코드가 그대로 맡는다 (대사를 기다리는 컷신 코드가 그 값을 본다)
+        bool onKit = HbNovaOnKit();
+        HbNovaPlace();
+        novaRoot.SetActive(!onKit);
+        HbNovaSync(onKit);
         novaRoot.transform.SetAsLastSibling();   // 컷신 띠·페이드보다 위에
         Sfx.Play("ui_move", 0.6f);   // 짧은 전자음
     }
@@ -326,7 +332,10 @@ public partial class GameManager
             if (novaQueue.Count == 0) { HideNova(); return; }
             ShowNovaLine(novaQueue.Dequeue(), 3.4f);
         }
-        novaRoot.SetActive(true);
+        bool onKit = HbNovaOnKit();
+        HbNovaPlace();
+        if (novaRoot.activeSelf == onKit) novaRoot.SetActive(!onKit);
+        HbNovaSync(onKit);
         novaT += dt;
         int n = Mathf.Min(novaCur.Length, Mathf.FloorToInt(novaT * NovaCharsPerSec));
         // 글자 수가 바뀐 프레임에만 잘라 넣는다 (예전에는 다 찍힌 뒤에도 매 프레임 새 문자열을 만들었다)
@@ -343,7 +352,7 @@ public partial class GameManager
     void EnsureNovaUI()
     {
         if (novaRoot != null) return;
-        var canvas = FindAnyObjectByType<Canvas>().transform;
+        var canvas = uiCanvas.transform;
         var bg = MakePanel(canvas, new Vector2(0, 138), new Vector2(NovaMaxW, NovaH2), new Vector2(0.5f, 0));
         bg.color = new Color(0.02f, 0.04f, 0.08f, 0.82f);
         ApplyUiFrame(bg, "Art/UI/ui_hud_frame_fit.png", UiFrameBorder);
@@ -432,7 +441,7 @@ public partial class GameManager
     {
         if (on && cutTop == null)
         {
-            var canvas = FindAnyObjectByType<Canvas>().transform;
+            var canvas = uiCanvas.transform;
             var al = new GameObject("CutAlarm", typeof(RectTransform), typeof(Image));
             al.transform.SetParent(canvas, false);
             alarmImg = al.GetComponent<Image>();

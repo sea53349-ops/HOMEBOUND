@@ -112,6 +112,7 @@ public partial class GameManager
                 ResetRunSession();   // 이전 판의 매장지 재생 예약이 남아 광물이 겹쳐 생기던 문제 (Prestige.cs)
                 EnterPlanet(0);   // 새 세이브로 행성을 다시 만든다
                 StartGame();
+                HbGameLoaded();   // 새 UI: 새 게임 값으로 HUD를 조용히 새로 그린다
                 StartCoroutine(OpeningSequence());   // 스토리: 연료가 떨어져 불시착하는 오프닝 (처음부터만)
                 break;
 
@@ -124,6 +125,7 @@ public partial class GameManager
                 EnterPlanet(0);   // 불러온 세이브로 기지와 광물을 다시 만든다
                 MigrateStoryFlags();   // 스토리 이전 세이브: 이미 지난 대사는 건너뛴다
                 StartGame();
+                HbGameLoaded();   // 새 UI: 불러온 값으로 HUD를 조용히 새로 그린다 ("+N" 표시·연료 축하가 잘못 뜨지 않게)
                 if (state.Data.rewardPending > 0) OpenRewardPanel();   // 보상 창을 연 채로 껐다면 다시 고르게 한다 (예전에는 보상이 사라졌다)
                 break;
 

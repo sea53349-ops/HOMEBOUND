@@ -299,6 +299,7 @@ public partial class GameManager : MonoBehaviour
 
     void Awake()
     {
+        Hb = this;   // 새 UI 다리(HomeboundUiBridge)가 읽는 게임 본체 (HbBridgeAccess.cs)
         state = new GameState();
         state.Load();
 
@@ -316,7 +317,8 @@ public partial class GameManager : MonoBehaviour
         BuildProbe();
         BuildMap();
         BuildUI();
-        BuildMenus(FindAnyObjectByType<Canvas>().transform);
+        BuildMenus(uiCanvas.transform);   // 키트가 캔버스를 여러 개 만들므로 검색하지 않고 원본 캔버스를 직접 쓴다
+        HbAfterBuildUi();   // 새 UI: 대체되는 옛 HUD 조각을 끄고 다리를 만든다 (HbBridgeAccess.cs)
 
         _ = SafeLoadAssetsAsync();
     }
@@ -415,6 +417,7 @@ public partial class GameManager : MonoBehaviour
         bool settingsUp = UpdateSettingsPanel();   // 설정 창 (타이틀·일시정지에서 연다, Settings.cs)
         if (inTitle)
         {
+            HbTitleSync();   // 새 UI: 키트 타이틀 메뉴를 띄우고, 칸 선택·설정 창이 열린 동안에는 내린다 (HbBridgeAccess.cs)
             if (settingsUp) UpdateLoadingAndTitleArt(); else UpdateTitle();
             return;
         }
@@ -2579,6 +2582,7 @@ public partial class GameManager : MonoBehaviour
     {
         var canvasGo = new GameObject("Canvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
         var canvas = canvasGo.GetComponent<Canvas>();
+        uiCanvas = canvas;   // 원본 UI는 모두 이 캔버스에 붙는다 (HbBridgeAccess.cs)
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         var scaler = canvasGo.GetComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
@@ -2869,7 +2873,7 @@ public partial class GameManager : MonoBehaviour
         startBtn.interactable = worldReady;
         continueBtn.interactable = worldReady;
         // 키보드로도 메뉴를 고를 수 있게: 선택된 버튼이 없으면 '처음부터'를 고른다 (↑↓ + Enter). 칸 선택 화면이 열려 있으면 건드리지 않는다.
-        if (worldReady && slotMode == SlotMode.None) EnsureSelected(startBtn);
+        if (worldReady && slotMode == SlotMode.None) { if (!UseNewUi) EnsureSelected(startBtn); }   // 새 UI에서는 키트 타이틀 메뉴가 입력을 받는다
         else if (worldReady && slotBtns != null && slotBtns.Length > 0) EnsureSelected(slotBtns[0]);   // 칸 선택 창 안에서 선택을 잃지 않게
     }
 
@@ -2896,6 +2900,7 @@ public partial class GameManager : MonoBehaviour
         paused = false;
         Sfx.SetPaused(false);   // 일시정지 → 저장하고 타이틀 → 이어하기로 오면 소리가 일시정지 상태(작은 음량, 배경음 멈춤)로 남아 있었다
         titlePanel.SetActive(false);
+        HbTitleHide();   // 새 UI: 키트 타이틀 메뉴가 남아 있으면 내린다
         pausePanel.SetActive(false);
         hud.SetActive(true);
         Cursor.lockState = CursorLockMode.Locked;   // FPS 시점: 커서를 화면 가운데에 잠근다
@@ -3474,6 +3479,13 @@ public partial class GameManager : MonoBehaviour
 
     void ShowFeedback(string msg)
     {
+        if (UseNewUi)
+        {
+            // 새 UI: 오른쪽 위 알림 카드로 보낸다. 타이머는 그대로 돌린다 (시추 설비 알림이 이 값을 보고 차례를 기다린다, Drill.cs)
+            feedbackTimer = 2.5f;
+            HbUiKit.HomeboundUiBridge.Feedback(msg);
+            return;
+        }
         feedbackText.text = msg;
         feedbackTimer = 2.5f;
     }

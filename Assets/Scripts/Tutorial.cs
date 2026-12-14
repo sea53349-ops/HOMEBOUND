@@ -313,7 +313,8 @@ public partial class GameManager
             tutNovaPending = TutorialNova[step];   // 노바 대사는 첫 대사 뒤에, 퍼센트 대사보다 먼저 한 줄씩 넣는다
             tutText.text = "<color=#ffd76a><size=32><b>튜토리얼 " + (step + 1) + "/" + TutorialDone + " · " + TutorialTitles[step] + "</b></size></color>\n"
                 + TutorialTexts[step] + "\n<size=18><color=#9fb4c8>T: 튜토리얼 건너뛰기</color></size>";
-            tutBg.rectTransform.sizeDelta = new Vector2(Mathf.Clamp(tutText.preferredWidth + 80f, 640f, 1100f), 150f);
+            // 새 UI: 왼쪽 목표 패널과 오른쪽 알림 카드 사이에 들어가게 폭을 조금 줄인다
+            tutBg.rectTransform.sizeDelta = new Vector2(Mathf.Clamp(tutText.preferredWidth + 80f, 640f, UseNewUi ? 960f : 1100f), 150f);
             tutBg.gameObject.SetActive(true);
             tutText.gameObject.SetActive(true);
         }
@@ -435,6 +436,9 @@ public partial class GameManager
     void UpdateKeyGuide()
     {
         if (keyGuideRoot == null) return;
+        // 새 UI: 조작 키 표를 띄우지 않는다 (오른쪽 아래 조작 범례와 상황별 키 안내가 대신한다).
+        // keyGuideShown은 건드리지 않으므로, 스위치를 끄면 아직 보지 않은 세이브에서는 예전처럼 한 번 뜬다
+        if (UseNewUi) { if (keyGuideRoot.activeSelf) keyGuideRoot.SetActive(false); return; }
         var d = state.Data;
         if (!d.keyGuideShown)
         {

@@ -30,7 +30,7 @@ public partial class GameManager
     void EnsureTravelUI()
     {
         if (fadeImage != null) return;
-        var canvas = FindAnyObjectByType<Canvas>().transform;
+        var canvas = uiCanvas.transform;
         var go = new GameObject("TravelFade", typeof(RectTransform), typeof(Image));
         go.transform.SetParent(canvas, false);
         fadeImage = go.GetComponent<Image>();
@@ -98,6 +98,7 @@ public partial class GameManager
         RenderSettings.fog = true;
         cam.farClipPlane = 900f;
         if (travelLabel != null) travelLabel.gameObject.SetActive(false);
+        HbTravelEnd();   // 새 UI: 예외로 끊겼을 때도 키트의 이동 띠를 걷는다
         // 엔딩 비행(지구·미지의 행성)은 검은 화면인 채로 끝낸다: 다음 화면(탐사 결과·감사 문구)을 부르는 쪽이 화면을 연다.
         // 예전에는 여기서 암석 행성과 HUD가 잠깐 보인 뒤에야 결과 창이 떴다. 예외로 끊긴 경우에는 검은 화면에 갇히지 않게 연다
         bool stayDark = finished && planetOverride != null;
@@ -214,7 +215,9 @@ public partial class GameManager
 
         travelLabel.text = label ?? (Balance.Planets[p].name + "으로 비행 중...");
         travelLabel.color = new Color(0.85f, 0.93f, 1f, 0f);
-        travelLabel.gameObject.SetActive(true);
+        travelLabel.gameObject.SetActive(!UseNewUi);
+        // 새 UI: 비행 문구는 키트의 아래 띠(목적지 + 진행 막대)가 대신한다. 3D 비행 장면은 그대로다
+        HbTravelBegin(travelLabel.text, label == null ? Balance.Planets[p].desc : null);
 
         var fadeIn = StartCoroutine(Fade(1f, 0f, 0.45f));
         for (float t = 0f; t < TravelTime; t += Time.deltaTime)
@@ -257,8 +260,11 @@ public partial class GameManager
 
             float labelA = Mathf.Clamp01(t / 0.5f) * Mathf.Clamp01((TravelTime - t) / 0.5f);
             travelLabel.color = new Color(0.85f, 0.93f, 1f, labelA);
+            HbTravelProgress(k);
             yield return null;
         }
+        HbTravelProgress(1f);
+        HbTravelEnd();
         StopCoroutine(fadeIn);
         Sfx.TravelLoop(false);
         Sfx.Play("land");
@@ -277,6 +283,7 @@ public partial class GameManager
         if (planetOverride == null)   // 엔딩 비행은 화면을 열지 않는다 (TravelTo의 설명 참고)
         {
             if (!inTitle && !paused) hud.SetActive(true);
+            HbTravelLanded(p);   // 새 UI: 도착한 행성 이름을 크게 띄운다
             yield return Fade(1f, 0f, 0.4f);
         }
         traveling = false;

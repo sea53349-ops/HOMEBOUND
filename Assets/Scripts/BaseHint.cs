@@ -26,7 +26,8 @@ public partial class GameManager
     void UpdateBaseHint()
     {
         if (baseHintText == null) return;
-        bool show = mode == Mode.Planet && probe != null && !state.IsBaseBuilt(planetIndex);
+        // 새 UI에서는 이 가운데 상자를 띄우지 않는다: 같은 내용이 목표 패널의 맨 아래 줄과 [B] 키 안내로 나온다 (HbBridgeAccess.cs)
+        bool show = !UseNewUi && mode == Mode.Planet && probe != null && !state.IsBaseBuilt(planetIndex);
         baseHintText.gameObject.SetActive(show);
         if (baseHintBg != null) baseHintBg.gameObject.SetActive(show);
         if (!show) return;

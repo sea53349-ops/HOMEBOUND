@@ -1,0 +1,323 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.UI;
+using HbUiKit;
+
+// 새 UI 키트(Assets/HomeboundUI)와 게임을 잇는 자리.
+//  - 다리 스크립트(HomeboundUiBridge.cs)는 별도 클래스라 GameManager의 private 값을 볼 수 없다.
+//    여기의 Hb... 함수·프로퍼티가 그 값을 읽기 전용으로 내준다 (게임 규칙과 세이브는 건드리지 않는다).
+//  - UseNewUi가 false면 이 파일의 함수는 모두 아무 일도 하지 않고, 예전 UI가 그대로 돈다.
+public partial class GameManager
+{
+    // 새 UI 전체 스위치. 게임을 켜기 전에 정한다 (실행 중에 바꾸는 값이 아니다).
+    //  true : 키트 HUD·알림·말풍선·타이틀 메뉴·이동 띠를 쓰고, 그것이 대신하는 옛 UI 조각을 끈다
+    //  false: 다리를 만들지 않는다. 예전 UI만 보인다
+    public static bool UseNewUi = true;
+
+    internal static GameManager Hb;   // 다리가 읽는 게임 본체 (Awake에서 넣는다)
+
+    // 원본 UI가 붙는 캔버스 (BuildUI에서 넣는다). 키트가 캔버스를 여러 개 만들기 때문에
+    // FindAnyObjectByType<Canvas>()로 찾으면 키트 캔버스가 잡힐 수 있어, 늦게 만들어지는 UI도 이 참조를 쓴다.
+    Canvas uiCanvas;
+
+    // 타이틀의 옛 버튼 묶음·안내 문구·버전 글자 (TitleScreen.cs에서 넣는다). 새 UI에서는 끈다
+    GameObject hbTitleMenuGo, hbTitleHelpGo, hbTitleVerGo;
+
+    // ---------- 시작: 옛 HUD 조각 끄기 + 다리 만들기 ----------
+
+    // BuildUI·BuildMenus가 끝난 뒤 한 번 (Awake)
+    void HbAfterBuildUi()
+    {
+        if (!UseNewUi) return;
+
+        // 새 HUD가 대신하는 조각만 끈다. hud 루트는 강화 창·이동 목록·조준점·채굴 고리·재해 띠·튜토리얼의 부모라 그대로 둔다.
+        // 아래 오브젝트는 게임 코드가 다시 켜지 않는다 (글자·색만 바꾼다). StageText() 호출은 단계 상승 소리 때문에 그대로 돈다.
+        HbOff(hudBg);                                  // 왼쪽 위 정보 상자
+        HbOff(stageText);                              // 단계·목표 글자
+        HbOff(feedbackBg); HbOff(feedbackText);        // 위쪽 알림 글자 (ShowFeedback이 알림 카드로 보낸다)
+        HbOff(fuelLabel); HbOff(fuelPctText);          // 연료 줄
+        HbOff(fuelRowLabel); HbOff(fuelRowPct);
+        if (fuelFill != null && fuelFill.parent != null) fuelFill.parent.gameObject.SetActive(false);
+        var fuelRowBg = hud.transform.Find("FuelRowBg");
+        if (fuelRowBg != null) fuelRowBg.gameObject.SetActive(false);
+
+        // 인벤토리(화물 게이지 + 광물 칸): 늘 보이던 정보는 새 HUD가 맡는다. I 키로 여는 창으로는 남긴다.
+        // 왼쪽 아래는 새 화물 패널과 말풍선 자리라, 그 위(왼쪽 가운데)로 올린다.
+        if (invRoot != null)
+        {
+            invRoot.SetActive(false);
+            invRoot.GetComponent<RectTransform>().anchoredPosition = new Vector2(16f, 284f);
+        }
+
+        // 남기는 옛 UI 가운데 새 HUD와 겹치는 것은 위치만 옮긴다
+        //  - 튜토리얼 카드: 위 중앙의 연료 막대(바닥 98) 아래로
+        if (tutBg != null) tutBg.rectTransform.anchoredPosition = new Vector2(0f, -112f);
+        if (tutText != null) tutText.rectTransform.anchoredPosition = new Vector2(0f, -112f);
+        //  - 아래 한 줄 상태(광역 채굴·드론): 행성 이동 바와 상황별 키 안내 위로
+        if (signalBg != null) signalBg.rectTransform.anchoredPosition = new Vector2(0f, 198f);
+        if (signalText != null) signalText.rectTransform.anchoredPosition = new Vector2(0f, 198f);
+
+        // 타이틀: 로고와 배경은 그대로 두고 버튼·안내 문구·버전 글자만 끈다 (키트 타이틀 메뉴가 대신한다)
+        if (hbTitleMenuGo != null) hbTitleMenuGo.SetActive(false);
+        if (hbTitleHelpGo != null) hbTitleHelpGo.SetActive(false);
+        if (hbTitleVerGo != null) hbTitleVerGo.SetActive(false);
+
+        HomeboundUiBridge.Create();
+    }
+
+    static void HbOff(Component c)
+    {
+        if (c != null) c.gameObject.SetActive(false);
+    }
+
+    // 세이브를 불러온 직후, 새 게임 직후, 다음 회차 출발 직후: HUD를 조용히 새로 그린다
+    void HbGameLoaded()
+    {
+        if (!UseNewUi) return;
+        hbNovaLine = null;   // HUD를 새로 만들면 키트 말풍선도 사라진다: 말하던 대사는 다음 프레임에 다시 띄운다
+        HomeboundUiBridge.OnGameLoaded();
+    }
+
+    // ---------- 타이틀 ----------
+
+    // 타이틀에 있는 동안 매 프레임 (Update). 키트 타이틀 메뉴는 칸 선택 창·설정 창·로딩 화면이 떠 있지 않을 때만 띄운다.
+    // 그 창들이 열리면 메뉴를 내려, 한 번 누른 키를 메뉴와 창이 함께 받는 일이 없게 한다.
+    void HbTitleSync()
+    {
+        if (!UseNewUi) return;
+        bool want = inTitle && worldReady && (loadingPanel == null || !loadingPanel.activeSelf)
+                    && slotMode == SlotMode.None && !settingsOpen;
+        if (want == HbTitleMenu.IsVisible) return;
+        if (!want) { HbTitleMenu.Hide(0.12f); return; }
+
+        // 세이브 칸이 2개다: 한 칸이라도 있으면 '이어하기'를 켠다. 어느 칸을 쓸지와 덮어쓰기 확인은 칸 선택 창이 맡는다
+        int filled = 0;
+        string note = null;
+        for (int s = 1; s <= GameState.SlotCount; s++)
+        {
+            if (!GameState.SlotHasData(s)) continue;
+            filled++;
+            if (note == null) note = "세이브 " + s + " · " + GameState.SlotSummary(s);
+        }
+        if (filled > 1) note = "세이브 " + filled + "칸 · 불러올 칸을 고릅니다";
+        ClearUiSelection();   // 꺼 둔 옛 버튼이 선택된 채로 남지 않게
+        HomeboundUiBridge.ShowTitle(filled > 0, note,
+            () => OpenSlotPicker(SlotMode.Continue),
+            () => OpenSlotPicker(SlotMode.NewGame),
+            OpenSettingsPanel,
+            QuitGame);
+    }
+
+    void HbTitleHide()
+    {
+        if (UseNewUi && HbTitleMenu.IsVisible) HbTitleMenu.Hide(0f);
+    }
+
+    // ---------- NOVA 대사: 큐와 시간은 Story.cs가 그대로 맡고, 그리는 곳만 고른다 ----------
+
+    string hbNovaLine;   // 지금 키트 말풍선에 띄운 대사 (없으면 null)
+
+    // 이 대사를 키트 말풍선에 그릴 수 있는가.
+    // 키트 HUD 캔버스는 원본 캔버스 아래에 그려진다. 그래서 원본의 검은 화면·컷신 띠·보상 창·다음 탐사 창이
+    // 떠 있는 동안에는 말풍선이 가려진다. 그때는 예전 대화 상자(원본 캔버스 맨 위)에 그린다.
+    bool HbNovaOnKit()
+    {
+        return UseNewUi && hud != null && hud.activeSelf
+            && !traveling && !endingFlight && !openingPlaying && !rewardOpen && !expeditionOpen
+            && (fadeImage == null || fadeImage.color.a < 0.35f);
+    }
+
+    // 원본이 지금 말하는 대사(novaCur)를 키트 말풍선에 맞춘다. 닫는 때는 원본 타이머가 정한다.
+    void HbNovaSync(bool onKit)
+    {
+        if (!onKit || novaCur == null)
+        {
+            if (hbNovaLine != null) { hbNovaLine = null; HbDialogue.Clear(); }
+            return;
+        }
+        if (ReferenceEquals(hbNovaLine, novaCur)) return;
+        bool replace = hbNovaLine != null && HbDialogue.IsBusy;
+        hbNovaLine = novaCur;
+        // 남은 시간보다 조금 길게 잡아 둔다: 원본 타이머가 먼저 끝나 말풍선을 닫는다 (HideNova)
+        float left = novaCur.Length / NovaCharsPerSec + novaHold - novaT;
+        HbDialogue.Say("NOVA", novaCur, null, Mathf.Max(1f, left + 1.5f));
+        // 앞 대사가 아직 떠 있으면(NovaSayNow로 바꿔 말할 때) 기다리지 않고 바로 이 대사로 넘긴다
+        if (replace) { HbDialogue.Skip(); HbDialogue.Skip(); }
+    }
+
+    // 예전 대화 상자 자리: 이동 중 키트의 아래 띠(목적지·진행 막대)가 떠 있으면 그 위로 올린다
+    void HbNovaPlace()
+    {
+        if (novaBoxRt == null) return;
+        float y = UseNewUi && hbTravelBand ? 300f : 138f;
+        if (!Mathf.Approximately(novaBoxRt.anchoredPosition.y, y)) novaBoxRt.anchoredPosition = new Vector2(0f, y);
+    }
+
+    // ---------- 행성 이동: 원본 비행 장면 위에 키트의 띠와 진행 막대만 얹는다 ----------
+
+    bool hbTravelBand;   // 키트의 이동 띠가 떠 있다
+
+    void HbTravelBegin(string label, string tip)
+    {
+        if (!UseNewUi) return;
+        hbTravelBand = true;
+        HomeboundUiBridge.OnTravelStart(label, tip);
+    }
+
+    void HbTravelProgress(float k)
+    {
+        if (hbTravelBand) HomeboundUiBridge.OnTravelProgress(k);
+    }
+
+    // 비행이 끝났거나 예외로 끊겼을 때 (여러 번 불러도 된다)
+    void HbTravelEnd()
+    {
+        if (!hbTravelBand) return;
+        hbTravelBand = false;
+        HomeboundUiBridge.OnTravelEnded();
+    }
+
+    // 행성에 내려 화면이 열리는 순간: 큰 제목
+    void HbTravelLanded(int p)
+    {
+        if (UseNewUi) HomeboundUiBridge.OnTravelArrived(Balance.Planets[p].name, Balance.Planets[p].desc);
+    }
+
+    // ---------- 다리가 읽는 값 ----------
+
+    internal static Font HbBodyFont => UiFont;
+    internal static Font HbTitleFont => HeadFont;
+
+    // 지금 탐사 화면(조작 가능한 상태)인가. 원본이 hud를 켜고 끄는 것을 그대로 따른다
+    internal bool HbExploring => !inTitle && worldReady && hud != null && hud.activeSelf && !paused
+                                 && !traveling && !endingFlight && !expeditionOpen && !rewardOpen && !openingPlaying
+                                 && !settingsOpen && slotMode == SlotMode.None;
+
+    internal bool HbInTitle => inTitle;
+    internal int HbRun => state.Data.expedition;
+    internal int HbPlanetIndex => planetIndex;
+    internal int HbPlanetOre => planetIndex >= 0 && planetIndex < Balance.Planets.Length ? Balance.Planets[planetIndex].ore : 0;
+
+    // 귀환 연료(에너지) 0~1: 화면 값은 FuelPercent()와 같은 규칙 (귀환 준비 전에는 99%에서 멈춘다)
+    internal float HbFuel01 => EndingReady() ? 1f : Mathf.Clamp((float)state.FuelProgress, 0f, 0.99f);
+    internal bool HbEndingReady => EndingReady();
+
+    internal double HbWarehouse(int ore) => ore >= 0 && ore < state.Data.warehouse.Length ? state.Data.warehouse[ore] : 0;
+    internal double HbCargoTotal => state.CargoTotal;
+    internal double HbCargoCap => state.CargoCap;
+
+    internal int HbPlanetCount => Balance.Planets.Length;
+    internal string HbPlanetName(int p) => Balance.Planets[p].name.Replace(" 행성", "");
+    internal bool HbPlanetUnlocked(int p) => state.IsPlanetUnlocked(p);
+
+    // 상황별 키 안내에 쓰는 조건 (원본의 판정을 그대로 쓴다)
+    internal bool HbPanelOpen => upPanelOpen || travelPanelOpen;
+    internal bool HbNearOre => probe != null && TargetDeposit() != null;
+    internal bool HbCargoFull => state.CargoTotal >= state.CargoCap;
+    internal bool HbNoBaseHere => mode == Mode.Planet && probe != null && planetIndex >= 0 && !state.IsBaseBuilt(planetIndex);
+    internal bool HbHasBuildOre => HbNoBaseHere && state.Data.cargo[Balance.Planets[planetIndex].ore] >= Balance.BaseBuildCost;
+    internal bool HbAtBuildSpot => probe != null && Dist(probe.position, BaseOrigin) <= BaseReach;
+    internal bool HbScanReady => scanCooldownLeft <= 0f && !scanActive && !DischargeActive;
+    internal bool HbAreaUnlocked => state.Level(Balance.Up.Signal) >= 1;
+
+    // double → long/int: 범위를 넘으면 최댓값에서 멈춘다 (넘침 방지)
+    internal static long HbLong(double v)
+    {
+        if (double.IsNaN(v) || v <= 0) return 0L;
+        return v >= 9.2e18 ? long.MaxValue : (long)v;
+    }
+
+    internal static int HbInt(double v)
+    {
+        if (double.IsNaN(v) || v <= 0) return 0;
+        return v >= int.MaxValue ? int.MaxValue : (int)v;
+    }
+
+    // 목표 한 줄. 값이 long 범위를 넘어도 비율과 달성 여부가 맞게, 큰 값은 비율(0~10억)로 줄여 넘긴다. 글자는 Balance.Format
+    static HbGoal HbGoalOf(string label, double cur, double target, string text = null)
+    {
+        if (text == null) text = Balance.Format(cur) + " / " + Balance.Format(target);
+        if (cur < 4e18 && target < 4e18) return new HbGoal(label, HbLong(cur), HbLong(target), text);
+        const long Unit = 1000000000L;
+        long c = cur >= target ? Unit : System.Math.Min(Unit - 1, HbLong(cur / target * Unit));
+        return new HbGoal(label, c, Unit, text);
+    }
+
+    // 지금 단계의 목표 패널 (제목 + 줄). StageText()와 같은 조건을 쓴다:
+    //  - 광물 목표는 누적 채굴량(state.Mined)으로 잰다 (창고가 아니다)
+    //  - 4단계는 광물 목표가 없다 (기지 4곳 + 기지/탐사선 강화)
+    //  - 모든 단계를 끝내면 CurrentStage가 Balance.Stages 범위를 벗어난다: 남은 귀환 조건(강화 목표)을 보여 준다
+    //  - 2회차부터는 목표량에 회차 배율이 붙고(state.StageGoal), 제목 앞에 회차를 적는다
+    internal void HbBuildObjective(out string title, List<HbGoal> rows)
+    {
+        rows.Clear();
+        int cur = state.CurrentStage;
+        int run = state.Data.expedition;
+        string runTag = run > 1 ? run + "회차 · " : "";
+        bool baseHintMerged = false;
+
+        if (cur >= Balance.Stages.Length)
+        {
+            title = runTag + "모든 행성 탐사기지 완성";
+            int open = 0, met = 0;
+            for (int i = 0; i < Balance.Upgrades.Length; i++)
+            {
+                if (!state.IsOpenInRun(i)) continue;
+                open++;
+                if (state.IsGoalMet(i)) met++;
+            }
+            rows.Add(HbGoalOf("강화 목표 (귀환 조건)", met, open, met + " / " + open));
+        }
+        else
+        {
+            var st = Balance.Stages[cur];
+            bool last = cur == Balance.Stages.Length - 1;
+            int needPlanet = Mathf.Min(cur, Balance.Planets.Length - 1);
+            if (!state.IsPlanetUnlocked(needPlanet))
+            {
+                // 이 단계의 행성이 아직 잠겨 있다: 이름은 가리고, 기지 강화부터 하라고 알린다
+                int evo = state.Level(Balance.Up.BaseEvolve);
+                title = runTag + (cur + 1) + "단계 · " + (last ? "기지 완성" : "???");
+                rows.Add(HbGoalOf("기지/탐사선 강화 (행성 해금)", evo, needPlanet, "Lv " + evo + " / " + needPlanet));
+            }
+            else
+            {
+                int sp = st.title.IndexOf(' ');
+                title = runTag + (sp > 0 ? st.title.Substring(0, sp) + " ·" + st.title.Substring(sp) : st.title);
+                if (st.ore >= 0)
+                {
+                    rows.Add(HbGoalOf(Balance.OreName[st.ore] + " 채굴", state.Mined(st.ore), state.StageGoal(cur)));
+                    if (st.probeLevel > 0)
+                        rows.Add(HbGoalOf("탐사선 레벨", state.ProbeLevel, st.probeLevel, "Lv " + state.ProbeLevel + " / " + st.probeLevel));
+                    if (cur == 0)
+                    {
+                        // 1단계는 첫 기지 건설까지가 목표다
+                        if (state.IsBaseBuilt(0)) rows.Add(HbGoalOf("탐사기지 건설", 1, 1, "완료"));
+                        else if (planetIndex == 0) { rows.Add(HbBaseHintRow("탐사기지 건설")); baseHintMerged = true; }
+                        else rows.Add(HbGoalOf("탐사기지 건설", 0, 1, Balance.Planets[0].name + "에서 B"));
+                    }
+                }
+                else
+                {
+                    rows.Add(HbGoalOf("탐사기지", state.BasesBuilt, Balance.Planets.Length, state.BasesBuilt + " / " + Balance.Planets.Length));
+                    int lv = state.Level(Balance.Up.BaseEvolve);
+                    rows.Add(HbGoalOf("기지/탐사선 강화", lv, state.FinalBaseLevel, "Lv " + lv + " / " + state.FinalBaseLevel));
+                }
+            }
+        }
+
+        // 화면 가운데의 "이 행성에는 탐사기지가 없습니다" 상자(BaseHint.cs)가 하던 안내: 목표 패널의 맨 아래 한 줄로 옮겼다
+        if (HbNoBaseHere && !baseHintMerged) rows.Add(HbBaseHintRow("이 행성 기지 건설"));
+    }
+
+    // 기지가 없는 행성의 건설 안내 한 줄: 화물에 든 이 행성 광석 / 필요한 수. 다 모아도 세우기 전에는 '달성'으로 보이지 않게 한 칸을 남긴다
+    HbGoal HbBaseHintRow(string label)
+    {
+        int ore = Balance.Planets[planetIndex].ore;
+        double have = state.Data.cargo[ore];
+        int cost = Balance.BaseBuildCost;
+        bool ready = have >= cost;
+        string text = ready ? "착륙 지점에서 B" : "화물 " + Balance.Format(have) + " / " + cost;
+        return new HbGoal(label + " · " + Balance.OreName[ore], ready ? cost : HbLong(have), cost + 1, text);
+    }
+}

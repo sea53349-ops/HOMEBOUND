@@ -52,7 +52,7 @@ public partial class GameManager
     void EnsureExpeditionUI()
     {
         if (expeditionPanel != null) return;
-        var canvas = FindAnyObjectByType<Canvas>().transform;
+        var canvas = uiCanvas.transform;
         expeditionPanel = MakeScreen(canvas, new Color(0.01f, 0.02f, 0.05f, 0.92f));
         var box = MakeBox(expeditionPanel.transform, new Vector2(780, 700));
         box.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, 100);   // 아래쪽 노바 대화창과 겹치지 않게
@@ -124,6 +124,7 @@ public partial class GameManager
         _ = EnsureTierModelsAsync();   // 새 회차에서 열리는 기지·탐사선 단계 모델을 불러온다
         EnterPlanet(0);
         StartGame();
+        HbGameLoaded();   // 새 UI: 새 회차 값으로 HUD를 조용히 새로 그린다
         GameLog.Write("다음 탐사 출발: " + state.Data.expedition + "회차");
         int e = state.Data.expedition;
         if (e < RunStartLines.Length && RunStartLines[e].Length > 0) NovaEnqueue(RunStartLines[e]);

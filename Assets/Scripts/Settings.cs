@@ -144,7 +144,7 @@ public partial class GameManager
                 if (es != null && pauseFirstBtn != null) es.SetSelectedGameObject(pauseFirstBtn.gameObject);
             }
         }
-        else if (inTitle && es != null && startBtn != null) es.SetSelectedGameObject(startBtn.gameObject);
+        else if (inTitle && !UseNewUi && es != null && startBtn != null) es.SetSelectedGameObject(startBtn.gameObject);   // 새 UI의 타이틀은 키트 메뉴가 다시 뜬다
     }
 
     // row: 0 음량, 1 마우스 감도, 2 그래픽 품질, 3 화면 모드. wrap이면 끝에서 처음으로 돈다 (누르기·Enter), 아니면 끝에서 멈춘다 (←→)

@@ -140,6 +140,21 @@ public static class Sfx
         catch { }
     }
 
+    // 음높이를 정해 재생한다 (새 UI 키트의 HbStage.PlayPitched가 부른다: 연달아 칠 때 반음씩 올라가는 소리).
+    // 믹스 레벨(BaseVol)과 최소 간격(Gate)은 Play와 같고, 음높이 흔들림은 넣지 않는다 (부르는 쪽이 정한 음높이 그대로)
+    public static void PlayPitched(string id, float pitch, float vol = 1f)
+    {
+        if (!Ready || string.IsNullOrEmpty(id)) return;
+        try
+        {
+            if (!Gate(id)) return;
+            var clip = GetClip(id);
+            if (clip == null) return;
+            PlayClip(clip, vol * BaseVol(id), 0f, Mathf.Clamp(pitch, 0.25f, 3f));
+        }
+        catch { }
+    }
+
     // 광석별 음높이: 같은 '부서지며 반짝이는' 소리를 광석마다 조금씩 다르게 (파랑 기준, 노랑·보라는 높게, 용암은 낮고 묵직하게)
     static readonly float[] HarvestPitch = { 1f, 1.06f, 1.12f, 0.93f };
 
