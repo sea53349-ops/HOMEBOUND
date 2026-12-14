@@ -216,11 +216,19 @@ public partial class GameManager
         if (!UseNewUi || probe == null) return;
         Vector3 at = HbBaseFxPos();
         HomeboundUiBridge.OnBaseBuilt(at);
+        HbLookAt(at);
+    }
+
+    // 카메라가 at 쪽을 돌아보게 한다 (돌리는 일은 HbLookTick). 이미 그쪽을 보고 있으면 돌지 않는다.
+    // 2026-12-15 (사용자 요청): 기지 건설 안에 있던 것을 그대로 떼어 냈다. 튜토리얼 끝에 세워 둔 탐사선을 돌아볼 때도 쓴다 (Tutorial.cs UpdateTutHomeGoal)
+    void HbLookAt(Vector3 at)
+    {
+        if (!UseNewUi || probe == null) return;
         Vector3 to = at - (probe.position + Vector3.up * EyeHeight);
         if (to.sqrMagnitude < 0.01f) return;
         float yawTo = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg;
         float pitchTo = Mathf.Clamp(-Mathf.Asin(Mathf.Clamp(to.normalized.y, -1f, 1f)) * Mathf.Rad2Deg, -80f, 80f);
-        if (Mathf.Abs(Mathf.DeltaAngle(yaw, yawTo)) < HbBuildLookMinAngle) return;   // 이미 기지를 보고 있다
+        if (Mathf.Abs(Mathf.DeltaAngle(yaw, yawTo)) < HbBuildLookMinAngle) return;   // 이미 그쪽을 보고 있다
         hbLookYaw0 = yaw; hbLookPitch0 = pitch;
         hbLookYaw1 = yawTo; hbLookPitch1 = pitchTo;
         hbLookT = 0f;
@@ -343,5 +351,6 @@ public partial class GameManager
         d.tutorialStep = TutorialDone;
         tutStartSet = false;
         ShowFeedback("튜토리얼을 건너뛰었습니다");
+        tutHomePending = true;   // 2026-12-15 (사용자 요청): 건너뛰어도 귀환 약속('집으로 가는 길')은 보여 준다 (Tutorial.cs UpdateTutHomeGoal)
     }
 }

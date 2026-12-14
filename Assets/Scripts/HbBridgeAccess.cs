@@ -147,11 +147,17 @@ public partial class GameManager
         if (replace) { HbDialogue.Skip(); HbDialogue.Skip(); }
     }
 
-    // 예전 대화 상자 자리: 이동 중 키트의 아래 띠(목적지·진행 막대)가 떠 있으면 그 위로 올린다
+    // 예전 대화 상자 자리: 이동 중(키트의 아래 띠가 떠 있을 때)에는 화면 위쪽으로 올린다.
+    // 예전에는 띠 바로 위(바닥에서 300)에 두었더니 화면 가운데 아래를 나는 우주선을 가렸다 (평가 보고서 4-4, 2026-12-14)
     void HbNovaPlace()
     {
         if (novaBoxRt == null) return;
-        float y = UseNewUi && hbTravelBand ? 300f : 138f;
+        float y = 138f;
+        if (UseNewUi && hbTravelBand)
+        {
+            float h = uiCanvas != null ? ((RectTransform)uiCanvas.transform).rect.height : 1080f;
+            y = Mathf.Max(300f, h - NovaH2 - 64f);
+        }
         if (!Mathf.Approximately(novaBoxRt.anchoredPosition.y, y)) novaBoxRt.anchoredPosition = new Vector2(0f, y);
     }
 
@@ -198,6 +204,8 @@ public partial class GameManager
                                  && !settingsOpen && !HbSettings.IsVisible && slotMode == SlotMode.None;
 
     internal bool HbInTitle => inTitle;
+    // 강화 창·이동 목록이 떠 있는가. 이때 생긴 큰 제목 배너(단계 완료·귀환 준비)는 창이 닫힌 뒤에 띄운다 (HomeboundUiBridge)
+    internal bool HbPanelUp => upPanelOpen || travelPanelOpen;
     // 화면을 덮는 창이 떠 있는가 (일시정지·설정·칸 선택·보상 고르기·다음 탐사). 이때는 큰 제목 배너를 바로 내린다: 배너가 창 위에 그려지기 때문
     internal bool HbOverlayUp => inTitle || paused || rewardOpen || expeditionOpen || settingsOpen || HbSettings.IsVisible
                                  || HbPause.IsVisible || slotMode != SlotMode.None;

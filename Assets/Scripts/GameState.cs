@@ -216,8 +216,15 @@ public class GameState
     int FreeRuns(double[] table) => Math.Max(0, Data.expedition - table.Length);
     public double ExpScale => Balance.ExpeditionGoalMul[RunIndex(Balance.ExpeditionGoalMul)]
                               * Math.Pow(Balance.FreeRunGoalGrowth, FreeRuns(Balance.ExpeditionGoalMul));       // 단계 목표 배율
-    public double CostExpScale => Balance.ExpeditionCostMul[RunIndex(Balance.ExpeditionCostMul)]
-                                  * Math.Pow(Balance.FreeRunCostGrowth, FreeRuns(Balance.ExpeditionCostMul));   // 업그레이드 비용 배율
+    public double CostExpScale => CostExpScaleAt(Data.expedition);   // 업그레이드 비용 배율
+    // run회차의 업그레이드 비용 배율 (표 + 자유 탐사 성장). 귀환 전 '다음 탐사 비용' 안내에도 쓴다
+    public static double CostExpScaleAt(int run)
+    {
+        var t = Balance.ExpeditionCostMul;
+        return t[Mathf.Clamp(run - 1, 0, t.Length - 1)] * Math.Pow(Balance.FreeRunCostGrowth, Math.Max(0, run - t.Length));
+    }
+    // 다음 탐사의 강화 비용이 지금의 몇 배인지 (회차 배율만 비교한 어림값)
+    public double NextRunCostRatio => CostExpScaleAt(Data.expedition + 1) / CostExpScaleAt(Data.expedition);
     // 자유 탐사 중인지: 마지막 엔딩을 본 뒤의 회차
     public bool IsFreeRun => Data.finalSeen && Data.expedition > Balance.FinalExpedition;
     public double StageGoal(int s) => Math.Round(Balance.Stages[s].oreAmount * ExpScale);
@@ -374,15 +381,14 @@ public class GameState
             //   비용 = 1레벨 비용(표 첫 칸) × 광물 배율(1 / 1.5 / 2 / 3) × 성장률^레벨 × 회차 배율
             //   표의 둘째 칸부터는 쓰지 않는다 (광물 종류는 tierOre, 개수는 이 곡선)
             // 필요 개수는 예전 곡선 그대로: Lv9부터는 가장 비싼 광물(용암) 배율을 쓴다. 바뀌는 것은 광물 종류뿐이다 (CostOre)
-            // 늦게 열리는 기술(광역 채굴 등)은 그 회차 강화들과 값이 맞게, 앞 회차 최대 레벨부터 센 것처럼 매긴다
-            //   (예전에는 Lv0 값이라 같은 회차의 다른 강화보다 천 배 넘게 쌌다)
-            int lvC = lv + LateTechLevels(i);
-            int ore = lvC < 8 ? TierOreAt(def.tierOre, lvC) : Balance.OreCostMul.Length - 1;
+            // 늦게 열리는 기술(광역 채굴)도 Lv0 값부터 센다: 예전에는 앞 회차 최대 레벨(+16)부터 세어 3회차에 열려도 끝내 살 수 없었다.
+            //   대신 회차 배율(ExpeditionCostMul)을 수입에 맞춰 낮췄다 (2026-12-14 경제 재설계)
+            int ore = lv < 8 ? TierOreAt(def.tierOre, lv) : Balance.OreCostMul.Length - 1;
             double g = def.costGrowth > 0 ? def.costGrowth : def.infinite ? 1.55 : Balance.FixedCostGrowth;
             c = def.tierCost[0] * Balance.OreCostMul[Math.Max(0, Math.Min(ore, Balance.OreCostMul.Length - 1))]
-                * Math.Pow(g, lvC) * Balance.CostScale * CostExpScale;
+                * CostCurve(g, lv) * Balance.CostScale * CostExpScale;
         }
-        else c = def.baseCost * Math.Pow(def.growth, lv + LateTechLevels(i)) * Balance.CostScale * CostExpScale;
+        else c = def.baseCost * CostCurve(def.growth, lv) * Balance.CostScale * CostExpScale;
         if (def.runCostMul != null && def.runCostMul.Length > 0)
             c *= def.runCostMul[Mathf.Clamp(Data.expedition - 1, 0, def.runCostMul.Length - 1)];
         // 1회차에만: 금색 이상 광석으로 사는 강화는 더 비싸다 (2~4회차는 원래 비용)
@@ -394,11 +400,11 @@ public class GameState
     // 다음 레벨이 이번 회차 목표를 넘는 무한 강화인지 (업그레이드 창 안내용)
     //   회차별 최대 레벨이 생겨 목표를 넘을 수 없다 (늘 false)
     public bool IsOverGoal(int i) => false;
-    // 늦게 열리는 기술의 비용 레벨 덧셈: minExpedition 회차에 열리면 앞 회차 최대 레벨만큼 (광역 채굴 3회차 → +16)
-    static int LateTechLevels(int i)
+    // 레벨별 비용 성장: HighLevelFrom 레벨까지는 g^Lv, 그 위로는 레벨마다 g × HighLevelCostGrowth (1회차는 Lv8이 최대라 영향이 없다)
+    static double CostCurve(double g, int lv)
     {
-        int m = Balance.Upgrades[i].minExpedition;
-        return m > 1 ? Balance.RunLevelCap(m - 1) : 0;
+        int from = Balance.HighLevelFrom;
+        return Math.Pow(g, Math.Min(lv, from)) * Math.Pow(g * Balance.HighLevelCostGrowth, Math.Max(0, lv - from));
     }
 
     // 구매 비용 광물: 단계형 비용이면 레벨별 표 (예: 엔진 Lv1~2 파랑 → Lv3~4 금빛 → Lv5~6 보라), 아니면 고정 광물
@@ -458,6 +464,59 @@ public class GameState
         return true;
     }
 
+    // 창고 광물로 지금 바로 살 수 있는 강화 수 (귀환 전 안내: 귀환하면 창고가 비워진다)
+    public int AffordableUpgrades
+    {
+        get
+        {
+            int n = 0;
+            for (int i = 0; i < Balance.Upgrades.Length; i++) if (!Balance.IsRemoved(i) && CanBuy(i)) n++;
+            return n;
+        }
+    }
+
+    // ---------- 광물 변환 (2026-12-14, 평가 보고서 7장 1번) ----------
+    // 2·3회차에는 하위 광물이 쓸 데 없이 쌓였다. 바로 위 광물로 ConvertRatio : 1 로 바꾼다 (강화 창 기지 쪽 아래 세 칸).
+    // 위 광물이 나는 행성이 열려 있어야 하고, ConvertFromRun 회차부터 열린다.
+    // 한 번에 바꾸는 양: 위 광물로 사는 강화 가운데 가장 적게 모자란 만큼을 채울 수 있으면 그만큼, 아니면 바꿀 수 있는 양의 절반.
+    public bool ConvertOpenInRun => Balance.ConvertRatio > 0 && Data.expedition >= Balance.ConvertFromRun;
+    public bool ConvertOpen(int from) => ConvertOpenInRun && from >= 0 && from + 1 < Balance.OreName.Length && IsOreAvailable(from + 1);
+
+    // 위 광물(to)로 사는 강화 가운데 가장 적게 모자란 양 (모자란 강화가 없으면 0)
+    public double ConvertShortfall(int to)
+    {
+        double best = 0;
+        for (int i = 0; i < Balance.Upgrades.Length; i++)
+        {
+            if (Balance.IsRemoved(i) || !IsUnlocked(i) || IsMaxed(i) || CostOre(i) != to) continue;
+            double lack = Cost(i) - Data.warehouse[to];
+            if (lack > 0 && (best <= 0 || lack < best)) best = lack;
+        }
+        return best;
+    }
+
+    // 지금 누르면 받을 위 광물 수 (0이면 바꿀 수 없다). fillsShortfall: 모자란 강화 하나를 채우는 양인지
+    public double ConvertGain(int from, out bool fillsShortfall)
+    {
+        fillsShortfall = false;
+        if (!ConvertOpen(from)) return 0;
+        double most = Math.Floor(Data.warehouse[from] / Balance.ConvertRatio);
+        if (most < 1) return 0;
+        double lack = Math.Ceiling(ConvertShortfall(from + 1));
+        if (lack > 0 && lack <= most) { fillsShortfall = true; return lack; }
+        return Math.Max(1, Math.Floor(most / 2));
+    }
+
+    // 변환한다. 받은 위 광물 수를 돌려준다 (0이면 바꾸지 않았다)
+    public double Convert(int from)
+    {
+        double gain = ConvertGain(from, out _);
+        if (gain <= 0) return 0;
+        Data.warehouse[from] -= gain * Balance.ConvertRatio;
+        Data.warehouse[from + 1] += gain;
+        return gain;
+    }
+
     // 탐사선 수치
     // 강화 효과는 레벨마다 체감이 나도록 크게 잡았다 (엔진·스캐너·채굴·화물칸 모두 이전보다 강함)
     public float MoveSpeed => 6f + 2.0f * Mathf.Min(Level(Balance.Up.Engine), 8);   // 엔진은 Lv8이 최대 (너무 빨라지지 않게)
@@ -507,7 +566,9 @@ public class GameState
     // 기지 수치
     public double RefineMultiplier => RefineAt(Level(Balance.Up.Refine), Level(Balance.Up.LavaCore));
     //   용암 코어는 없앴다: lava는 더 이상 효과가 없다 (예전 세이브의 레벨이 남아 있어도 무시)
-    public double RefineAt(int refine, int lava) => Math.Pow(Balance.RefineGrowth, refine) * Milestone(refine) * PerkBonus(1) * RewardBonus(2);
+    //   Lv8을 넘은 레벨은 RefineGrowthHigh만큼만 오른다 (2026-12-14 경제 재설계: 정제가 비용보다 빨리 커지던 것을 막는다)
+    public double RefineAt(int refine, int lava) => Math.Pow(Balance.RefineGrowth, Math.Min(refine, Balance.HighLevelFrom))
+        * Math.Pow(Balance.RefineGrowthHigh, Math.Max(0, refine - Balance.HighLevelFrom)) * Milestone(refine) * PerkBonus(1) * RewardBonus(2);
     // 매장지 1곳 채굴량: 기본 6 × 1.35^채집 증폭 레벨 × 10레벨마다 ×2 × 연구·보상·항성 데이터 배율
     //   기본 양(회차별 3·6·9…) × (1 + 채굴 팔 레벨) × (1 + 채집 증폭 25% × 레벨) × 연구·보상·항성 데이터
     public double DepositAmount => DepositAt(Level(Balance.Up.Collect));
@@ -518,7 +579,11 @@ public class GameState
     // 시추 설비 한 번에 쌓는 양: 3 × 1.45^(Lv-1) × 10레벨마다 ×2 (Lv1 3, Lv5 13, Lv8 40, Lv10 ~170). 시추 효율 연구로 더 늘어난다
     // 회차 목표 배율도 곱한다: 비용이 회차마다 커지는데 시추량만 그대로라 2회차부터 쓸모가 없어졌다
     public double DrillAmount => DrillAt(Level(Balance.Up.Drill));
-    public double DrillAt(int lv) => Math.Max(1, Math.Round(Balance.DrillBase * Math.Pow(Balance.DrillGrowth, Math.Max(0, lv - 1)) * Milestone(lv) * PerkBonus(2) * RewardBonus(3) * StarMul * ExpScale));
+    // Lv8을 넘은 레벨은 DrillGrowthHigh만큼만 오른다 (2026-12-14 경제 재설계)
+    public double DrillAt(int lv) => Math.Max(1, Math.Round(Balance.DrillBase
+        * Math.Pow(Balance.DrillGrowth, Math.Min(Math.Max(0, lv - 1), Balance.HighLevelFrom - 1))
+        * Math.Pow(Balance.DrillGrowthHigh, Math.Max(0, lv - Balance.HighLevelFrom))
+        * Milestone(lv) * PerkBonus(2) * RewardBonus(3) * StarMul * ExpScale));
 
     // 업그레이드 창 '지금 → 다음' 미리보기 (효과가 숫자인 무한 업그레이드만)
     public string EffectPreview(int i)
@@ -666,6 +731,7 @@ public class GameState
 
     static SaveData TryRead(string path)
     {
+        FlushSaves();   // 백그라운드 저장이 아직 쓰는 중이면 끝난 파일을 읽는다
         try
         {
             if (!File.Exists(path)) return null;
@@ -682,6 +748,7 @@ public class GameState
 
     public void Load()
     {
+        FlushSaves();
         if (!File.Exists(SavePath) && !File.Exists(SavePath + ".bak")) return;
 
         // 본 파일이 깨졌으면 직전 저장본(.bak)을 읽는다. 둘 다 깨졌으면 손상 파일을 옮겨 두고 새로 시작한다.
@@ -769,6 +836,12 @@ public class GameState
     // 마지막으로 쓴 내용: 10초 자동 저장 때 바뀐 게 없으면 디스크에 다시 쓰지 않는다
     static string lastSavedPath, lastSavedJson;
 
+    // 디스크 쓰기는 백그라운드에서 차례대로 한다 (2026-12-14 오토플레이 측정: 저장 한 번에 메인 스레드가 약 21ms 멈췄다.
+    // 기지 제출·건설, 채굴 2초 뒤, 10초 자동 저장마다 화면이 멈칫했다). JSON은 여기(메인 스레드)서 다 만들어 넘기므로
+    // 쓰는 동안 게임 데이터가 바뀌어도 상관없다. 읽기(불러오기·칸 요약)와 종료 직전에는 FlushSaves로 밀린 쓰기를 끝까지 기다린다.
+    static readonly object saveQueueLock = new object();
+    static System.Threading.Tasks.Task saveQueue = System.Threading.Tasks.Task.CompletedTask;
+
     public void Save()
     {
         try
@@ -777,17 +850,40 @@ public class GameState
             string json = JsonUtility.ToJson(Data, false);
             string path = SavePath;
             if (json == lastSavedJson && path == lastSavedPath && File.Exists(path)) return;
-            // 원자적 저장: 임시 파일에 다 쓴 뒤 교체한다 (쓰는 도중 꺼져도 원본이 깨지지 않는다). 직전 저장본은 .bak으로 남긴다.
-            string tmp = path + ".tmp";
-            File.WriteAllText(tmp, json);
-            if (File.Exists(path)) File.Replace(tmp, path, path + ".bak");
-            else File.Move(tmp, path);
             lastSavedPath = path;
             lastSavedJson = json;
+            lock (saveQueueLock)
+                saveQueue = saveQueue.ContinueWith(_ => WriteSaveFile(path, json), System.Threading.Tasks.TaskScheduler.Default);
         }
         catch (Exception e)
         {
             Debug.LogWarning("세이브 실패: " + e.Message);
         }
+    }
+
+    // 원자적 저장: 임시 파일에 다 쓴 뒤 교체한다 (쓰는 도중 꺼져도 원본이 깨지지 않는다). 직전 저장본은 .bak으로 남긴다.
+    static void WriteSaveFile(string path, string json)
+    {
+        try
+        {
+            string tmp = path + ".tmp";
+            File.WriteAllText(tmp, json);
+            if (File.Exists(path)) File.Replace(tmp, path, path + ".bak");
+            else File.Move(tmp, path);
+        }
+        catch (Exception e)
+        {
+            if (ReferenceEquals(lastSavedJson, json)) lastSavedJson = null;   // 실패한 내용은 다음 저장 때 다시 쓴다
+            Debug.LogWarning("세이브 실패: " + e.Message);
+        }
+    }
+
+    // 밀린 저장 쓰기가 끝날 때까지 기다린다 (불러오기·칸 요약 전, 게임 종료 직전)
+    public static void FlushSaves()
+    {
+        System.Threading.Tasks.Task pending;
+        lock (saveQueueLock) pending = saveQueue;
+        if (pending.IsCompleted) return;
+        try { pending.Wait(5000); } catch (Exception) { }
     }
 }

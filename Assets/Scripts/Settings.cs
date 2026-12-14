@@ -39,13 +39,29 @@ public partial class GameManager
 
     void ApplyVolume() => AudioListener.volume = optVolume / (float)VolumeSteps;
 
+    // 프로젝트 품질 단계의 원래 값 (높음은 이 값 그대로 쓴다). 처음 ApplyQuality 때 한 번 읽어 둔다
+    static int qualityDefPixelLights = -1, qualityDefAA;
+    static bool qualityDefSoftParticles;
+
     // 그래픽 품질: 그림자가 이 게임에서 가장 무겁다 (광물·장식 수백 개가 전부 그림자를 드리운다)
+    // 2026-12-14 최적화: 낮음·보통은 점 조명(광물 빛·번개·용암 분출구·크리스탈 도깨비불 등)을 픽셀 단위로 그리는 수를 줄인다.
+    // 땅이 한 덩어리 메시라 점 조명 하나마다 땅 전체를 한 번 더 그렸다. 낮음은 부드러운 입자(깊이 텍스처를 한 번 더 그린다)와 MSAA도 끈다.
+    // 높음(기본값)은 예전과 같다
     void ApplyQuality()
     {
+        if (qualityDefPixelLights < 0)
+        {
+            qualityDefPixelLights = QualitySettings.pixelLightCount;
+            qualityDefAA = QualitySettings.antiAliasing;
+            qualityDefSoftParticles = QualitySettings.softParticles;
+        }
         if (optQuality <= 0)
         {
             QualitySettings.shadows = ShadowQuality.Disable;
             QualitySettings.anisotropicFiltering = AnisotropicFiltering.Enable;
+            QualitySettings.pixelLightCount = Mathf.Min(1, qualityDefPixelLights);
+            QualitySettings.softParticles = false;
+            QualitySettings.antiAliasing = 0;
             if (sun != null) sun.shadows = LightShadows.None;
         }
         else if (optQuality == 1)
@@ -54,6 +70,9 @@ public partial class GameManager
             QualitySettings.shadowDistance = 70f;
             QualitySettings.shadowCascades = 2;
             QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
+            QualitySettings.pixelLightCount = Mathf.Min(2, qualityDefPixelLights);
+            QualitySettings.softParticles = qualityDefSoftParticles;
+            QualitySettings.antiAliasing = qualityDefAA;
             if (sun != null) { sun.shadows = LightShadows.Hard; sun.shadowResolution = UnityEngine.Rendering.LightShadowResolution.Medium; }
         }
         else
@@ -62,6 +81,9 @@ public partial class GameManager
             QualitySettings.shadowDistance = 120f;
             QualitySettings.shadowCascades = 4;
             QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
+            QualitySettings.pixelLightCount = qualityDefPixelLights;
+            QualitySettings.softParticles = qualityDefSoftParticles;
+            QualitySettings.antiAliasing = qualityDefAA;
             if (sun != null) { sun.shadows = LightShadows.Soft; sun.shadowResolution = UnityEngine.Rendering.LightShadowResolution.High; }
         }
     }

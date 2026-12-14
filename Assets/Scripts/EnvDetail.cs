@@ -165,12 +165,13 @@ public partial class GameManager
         }
 
         // 기지 자리는 가장 큰 기지 크기만큼 비운다: Blocked()는 지금 기지 크기만 보므로, 나중에 기지를 짓거나 키우면 잔돌이 바닥을 뚫고 보인다
-        float baseClear = BaseMaxR(p) + 1.5f;
+        float baseClear = BaseMaxR(p) * 1.32f + 0.3f;   // 큰 기지의 대각선 모서리(반경의 약 1.3배)까지 비운다 (BaseFootprint.cs)
         float baseClear2 = baseClear * baseClear;
 
         var batches = new Dictionary<long, ScatterBatch>();
         int target = Mathf.RoundToInt(Mathf.PI * half * half * ScatterDensity[p]);
         int placed = 0;
+        var grid = BuildObstacleGrid(half);
         for (int tries = 0; tries < target * 4 && placed < target; tries++)
         {
             float a = (float)(rng.NextDouble() * Mathf.PI * 2.0);
@@ -180,7 +181,7 @@ public partial class GameManager
             float dens = Mathf.PerlinNoise(x * 0.05f + 77f + p * 13f, z * 0.05f + 19f);
             if (rng.NextDouble() > dens * dens * 1.6f + 0.12f) continue;
             if (x * x + z * z < baseClear2) continue;
-            if (Blocked(x, z)) continue;
+            if (ScatterBlocked(grid, x, z)) continue;   // = Blocked(x, z), 칸으로 나눠 빠르게
             if (oreCells.Contains(CellKey(Mathf.FloorToInt(x / 2f), Mathf.FloorToInt(z / 2f)))) continue;
 
             int kind = 0;
@@ -269,6 +270,65 @@ public partial class GameManager
     }
 
     static long CellKey(int x, int z) => ((long)x << 32) ^ (uint)z;
+
+    // 잔돌 수천 개 자리를 고를 때마다 Blocked()가 바위·소품 상자 200여 개를 처음부터 끝까지 훑었다 (행성 진입 잔돌 생성 116~166ms의 큰 몫).
+    // 상자마다 막는 범위를 4m 칸에 미리 나눠 두고, 후보 자리가 든 칸에 걸친 상자만 본다. 판정식은 Blocked()와 같아서 결과가 바뀌지 않는다
+    const float ObstacleGridCell = 4f;
+
+    sealed class ObstacleGrid
+    {
+        public float min;
+        public int n;
+        public int[] start;   // 칸 i의 장애물 번호는 items[start[i] .. start[i + 1])
+        public int[] items;
+    }
+
+    ObstacleGrid BuildObstacleGrid(float half)
+    {
+        var g = new ObstacleGrid { min = -half - 2f };
+        g.n = Mathf.CeilToInt((2f * half + 4f) / ObstacleGridCell) + 1;
+        int cells = g.n * g.n;
+        var count = new int[cells + 1];
+        // 두 번 훑는다: 칸마다 개수를 센 뒤 자리를 잡고 채운다
+        for (int pass = 0; pass < 2; pass++)
+        {
+            if (pass == 1)
+            {
+                g.start = new int[cells + 1];
+                for (int i = 0; i < cells; i++) g.start[i + 1] = g.start[i] + count[i];
+                g.items = new int[g.start[cells]];
+                System.Array.Copy(g.start, count, cells);   // 이제 count는 칸마다 다음에 채울 자리
+            }
+            for (int k = 0; k < obstacles.Count; k++)
+            {
+                var b = obstacles[k];
+                float rx = b.extents.x * BlockShrink + BlockProbeR, rz = b.extents.z * BlockShrink + BlockProbeR;
+                int x0 = ObstacleCell(g, b.center.x - rx), x1 = ObstacleCell(g, b.center.x + rx);
+                int z0 = ObstacleCell(g, b.center.z - rz), z1 = ObstacleCell(g, b.center.z + rz);
+                for (int cx = x0; cx <= x1; cx++)
+                    for (int cz = z0; cz <= z1; cz++)
+                    {
+                        int c = cx * g.n + cz;
+                        if (pass == 0) count[c]++;
+                        else g.items[count[c]++] = k;
+                    }
+            }
+        }
+        return g;
+    }
+
+    static int ObstacleCell(ObstacleGrid g, float v) => Mathf.Clamp(Mathf.FloorToInt((v - g.min) / ObstacleGridCell), 0, g.n - 1);
+
+    bool ScatterBlocked(ObstacleGrid g, float x, float z)
+    {
+        if (BlockedByBaseOrParked(x, z)) return true;
+        float fx = (x - g.min) / ObstacleGridCell, fz = (z - g.min) / ObstacleGridCell;
+        if (fx < 0f || fz < 0f || fx >= g.n || fz >= g.n) return Blocked(x, z);   // 칸 밖(올 일 없음)은 예전 방식으로
+        int c = (int)fx * g.n + (int)fz;
+        for (int i = g.start[c]; i < g.start[c + 1]; i++)
+            if (ObstacleBlocks(obstacles[g.items[i]], x, z)) return true;
+        return false;
+    }
 
     static ScatterBatch Batch(Dictionary<long, ScatterBatch> batches, float x, float z, float half, int kind)
     {

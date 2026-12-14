@@ -122,7 +122,7 @@ namespace HbUiKit
         // ══ 3. 매 프레임: 게임 값을 HUD에 넘깁니다 ════════════
 
         int hudState = -1;       // -1 모름, 0 숨김, 1 보임
-        bool wasTitle, wasOverlay;
+        bool wasTitle, wasOverlay, wasPanel;
         float slowTimer;
 
         readonly List<HbGoal> goalBuf = new List<HbGoal>();
@@ -157,6 +157,8 @@ namespace HbUiKit
             {
                 HbToast.ClearAll();
                 HbScreenFx.BannerHide();
+                heldBanners.Clear();
+                bannerBusyUntil = -1f;
                 pending.Clear();
                 lastFeedback = null;
             }
@@ -168,9 +170,21 @@ namespace HbUiKit
             if (overlay && !wasOverlay)
             {
                 HbScreenFx.BannerHide();
+                bannerBusyUntil = -1f;
                 HbToast.ClearAll();   // 떠 있던 알림 카드도 치운다 (일시정지·보상 창 밑에 남아 겹쳐 보였다)
             }
             wasOverlay = overlay;
+
+            // 강화 창·이동 목록이 열리면 떠 있던 배너를 내린다 (배너가 창 글자를 가렸다: 평가 보고서 4-4 '2단계 완료'와 이동 창).
+            // 막 뜬 배너(창을 여는 같은 순간에 생긴 것)는 버리지 않고 창이 닫힌 뒤에 다시 띄운다
+            bool panel = g.HbPanelUp;
+            if (panel && !wasPanel && BannerBusy)
+            {
+                if (Time.unscaledTime - lastBannerAt < 0.8f) heldBanners.Insert(0, lastBanner);
+                HbScreenFx.BannerHide();
+                bannerBusyUntil = -1f;
+            }
+            wasPanel = panel;
 
             // HUD는 원본이 탐사 화면(hud)을 켜 둔 동안에만 보입니다. 이동·컷신·일시정지·보상 창에서는 숨깁니다.
             bool exploring = g.HbExploring;
@@ -190,6 +204,7 @@ namespace HbUiKit
             }
 
             FlushFeedback();
+            FlushBanners(g);
             PushFast(g);
 
             // 목표·행성 바·키 안내는 0.1초마다 (원본의 조준 판정 간격과 같습니다)
@@ -469,6 +484,8 @@ namespace HbUiKit
             HbToast.ClearAll();
             HbDialogue.Clear();
             HbScreenFx.BannerHide();
+            heldBanners.Clear();
+            bannerBusyUntil = -1f;
             ApplyRunLabels();
             HbHud.Rebuild();
             pending.Clear();
@@ -554,6 +571,13 @@ namespace HbUiKit
                 HbToast.Show("새 항로", msg.Substring(6), HbToastKind.Reward);
                 return;
             }
+            // 2026-12-15 (사용자 요청): 오프닝 끝에 받는 광물 지도(Story.cs OpeningSequence). 엔딩에서 하모니 호가 보낸
+            // 것으로 밝혀지는 복선이라, '알림'이 아닌 '수신' 제목으로 따로 띄워 눈에 남게 한다
+            if (msg.StartsWith("수신: ", StringComparison.Ordinal))
+            {
+                HbToast.Show("수신", msg.Substring(4), HbToastKind.Info);
+                return;
+            }
             for (int i = 0; i < WarnWords.Length; i++)
             {
                 if (msg.IndexOf(WarnWords[i], StringComparison.Ordinal) < 0) continue;
@@ -570,15 +594,107 @@ namespace HbUiKit
             // 25/50/75%: 막대 연출과 축하음은 HUD가 스스로 냅니다. 대사는 원본의 NOVA 퍼센트 대사가 맡으므로 더하지 않습니다.
             if (percent < 100) return;
             // 100%: 귀환 준비 완료 (원본의 EndingReady). 안내 문구는 원본 알림("귀환 준비 완료! ...")이 함께 뜹니다.
-            HbScreenFx.Flash(HbTheme.Gold, 0.5f, 0.35f);
-            HbScreenFx.Banner(HbHud.FuelReadyLabel, null, 2.2f, HbTheme.Gold);
+            // 강화 창에서 마지막 강화를 사서 100%가 되면 창이 닫힌 뒤에 띄웁니다 (아래 차례)
+            BannerNowOrLater(new HeldBanner { title = HbHud.FuelReadyLabel, hold = 2.2f, accent = HbTheme.Gold, kind = BannerFuel });
+        }
+
+        // ── 큰 제목 배너의 차례 (2026-12-14, 평가 보고서 7장 4번) ──
+        // 예전에는 배너가 강화·이동 창 위나 원본의 큰 안내 카드(재해 접근 등)와 겹쳐 떴습니다.
+        //  - 강화·이동 창이 떠 있거나 탐사 화면이 아니거나 다른 배너가 떠 있으면 기다렸다가 하나씩 띄웁니다
+        //  - 배너가 떠 있는 동안 원본의 큰 안내 카드는 잠깐 내려 두었다가 이어서 띄웁니다 (GameManager.BigNoticeBlocked)
+        struct HeldBanner { public string title, sub; public float hold; public Color accent; public int kind; }
+        const int BannerPlain = 0, BannerStage = 1, BannerFuel = 2;
+        const int BannerGoal = 3;   // 2026-12-15 (사용자 요청): 튜토리얼 끝의 '집으로 가는 길' (OnHomeGoal). 귀환 연료 칸을 함께 튀긴다
+        static readonly List<HeldBanner> heldBanners = new List<HeldBanner>();
+        static float bannerBusyUntil = -1f;
+        static HeldBanner lastBanner;
+        static float lastBannerAt = -10f;
+        const float BannerGap = 0.4f;   // 배너 사이 쉬는 시간
+
+        /// <summary>큰 제목 배너가 떠 있는가 (나타남 0.55초 + 유지 + 사라짐). 원본의 큰 안내 카드가 이때 비켜 줍니다.</summary>
+        public static bool BannerBusy { get { return Time.unscaledTime < bannerBusyUntil; } }
+
+        static void BannerNowOrLater(HeldBanner b)
+        {
+            var g = GameManager.Hb;
+            if (heldBanners.Count > 0 || BannerBusy || (g != null && (g.HbPanelUp || !g.HbExploring))) { heldBanners.Add(b); return; }
+            ShowBanner(b);
+        }
+
+        static void ShowBanner(HeldBanner b)
+        {
+            if (b.kind == BannerFuel) HbScreenFx.Flash(HbTheme.Gold, 0.5f, 0.35f);
+            HbScreenFx.Banner(b.title, b.sub, b.hold, b.accent);
+            if (b.kind == BannerStage) HbStage.CelebrateScreen(new Vector2(Screen.width * 0.5f, Screen.height * 0.68f), 30, 300f);
+            // 2026-12-15 (사용자 요청): '집으로 가는 길' 배너가 다 펼쳐질 즈음(0.55초) 위 가운데 귀환 연료 칸을 크게 한 번 튀겨,
+            // 목표가 바로 저 막대라는 것을 눈으로 짚어 준다. 그 사이 HUD를 새로 만들었으면(칸 이동 등) 찾지 못해 건너뛴다
+            if (b.kind == BannerGoal) HbTween.Delay(0.55f, PunchFuelPanel);
+            NoteBannerShown(b);
+        }
+
+        static void PunchFuelPanel()
+        {
+            if (!HbHud.IsBuilt) return;
+            Transform fuel = HbHud.Canvas.transform.Find("hud/fuel");   // HbHud.BuildFuel 이 만든 귀환 연료 칸
+            if (fuel != null) HbUI.Punch(fuel, 0.12f, 0.6f);
+        }
+
+        /// <summary>
+        /// 튜토리얼을 마쳤거나 건너뛴 뒤 한 번(1회차만, GameManager Tutorial.cs). 2026-12-15 (사용자 요청):
+        /// 엔딩의 "자, 진짜 집으로 가요. 같이요."와 크레딧 부제 '집으로 가는 길'을 시작에서 먼저 약속해 두는 배너.
+        /// 제목은 크레딧 부제와 같은 말로, 부제(제목 위 작은 줄)는 그 길의 목표인 귀환 연료 100%를 적는다
+        /// </summary>
+        public static void OnHomeGoal()
+        {
+            if (instance == null) return;
+            BannerNowOrLater(new HeldBanner
+            {
+                title = "집으로 가는 길", sub = "목표: " + HbHud.FuelLabel + " 100%",
+                hold = 2.8f, accent = HbTheme.Accent, kind = BannerGoal,
+            });
+        }
+
+        static void NoteBannerShown(HeldBanner b)
+        {
+            lastBanner = b;
+            lastBannerAt = Time.unscaledTime;
+            bannerBusyUntil = Time.unscaledTime + 0.55f + b.hold + 0.6f;
+        }
+
+        // 탐사 화면에서 매 프레임: 창이 닫혔고 다른 배너가 끝났으면 기다리던 배너를 하나 띄웁니다
+        static void FlushBanners(GameManager g)
+        {
+            if (heldBanners.Count == 0 || g.HbPanelUp) return;
+            if (Time.unscaledTime < bannerBusyUntil + BannerGap) return;
+            var b = heldBanners[0];
+            heldBanners.RemoveAt(0);
+            ShowBanner(b);
+        }
+
+        /// <summary>
+        /// 엔딩(귀환 비행)이 시작될 때. 떠 있던 알림 카드·배너와 기다리던 알림을 모두 치웁니다
+        /// (예전에는 "귀환 준비 완료! … 5를 누르세요" 알림이 이륙 컷신 위에 그대로 남았습니다).
+        /// </summary>
+        public static void OnEndingStart()
+        {
+            HbToast.ClearAll();
+            HbScreenFx.BannerHide();
+            heldBanners.Clear();
+            bannerBusyUntil = -1f;
+            pending.Clear();
+            lastFeedback = null;
         }
 
         // ── 행성 이동: 원본의 3D 비행 장면 위에 아래쪽 띠(목적지 + 진행 막대)만 얹습니다 ──
 
         public static void OnTravelStart(string label, string tip)
         {
+            // 떠 있던 알림 카드는 비행 장면 위에 남기지 않는다 (2026-12-14, 평가 보고서 4-5 · 스크린샷 18).
+            // 출발하며 생긴 알림(예: "출발 전 화물 자동 보관")은 pending에 있다가 착륙한 뒤에 뜨므로 지우지 않는다
+            HbToast.ClearAll();
             HbScreenFx.BannerHide();
+            heldBanners.Clear();   // 떠나기 전에 못 띄운 배너는 도착한 행성에서 뒤늦게 띄우지 않는다
+            bannerBusyUntil = -1f;
             HbScreenFx.TravelBegin(label, tip);
         }
 
@@ -599,7 +715,9 @@ namespace HbUiKit
             // 같은 내용의 "착륙: 이름 - 설명" 알림은 배너가 대신합니다.
             for (int i = pending.Count - 1; i >= 0; i--)
                 if (pending[i].msg.StartsWith("착륙: ", StringComparison.Ordinal)) pending.RemoveAt(i);
-            HbScreenFx.Banner(planetName, desc, firstVisit ? ArriveHoldFirst : ArriveHoldAgain);
+            float hold = firstVisit ? ArriveHoldFirst : ArriveHoldAgain;
+            HbScreenFx.Banner(planetName, desc, hold);
+            NoteBannerShown(new HeldBanner { title = planetName, sub = desc, hold = hold, accent = HbTheme.Accent });   // 기다리던 배너와 큰 안내 카드는 이 배너 뒤에
             if (firstVisit) HbScreenFx.Shake(ArriveShake, ArriveShakeTime);
         }
 
@@ -842,8 +960,12 @@ namespace HbUiKit
         public static void OnStageCleared(int stageNumber, string nextTitle)
         {
             if (instance == null) return;
-            HbScreenFx.Banner(stageNumber + "단계 완료", string.IsNullOrEmpty(nextTitle) ? null : "다음: " + nextTitle, StageBannerHold, HbTheme.Gold);
-            HbStage.CelebrateScreen(new Vector2(Screen.width * 0.5f, Screen.height * 0.68f), 30, 300f);
+            // 기지에 화물을 내는 순간 강화 창이 함께 열리므로, 보통은 창을 닫은 뒤에 뜹니다 (BannerNowOrLater)
+            BannerNowOrLater(new HeldBanner
+            {
+                title = stageNumber + "단계 완료", sub = string.IsNullOrEmpty(nextTitle) ? null : "다음: " + nextTitle,
+                hold = StageBannerHold, accent = HbTheme.Gold, kind = BannerStage,
+            });
         }
 
         /// <summary>보상을 골랐을 때. 이름은 알림 카드("보상: ...")가 알리고, 여기서는 약한 금빛만 더합니다.</summary>

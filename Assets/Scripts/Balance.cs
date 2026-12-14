@@ -237,9 +237,26 @@ public static class Balance
     //   시뮬레이션에서 2~4회차가 각각 3~4분 만에 끝났다(첫 화물 한 번 제출로 강화 대부분을 샀다). 회차당 10~13분이 되게 표로 맞췄다.
     // 2026-12-14 채굴량 구조 변경(회차 기본량 3·6·9, 채굴 팔 더하기, 채집 %)에 맞춰 다시 맞췄다. 진행 시뮬레이션 기준
     //   (숙련 플레이 약 14 → 11 → 7분, 실제로는 약 1.5배): 뒤 회차일수록 빨리 끝난다 (사용자 요청)
-    public static readonly double[] ExpeditionGoalMul = { 1, 12, 40, 320 };         // 단계 목표 광물량 배율 (1~4회차)
-    // 강화 비용 배율 (1~4회차). 채굴량이 크게 줄어 함께 낮췄다. 늦게 열리는 기술은 GameState.LateTechLevels로 그 회차 값에 맞춘다
-    public static readonly double[] ExpeditionCostMul = { 1, 60, 800, 16000 };
+    // 2026-12-14 경제 재설계 (평가 보고서 7장 1번): 예전 표(목표 ×12/×40, 비용 ×60/×800)는 비용이 수입보다 훨씬 빨리 커져
+    //   2회차 24분 동안 강화 14번, 3회차는 강화 2번만 사고 끝났다 (귀환 조건에 강화가 없어 사지 않고 캐기만 하면 됐다).
+    //   비용 배율을 수입 속도에 맞춰 내리고(×15/×400), 목표는 회차 길이에 맞췄다(×20/×400).
+    //   대신 Lv8부터 비용이 더 가파르게 오르고(HighLevelCostGrowth), 정제·시추 효과 성장은 줄여(RefineGrowthHigh, DrillGrowthHigh)
+    //   한 번 제출로 강화를 몰아 사는 폭주를 막는다. Tools/balance_sim.py orders 기준 (구매 순서 4가지):
+    //   예전  1회차 14~21분 강화 45~61번 / 2회차 13~24분 강화 14~34번 / 3회차 3~15분 강화 2~16번
+    //   지금  1회차 15~21분 강화 51~64번 / 2회차  8~12분 강화 39~47번 / 3회차 7~10분 강화 36~47번 (회차가 끝날 때까지 강화를 계속 산다)
+    //   ('지금'은 2026-12-15에 화물 무게와 채굴 타이밍 고리를 뺀 뒤의 값. 채굴은 다시 누르고만 있기, 이동 속도는 엔진 레벨만. 화물 무게가 있을 때보다 1회차가 약 1분 짧다)
+    public static readonly double[] ExpeditionGoalMul = { 1, 20, 400, 3200 };       // 단계 목표 광물량 배율 (1~4회차)
+    // 강화 비용 배율 (1~4회차). 늦게 열리는 기술(광역 채굴)도 그 회차에 Lv0 값으로 바로 살 수 있다 (예전 LateTechLevels는 없앴다)
+    public static readonly double[] ExpeditionCostMul = { 1, 15, 400, 3200 };
+    // 높은 레벨의 비용 곡선: HighLevelFrom 레벨부터는 레벨마다 (성장률 × HighLevelCostGrowth)로 오른다 (1회차는 최대 Lv8이라 그대로)
+    public const int HighLevelFrom = 8;
+    public const double HighLevelCostGrowth = 1.35;
+    // 광물 변환 (강화 창 기지 쪽 아래 세 칸): 바로 아래 광물 ConvertRatio개 → 위 광물 1개. 남아도는 하위 광물의 쓸모.
+    // 위 광물이 나는 행성이 열려 있어야 한다. ConvertRatio를 0으로 하면 변환 칸이 사라진다.
+    // 1회차부터 연다: 2회차부터 열면 시뮬레이션에서 '채굴 팔 먼저' 순서의 2회차가 21분까지 늘었다 (1회차 끝 강화가 덜 갖춰져서).
+    //   1회차 시간은 변환이 있어도 거의 같다 (14~21분)
+    public const int ConvertRatio = 3;
+    public const int ConvertFromRun = 1;
     // 이번 회차 목표 레벨을 넘은 무한 강화는 넘은 레벨마다 비용 ×3: 채집·정제·용암 코어가 서로를 키워 한 회차 안에서 끝없이 오르던 것을 막는다
     public const double OverGoalCostMul = 3.0;
     public const int GoalLevelsPerRun = 3;             // 회차마다 핵심 강화의 귀환 목표 레벨 +3 (강화가 이어지므로)
@@ -285,6 +302,8 @@ public static class Balance
     public const double EruptCargoLoss = 0.20;                    // 분출에 휩쓸리면 잃는 화물 비율
     public const float EruptInterval = 1.5f, EruptWarnSeconds = 2.5f, EruptRadius = 3.5f, EruptKnockback = 16f;
     public const float BlizzardSpeedMul = 0.6f;                   // 눈보라 속 이동 속도 배율 (안전 구역 밖)
+    // 재해가 이어지는 동안(경고 뒤 진행 단계)에는 드론이 뜨지 못한다 (Drone.cs). 화물이 운석·분출에 그대로 노출된다 (2026-12-14)
+    // 채굴 타이밍 고리와 화물 무게(이동 감속)는 2026-12-15에 뺐다: 인크리멘탈에 맞지 않는 손 기술·벌칙이라 (사용자 요청)
     public const float BlizzardFogDensity = 0.05f;                // 눈보라 안개 농도 (평소 0.006)
 
     public const double StarDataMul = 1.03;            // 항성 데이터 1개(누적)마다 채집·시추·화물 ×1.03 (1.1은 3회차에 ×88로 폭주했다)
@@ -301,14 +320,17 @@ public static class Balance
     public const double CollectGrowth = 1.35;                         // 채집 증폭: 매장지 채집량 × 1.35^Lv
     // 정제 장치 × 1.45^Lv. 용암 코어는 없앴다 (사용자: 제출량을 늘리는 강화를 하나로). 빠진 몫만큼 정제 성장을 1.3 → 1.45로 올렸다
     public const double RefineGrowth = 1.45, LavaCoreGrowth = 1.2;
+    // Lv8을 넘은 정제·시추는 레벨마다 이만큼만 오른다 (2·3회차 폭주 방지, 위 ExpeditionCostMul 설명)
+    public const double RefineGrowthHigh = 1.15, DrillGrowthHigh = 1.2;
     // 없앤 강화: 세이브의 레벨 배열 순서를 지키려고 자리는 남기고 창·구매·효과에서 뺀다
     public static bool IsRemoved(int i) => i == (int)Up.LavaCore;
     public const double DrillBase = 3;      // 시추 1회 기본량 (예전 1: 강화해도 창고 숫자에 티가 안 났다)
-    public const double DrillGrowth = 1.45;                           // 시추 설비(보너스): 3 × 1.45^(Lv-1) × 회차 목표 배율
+    public const double DrillGrowth = 1.45;                           // 시추 설비(보너스): 3 × 1.45^(Lv-1) × 회차 목표 배율 (Lv8 위로는 DrillGrowthHigh)
     public const int FinalExpedition = 3;            // 3회차 귀환 준비가 끝나면 미지의 행성으로 떠나 엔딩 (UnknownPlanet.cs)
-    // 자유 탐사(엔딩 뒤 5회차부터): 표의 마지막 값에서 회차마다 이만큼씩 더 곱한다 (표의 3→4회차 비율과 비슷하게: 목표 ×11.4, 비용 ×20)
+    // 자유 탐사(엔딩 뒤 5회차부터): 표의 마지막 값에서 회차마다 이만큼씩 더 곱한다.
+    // 2026-12-14: 비용도 목표와 같은 비율로 (예전 비용 ×20은 목표 ×11.5보다 빨라 회차마다 살 수 있는 강화가 줄었다)
     public const double FreeRunGoalGrowth = 11.5;
-    public const double FreeRunCostGrowth = 20;
+    public const double FreeRunCostGrowth = 11.5;
 
     public const float DepositRegrowSeconds = 120f;  // 캔 매장지가 같은 자리에 다시 자라는 시간 (초)
 

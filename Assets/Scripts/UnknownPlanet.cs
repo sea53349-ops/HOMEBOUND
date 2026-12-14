@@ -7,7 +7,9 @@ using HbUiKit;
 // 마지막 무대: 미지의 행성 (Docs/ENDING_PLAN.md)
 //  - 3회차 귀환 준비를 마치고 5를 누르면, 지구 대신 신호 좌표의 미지의 행성으로 날아간다 (엔딩으로 가는 장면)
 //  - 행성 맵·채굴·기지 규칙은 쓰지 않는 짧은 무대다: 행성 맵과 멀리 떨어진 하늘 위(UnknownOrigin)에 따로 만든다.
-//    플레이어(우주인)를 3인칭으로 직접 걸어 큰 신호탑들을 찾아가 F를 길게 눌러 켜고, 다 켜면 드러난 잔해에서 기록을 연다
+//    플레이어(우주인)를 1인칭으로 직접 걸어 큰 신호탑들을 찾아가 F를 길게 눌러 켜고, 다 켜면 드러난 잔해에서 기록을 연다
+//    (2026-12-14: 예전 3인칭은 회색 구·상자로 만든 임시 우주인이 화면 가운데에 있었다. 본 게임과 같은 1인칭으로 바꾸고 몸은 그리지 않는다.
+//     평가 보고서 7장 4번. 몸의 가슴 등은 남겨 앞을 비추는 헤드램프로 쓴다)
 //  - 기록을 읽으면 지구로 귀환 → 크레딧 → 자유 탐사로 넘어간다 (GameManager.FinalEnding)
 //  - 그림: 지면 Art/surface_unknown_v1.png (Gemini 나노바나나3), 모델: 수정 탑·잔해 (Gemini 컨셉 → VARCO 3D),
 //    신호탑·탐사선 잔해·행성 모델은 예전에 만든 것을 쓴다. 파일이 없으면 코드로 만든 대체물을 쓴다
@@ -25,7 +27,8 @@ public partial class GameManager
     const float UnknownHintTime = 240f;          // 진전 없이 이만큼 지나면 노바가 길을 알려 준다
     const float UnknownHintRepeat = 90f;         // 그 뒤로 다시 알려 주는 간격
     const float UnknownFogStart = 110f, UnknownFogEnd = 620f, UnknownFarClip = 1800f;
-    const float UnknownCamDist = 7.5f, UnknownCamHeight = 1.9f, UnknownCamPitch0 = 14f;
+    const float UnknownEyeHeight = 1.6f, UnknownCamPitch0 = 6f;   // 1인칭 눈높이 (발에서 m), 착륙 직후 시선 (아래로 6도)
+    const float UnknownPitchMin = -70f, UnknownPitchMax = 70f;    // 40m 신호탑 꼭대기까지 올려다볼 수 있게
     const int UnknownGroundN = 256;              // 지면 격자 칸 수
     const float UnknownGroundSize = 1600f;       // 지면 한 변 (m): 걷는 범위 끝에서도 안개 끝까지 땅이 이어지게
     static readonly Vector2 UnknownWalkCenter = new Vector2(0f, 140f);
@@ -163,7 +166,7 @@ public partial class GameManager
         BuildUnknownGuide();
         unknownGuideRoot.SetActive(false);
 
-        // 1) 착륙: 하늘 높은 곳에서 우주인 뒤로 내려온다
+        // 1) 착륙: 하늘 높은 곳에서 우주인의 눈높이로 내려온다 (1인칭)
         float camYaw = 0f, camPitch = UnknownCamPitch0;
         Vector3 shipAt = UnknownGround(0f, 0f);
         Vector3 camFrom = shipAt + new Vector3(-40f, 90f, -90f);
@@ -221,7 +224,7 @@ public partial class GameManager
             if (Input.GetKey(KeyCode.RightArrow)) camYaw += LookSpeed * dt;
             if (Input.GetKey(KeyCode.UpArrow)) camPitch -= LookSpeed * 0.5f * dt;
             if (Input.GetKey(KeyCode.DownArrow)) camPitch += LookSpeed * 0.5f * dt;
-            camPitch = Mathf.Clamp(camPitch, -8f, 55f);
+            camPitch = Mathf.Clamp(camPitch, UnknownPitchMin, UnknownPitchMax);
             camYaw = Mathf.Repeat(camYaw, 360f);
 
             // 이동: 게임과 같은 이동 키·가속 방식 (카메라 방향 기준)
@@ -243,13 +246,11 @@ public partial class GameManager
             stepDist += moved;
             if (stepDist >= 1.8f && jumpY <= 0f) { stepDist = 0f; Sfx.Step(2); }
             unknownPlayer.position = p;
-            // 몸은 움직이는 쪽을 본다 + 걸을 때 살짝 들썩인다
+            // 1인칭: 몸(헤드램프)은 시선 쪽을 보고, 걸을 때 시점이 살짝 들썩인다 (화면 흔들림 설정을 따른다)
             Vector3 flatVel = new Vector3(vel.x, 0f, vel.z);
-            if (flatVel.sqrMagnitude > 0.5f)
-                unknownPlayer.rotation = Quaternion.Slerp(unknownPlayer.rotation, Quaternion.LookRotation(flatVel), dt * 10f);
+            unknownPlayer.rotation = Quaternion.Euler(0f, camYaw, 0f);
             bob += moved * 3.2f;
-            if (unknownPlayerBody != null)
-                unknownPlayerBody.localPosition = Vector3.up * (Mathf.Abs(Mathf.Sin(bob)) * 0.08f * Mathf.Clamp01(flatVel.magnitude / 4f));
+            float headBob = Mathf.Abs(Mathf.Sin(bob)) * 0.06f * Mathf.Clamp01(flatVel.magnitude / 4f) * HbShakeMul;
 
             // 가까운 목표 (켤 수 있는 탑 또는 잔해)
             bool allLit = lit >= towerN;
@@ -308,8 +309,9 @@ public partial class GameManager
                 if (lit >= towerN) RevealUnknownWreck();
             }
 
-            // 카메라: 뒤에서 따라간다 (누르는 동안 살짝 떨린다)
+            // 카메라: 우주인의 눈 (누르는 동안 살짝 떨린다)
             UnknownCamPose(camYaw, camPitch, out Vector3 cp, out Quaternion cr);
+            cp.y += headBob;
             if (pressing) cp += Random.insideUnitSphere * 0.03f * HbShakeMul;
             cam.transform.position = cp;
             cam.transform.rotation = cr;
@@ -401,18 +403,11 @@ public partial class GameManager
         fadeImage.color = Color.black;
     }
 
-    // 3인칭 카메라 자리: 우주인 머리 위 초점에서 뒤로 물러난다. 땅 밑으로는 가지 않는다
+    // 1인칭 카메라 자리: 우주인의 눈 (발 위치 + 눈높이). 본 게임(UpdateCamera)과 같은 방식이다
     void UnknownCamPose(float yaw, float pitch, out Vector3 pos, out Quaternion rot)
     {
-        Vector3 focus = unknownPlayer.position + Vector3.up * UnknownCamHeight;
         rot = Quaternion.Euler(pitch, yaw, 0f);
-        pos = focus - rot * Vector3.forward * UnknownCamDist;
-        float floor = UnknownFloorY(pos.x, pos.z) + 0.6f;
-        if (pos.y < floor)
-        {
-            pos.y = floor;
-            rot = Quaternion.LookRotation(focus - pos);
-        }
+        pos = unknownPlayer.position + Vector3.up * UnknownEyeHeight;
     }
 
     // 걷는 범위 안으로 + 탑·바위·탐사선 밖으로 밀어낸다
@@ -937,6 +932,8 @@ public partial class GameManager
         l.range = 7f;
         l.intensity = 0.8f;
         l.shadows = LightShadows.None;
+        // 1인칭이라 몸은 그리지 않는다 (가슴 등만 앞을 비춘다). 기록을 여는 장면에서 카메라가 잔해 둘레를 돌 때도 보이지 않는다
+        foreach (var r in body.GetComponentsInChildren<Renderer>()) r.enabled = false;
         return root;
     }
 
@@ -1056,7 +1053,25 @@ public partial class GameManager
         "<size=24><color=#ffd76a>지구는 오늘도 불이 켜져 있습니다.</color></size>",
     };
 
-    // 검은 화면 위로 글이 천천히 올라간다 (약 16초, 아무 키나 누르면 넘어간다)
+    // 크레딧 배경 한 장: 지나온 행성의 하늘 → 마지막은 지구로 가는 탐사선 (2026-12-14, 평가 보고서 7장 4번: 예전에는 검은 화면에 흰 글자뿐이었다)
+    class CreditSlide { public RectTransform rt; public Image img; public float aspect; public string caption; }
+
+    void AddCreditSlide(List<CreditSlide> list, Transform parent, string file, string caption)
+    {
+        var sp = string.IsNullOrEmpty(file) ? null : LoadSpriteCached(file);
+        if (sp == null) return;   // 그림이 없으면 그 장은 건너뛴다
+        var go = new GameObject("CreditsSlide", typeof(RectTransform), typeof(Image));
+        go.transform.SetParent(parent, false);
+        var img = go.GetComponent<Image>();
+        img.sprite = sp;
+        img.raycastTarget = false;
+        img.color = new Color(1f, 1f, 1f, 0f);
+        var srt = img.rectTransform;
+        srt.anchorMin = srt.anchorMax = srt.pivot = new Vector2(0.5f, 0.5f);
+        list.Add(new CreditSlide { rt = srt, img = img, aspect = sp.rect.width / Mathf.Max(1f, sp.rect.height), caption = caption });
+    }
+
+    // 글이 천천히 올라가고, 뒤로 지나온 행성의 하늘이 차례로 겹쳐 흐른다 (약 24초, 아무 키나 누르면 넘어간다)
     IEnumerator CreditsRoll()
     {
         var canvasGo = new GameObject("CreditsCanvas", typeof(Canvas), typeof(CanvasScaler));
@@ -1073,23 +1088,72 @@ public partial class GameManager
         bgi.color = Color.black;
         bgi.raycastTarget = false;
         Stretch(bgi.rectTransform);
+
+        // 배경: 암석 → 얼음 → 크리스탈 → 용암 행성의 하늘, 마지막은 지구로 가는 탐사선. 천천히 확대·이동하며 다음 장이 위로 겹쳐 온다
+        var slides = new List<CreditSlide>();
+        for (int i = 0; i < Balance.Planets.Length; i++) AddCreditSlide(slides, canvasGo.transform, Balance.Planets[i].sky, Balance.Planets[i].name);
+        AddCreditSlide(slides, canvasGo.transform, "Art/UI/loading_bg.png", "그리고, 지구");
+        var dim = new GameObject("CreditsDim", typeof(RectTransform), typeof(Image));   // 글이 잘 읽히게 어둡게 덮는다
+        dim.transform.SetParent(canvasGo.transform, false);
+        var dimImg = dim.GetComponent<Image>();
+        dimImg.color = new Color(0f, 0f, 0f, 0.5f);
+        dimImg.raycastTarget = false;
+        Stretch(dimImg.rectTransform);
+        var cap = MakeText(canvasGo.transform, 24, TextAnchor.LowerLeft);   // 왼쪽 아래: 지금 배경의 행성 이름
+        cap.supportRichText = true;
+        var capRt = cap.rectTransform;
+        capRt.anchorMin = capRt.anchorMax = capRt.pivot = new Vector2(0f, 0f);
+        capRt.anchoredPosition = new Vector2(64f, 52f);
+        capRt.sizeDelta = new Vector2(700f, 40f);
+        AddReadable(cap);
+
         var t = MakeText(canvasGo.transform, 32, TextAnchor.UpperCenter);
         UseHeadFont(t);
         t.supportRichText = true;
         t.color = new Color(0.92f, 0.96f, 1f);
         t.text = string.Join("\n", CreditLines);
         t.lineSpacing = 1.25f;
+        AddReadable(t);   // 밝은 하늘 그림 위에서도 읽히게
         var rt = t.rectTransform;
         rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0f);
         rt.pivot = new Vector2(0.5f, 1f);
         rt.sizeDelta = new Vector2(1400, 1500);
-        GameLog.Write("크레딧 시작");
-        const float Dur = 16f, Travel = 1080f + 1100f;
+        GameLog.Write("크레딧 시작 (배경 " + slides.Count + "장)");
+        const float Dur = 24f, Travel = 1080f + 1100f, Cross = 1.4f;
+        float seg = slides.Count > 0 ? (Dur - 1.5f) / slides.Count : Dur;   // 한 장이 머무는 시간 (마지막 1.5초는 다 함께 어두워진다)
+        var canvasRt = (RectTransform)canvasGo.transform;
         for (float k = 0f; k < Dur; k += Time.unscaledDeltaTime)
         {
             rt.anchoredPosition = new Vector2(0f, Mathf.Lerp(0f, Travel, k / Dur));
-            float a = Mathf.Clamp01(k / 1.2f) * Mathf.Clamp01((Dur - k) / 1.5f);
+            float end = Mathf.Clamp01((Dur - k) / 1.5f);
+            float a = Mathf.Clamp01(k / 1.2f) * end;
             t.color = new Color(0.92f, 0.96f, 1f, a);
+
+            Vector2 cs = canvasRt.rect.size;
+            if (cs.x < 1f || cs.y < 1f) cs = new Vector2(1920f, 1080f);
+            string capText = null;
+            float capA = 0f;
+            for (int i = 0; i < slides.Count; i++)
+            {
+                var s = slides[i];
+                float since = k - i * seg;
+                float sa = since <= 0f ? 0f : Mathf.Clamp01(since / (i == 0 ? 2f : Cross));   // 첫 장은 검은 화면에서, 다음 장은 앞 장 위로 겹쳐 온다
+                s.img.color = new Color(1f, 1f, 1f, sa * end);
+                if (sa <= 0f) continue;
+                // 화면을 덮는 크기에서 천천히 확대되며 옆으로 흐른다 (넓은 하늘 그림은 남는 폭만큼 옆으로)
+                float life = Mathf.Clamp01(since / (seg + Cross));
+                float zoom = 1.04f + 0.06f * life;
+                Vector2 size = cs.x / cs.y > s.aspect ? new Vector2(cs.x, cs.x / s.aspect) : new Vector2(cs.y * s.aspect, cs.y);
+                size *= zoom;
+                float slack = Mathf.Max(0f, (size.x - cs.x) * 0.5f);
+                s.rt.sizeDelta = size;
+                s.rt.anchoredPosition = new Vector2(Mathf.Lerp(slack * 0.5f, -slack * 0.5f, life), 0f);
+                float next = i + 1 < slides.Count ? Mathf.Clamp01((k - (i + 1) * seg) / Cross) : 0f;
+                if (sa * (1f - next) > capA) { capA = sa * (1f - next); capText = s.caption; }
+            }
+            cap.text = capText ?? "";
+            cap.color = new Color(0.62f, 0.91f, 1f, capA * 0.85f * end);   // 색 태그를 쓰면 투명도가 먹지 않아 글자색으로 준다
+
             if (k > 1.5f && Input.anyKeyDown) break;
             yield return null;
         }

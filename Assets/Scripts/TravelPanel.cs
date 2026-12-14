@@ -213,12 +213,13 @@ public partial class GameManager
         }
         bool ready = EndingReady();
         int last = n - 1;
-        if (ready) TravelRowLook(last, HbHolo.Card.Selected, HbHolo.TxtMain, "지구 귀환", "<color=" + HbHolo.TxtGood + "><b>준비 완료</b></color>", false);
+        // 준비가 끝나면 이름 아래에 다음 탐사 비용 배율과 지금 살 수 있는 강화 수를 적는다 (귀환하면 창고가 비워진다)
+        if (ready) TravelRowLook(last, HbHolo.Card.Selected, HbHolo.TxtMain, "지구 귀환", "<color=" + HbHolo.TxtGood + "><b>준비 완료</b></color>", false, ReturnRowNote());
         else TravelRowLook(last, HbHolo.Card.Locked, HbHolo.TxtDim, "지구 귀환", "<color=" + HbHolo.TxtLockNote + ">조건 미달</color>", true);
     }
 
-    // 줄 하나의 모양: 카드 상태, 글자, 상태 표, 썸네일 밝기. 바뀐 것만 다시 넣는다 (매 프레임 불린다)
-    void TravelRowLook(int k, HbHolo.Card look, string nameColor, string name, string tag, bool dark)
+    // 줄 하나의 모양: 카드 상태, 글자, 상태 표, 썸네일 밝기. 바뀐 것만 다시 넣는다 (매 프레임 불린다). sub: 이름 아래 작은 글 (없으면 한 줄)
+    void TravelRowLook(int k, HbHolo.Card look, string nameColor, string name, string tag, bool dark, string sub = null)
     {
         var sp = HbHolo.CardSprite(look);
         if (travelRowBg[k].sprite != sp) travelRowBg[k].sprite = sp;
@@ -226,6 +227,7 @@ public partial class GameManager
         if (travelRowHatch[k].gameObject.activeSelf != hatch) travelRowHatch[k].gameObject.SetActive(hatch);
         if (travelRowScan[k].gameObject.activeSelf != scan) travelRowScan[k].gameObject.SetActive(scan);
         string s = "<color=" + nameColor + "><b>" + name + "</b></color>";
+        if (!string.IsNullOrEmpty(sub)) s += "\n<size=" + HbTheme.Px(15) + "><color=" + HbHolo.TxtSub + ">" + sub + "</color></size>";
         if (travelRowText[k].text != s) travelRowText[k].text = s;
         if (travelRowTag[k].text != tag) travelRowTag[k].text = tag;
         travelRowIcon[k].color = dark ? new Color(0.25f, 0.27f, 0.32f, 1f) : Color.white;

@@ -29,6 +29,8 @@ public partial class GameManager : MonoBehaviour
         public Light glow;          // 스캔 후 광물이 내는 빛 (광물의 자식이라 채굴하면 같이 사라진다)
         public float beamAge = 99f; // 0부터 커지며 솟아오르는 연출 (큰 값이면 이미 다 솟은 상태)
         public bool beamSettled;    // 다 솟은 뒤: 모양은 그대로 두고 폭 배율(widthMultiplier)만 숨 쉬듯 바꾼다
+        public float beamFade = 1f; // 카메라와 가까울수록 0에 가까워진다: 바로 앞의 빛 기둥이 화면을 하얗게 덮지 않게 (UpdateBeams)
+        public double remain;       // 화물칸이 차서 다 싣지 못하고 남긴 양 (0이면 온전한 광물). 다음에 캐면 이만큼만 나온다 (Harvest)
     }
 
     class Module
@@ -331,6 +333,8 @@ public partial class GameManager : MonoBehaviour
 
     async Task LoadAssetsAsync()
     {
+        // 효과음 파일은 모델을 읽는 동안 함께 미리 읽는다 (SfxFile.cs): 처음 나는 순간 파일을 읽느라 멈칫하지 않게
+        var sfxPreload = SfxFile.PreloadAllAsync();
         for (int ore = 0; ore < Balance.OreModel.Length; ore++)
         {
             var t = await LoadGlbTemplate(Balance.OreModel[ore], 1.8f);
@@ -387,6 +391,12 @@ public partial class GameManager : MonoBehaviour
         {
             planetTemplates[p] = await LoadGlbTemplate(Balance.Planets[p].model, 40f);
         }
+
+        // 이펙트·아이콘 그림을 로딩 화면에서 미리 읽는다 (VfxTextures.cs). 모델과 동시에 읽게도 해 봤지만
+        // 로딩 시간이 같았다 (2026-12-15, 3번씩 잰 월드 준비 시간 평균 10.3초 대 10.3초): 메인 스레드가 이미 모델 일로 차 있다
+        await PreloadVfxTexturesAsync();
+        try { await sfxPreload; }   // 대개 이미 끝나 있다. 실패해도 효과음은 처음 날 때 예전처럼 읽으므로 로딩은 계속한다
+        catch (System.Exception e) { Debug.LogWarning("효과음 미리 읽기 실패: " + e.Message); }
 
         // 템플릿이 준비된 뒤 첫 행성에서 시작한다
         worldReady = true;
@@ -492,7 +502,7 @@ public partial class GameManager : MonoBehaviour
     }
 
     // 드론이 나르던 화물은 세이브에 없다: 끄기 전에 창고로 내린다 (예전에는 비행 중에 끄면 사라졌다)
-    void OnApplicationQuit() { CancelDrone(); state.Save(); }
+    void OnApplicationQuit() { CancelDrone(); state.Save(); GameState.FlushSaves(); }   // 저장은 백그라운드에서 쓰므로 끝날 때까지 기다린 뒤 종료한다
 
     // 자주 일어나는 일(채굴·시추)은 바로 디스크에 쓰지 않고 2초 안에 한 번으로 모아 저장한다.
     // 예전에는 광물 하나마다 세이브 파일(약 55KB)을 통째로 다시 써서, 광역 채굴로 한 프레임에 여러 개를 캐면 그만큼 디스크 쓰기가 몰렸다.
@@ -614,12 +624,16 @@ public partial class GameManager : MonoBehaviour
         float targetScale = BaseTierScale(state.VisualTier(planetIndex));
         if (evolveT >= 0f)
         {
-            // 기지 강화 연출 (BaseConstruction.cs): 옛 기지가 땅속으로 접힘 → 비계가 서고 새 기지가 바닥부터 차오름 → 완공 축포
+            // 기지 강화 연출 (BaseConstruction.cs): 옛 기지가 투명해지며 사라짐 → 비계가 서고 새 기지가 투명에서 불투명으로 나타남 → 완공 축포
+            // (2026-12-15 사용자 요청: 예전에는 옛 기지가 땅속으로 접히고 새 기지가 땅에서 솟아났다. 페이드 셰이더가 없으면 예전 모습)
             evolveT += dt;
             float t = evolveT / EvolveShowTime;
             if (t < 0.16f)
             {
-                baseKY = Mathf.Lerp(1f, 0.02f, Mathf.SmoothStep(0f, 1f, t / 0.16f));
+                float k = Mathf.SmoothStep(0f, 1f, t / 0.16f);
+                if (!baseFading) BaseFadeBegin();
+                if (baseFading) { BaseFadeSet(1f - k); baseKY = 1f; }
+                else baseKY = Mathf.Lerp(1f, 0.02f, k);
             }
             else
             {
@@ -628,21 +642,29 @@ public partial class GameManager : MonoBehaviour
                     evolveSwapPending = false;
                     RefreshEvolveVisuals();
                     targetScale = BaseTierScale(state.VisualTier(planetIndex));
+                    baseScaleCur = targetScale;
+                    baseRoot.localScale = Vector3.one * targetScale;   // 새 모델을 다 자란 크기로 두고 재질을 바꾼다 (투명 0에서 시작)
+                    BaseFadeBegin();
                     ConstructBegin();
                     Sfx.Play("build");
                     SpawnPing(BaseOrigin, BaseMaxR(planetIndex) * 1.4f);
+                    baseScaleCur = targetScale;   // 새 모델 크기로 재서 밀어낸다 (이 구간은 어차피 매 프레임 targetScale로 맞춘다)
+                    PushProbeClearOfBase();       // 새 모델이 탐사선 코앞까지 커졌으면 벽에서 떨어진 자리로 물러난다
                     HbEvolveSwapped();   // 새 UI: 모델이 바뀌는 순간의 고리·축포·약한 흔들림, 새 항로 알림 (HbStaging.cs)
                     evolveDonePop = false;
                 }
                 float b = Mathf.Clamp01((t - 0.22f) / 0.62f);
-                baseKY = Mathf.Lerp(0.02f, 1f, b * b * (3f - 2f * b));
+                float sb = b * b * (3f - 2f * b);
+                if (baseFading) { BaseFadeSet(sb); baseKY = 1f; }   // 크기는 그대로, 투명도만 0 → 1
+                else baseKY = Mathf.Lerp(0.02f, 1f, sb);
                 float cage = Mathf.Clamp01((t - 0.16f) / 0.06f) * (1f - Mathf.Clamp01((t - 0.86f) / 0.12f));
                 float weld = (t > 0.22f && t < 0.86f) ? 1f : 0f;
-                ConstructUpdate(baseKY, cage, weld);
+                ConstructUpdate(Mathf.Lerp(0.02f, 1f, sb), cage, weld);   // 홀로그램 판·용접 높이는 예전처럼 아래에서 위로
                 if (!evolveDonePop && t >= 0.86f)
                 {
                     // 완공: 큰 축포 + 섬광 + 퍼지는 고리
                     evolveDonePop = true;
+                    BaseFadeEnd();   // 다 나타났다: 섬광과 함께 원래 재질로 돌린다 (반투명 재질은 그림자를 받지 못해, 바꾸는 순간 자기 그림자가 돌아오는 것을 섬광으로 가린다)
                     EvolveBurst(170);
                     EvolveFlash();
                     SpawnPing(BaseOrigin, BaseMaxR(planetIndex) * 2.6f);
@@ -654,12 +676,15 @@ public partial class GameManager : MonoBehaviour
         }
         else if (buildGrowT >= 0f)
         {
-            // 기지를 처음 세울 때도 같은 건설 연출: 비계 안에서 바닥부터 차오른다
+            // 기지를 처음 세울 때도 같은 건설 연출: 비계 안에서 투명(0)에서 불투명(1)으로 나타난다 (페이드 셰이더가 없으면 바닥부터 차오른다)
             buildGrowT += dt;
             float t = Mathf.Clamp01(buildGrowT / BuildGrowTime);
             float b = Mathf.Clamp01((t - 0.08f) / 0.8f);
-            baseKY = Mathf.Lerp(0.02f, 1f, b * b * (3f - 2f * b));
-            ConstructUpdate(baseKY, Mathf.Clamp01(t / 0.08f) * (1f - Mathf.Clamp01((t - 0.88f) / 0.12f)), t > 0.08f && t < 0.88f ? 1f : 0f);
+            float sb = b * b * (3f - 2f * b);
+            if (!baseFading) BaseFadeBegin();   // TryBuildBase에서 시작한 페이드를 강화 연출이 끝내 버렸으면 다시 (셰이더가 없으면 바로 false)
+            if (baseFading) { BaseFadeSet(sb); baseKY = 1f; }
+            else baseKY = Mathf.Lerp(0.02f, 1f, sb);
+            ConstructUpdate(Mathf.Lerp(0.02f, 1f, sb), Mathf.Clamp01(t / 0.08f) * (1f - Mathf.Clamp01((t - 0.88f) / 0.12f)), t > 0.08f && t < 0.88f ? 1f : 0f);
             baseScaleCur = targetScale;
             if (t >= 1f) { buildGrowT = -1f; ConstructEnd(); EvolveBurst(90); EvolveFlash(); }
         }
@@ -674,11 +699,14 @@ public partial class GameManager : MonoBehaviour
         // 기지가 커지면서 탐사선을 삼키지 않게: 충돌 반경 안에 있으면 바깥으로 밀어낸다
         if (probe != null && mode == Mode.Planet && state.IsBaseBuilt(planetIndex))
         {
+            // 강화로 모델이 바뀌어 발자국 안에 서게 돼도 밀어낸다 (BaseFootprint.cs). 평소 걸음은 Blocked()가 막아 여기 걸리지 않는다
             Vector2 flat = new Vector2(probe.position.x - BaseOrigin.x, probe.position.z - BaseOrigin.z);
-            float minR = BaseCollideR + 0.6f;
-            if (flat.magnitude < minR)
+            float d = flat.magnitude;
+            float minR = Mathf.Max(d, BaseCollideR + 0.6f);
+            Vector2 dir = flat.sqrMagnitude > 0.01f ? flat.normalized : Vector2.right;
+            if (BaseFootBlocks(probe.position.x, probe.position.z)) minR = Mathf.Max(minR, BaseExitDist(dir, d) + 0.3f);
+            if (minR > d + 0.001f)
             {
-                Vector2 dir = flat.sqrMagnitude > 0.01f ? flat.normalized : Vector2.right;
                 Vector2 outP = dir * minR;
                 probe.position = new Vector3(outP.x, Mathf.Max(probe.position.y, SurfaceY(outP.x, outP.y) + 0.5f), outP.y);
             }
@@ -735,25 +763,45 @@ public partial class GameManager : MonoBehaviour
         }
         Sfx.Play("build");
         RefreshBase();
-        // 비계 안에서 바닥부터 차오르며 세워진다 (BaseConstruction.cs)
+        // 비계 안에서 투명(0)에서 불투명(1)으로 나타난다 (BaseConstruction.cs, 2026-12-15 사용자 요청).
+        // 페이드 셰이더를 못 쓰면 예전처럼 바닥부터 차오른다
         baseScaleCur = BaseTierScale(state.VisualTier(planetIndex));
-        baseKY = 0.02f;
-        baseRoot.localScale = new Vector3(baseScaleCur, baseScaleCur * baseKY, baseScaleCur);
+        baseKY = 1f;
+        baseRoot.localScale = Vector3.one * baseScaleCur;
+        if (!BaseFadeBegin())
+        {
+            baseKY = 0.02f;
+            baseRoot.localScale = new Vector3(baseScaleCur, baseScaleCur * baseKY, baseScaleCur);
+        }
         ConstructBegin();
         buildGrowT = 0f;
         SpawnPing(BaseOrigin, BaseMaxR(planetIndex) * 1.6f);
-        // 기지가 세워질 자리에 서 있었다면 기지 바깥으로 밀어낸다 (안에 갇히면 충돌이 꺼졌다)
-        Vector2 flat = new Vector2(probe.position.x, probe.position.z);
-        if (flat.magnitude < BaseCollideR + 1.5f)
-        {
-            Vector2 dir = flat.sqrMagnitude > 0.01f ? flat.normalized : Vector2.right;
-            Vector2 outP = dir * (BaseMaxR(planetIndex) + 2.5f);
-            probe.position = new Vector3(outP.x, SurfaceY(outP.x, outP.y) + 0.5f, outP.y);
-        }
+        PushProbeClearOfBase();   // 기지가 세워질 자리나 바로 옆에 서 있었다면 벽에서 떨어진 자리(제출 거리 안)로 물러난다
         HbBaseBuilt();   // 새 UI: 카메라가 기지 쪽을 잠깐 돌아본다 (등 뒤에서 지어져 보이지 않던 문제, HbStaging.cs)
         state.Save();
         ShowFeedback(UseNewUi ? "기지 건설 완료!  기지에서 " + KeyWith(KeyInteract, "F", "로", "로") + " 제출·강화 · 강화는 ↑↓로 고르고 Enter"
                               : "기지 건설 완료!  기지에서 F로 제출·강화 · 강화는 Enter 또는 클릭");
+    }
+
+    // 기지를 세우거나 강화로 모델이 바뀐 순간에 부른다. 탐사선이 기지 발자국 안이거나 너무 가까우면 바깥으로 밀어낸다:
+    // 발자국 바깥 + 2m, 다가가는 거리(BaseApproachR: 발자국 가장 바깥 + 여유), 예전 거리(가장 큰 기지 반경 + 2.5m) 가운데 먼 쪽.
+    // 곧바로 제출·강화할 수 있게 제출 거리(BaseReach) 안에 둔다.
+    // 예전에는 발자국 안에 있을 때만 밀었다. 그래서 큰 기지(3단계부터)를 9m쯤에서 지으면 벽에서 1m 남짓 떨어진 채로 남아,
+    // 완공 순간 화면이 기둥·통로로 꽉 찼다 (2026-12-14 오토플레이 스크린샷 040·055). 고친 뒤에는 정문에서 몇 m 떨어진 자리에 선다.
+    // 큰 기지는 그래도 화면을 많이 채운다: 다 보이려면 15m 넘게 떨어져야 하는데, 그러면 제출 거리 밖이라 F를 누르기 전에 다시 걸어와야 한다
+    void PushProbeClearOfBase()
+    {
+        if (probe == null || !state.IsBaseBuilt(planetIndex)) return;
+        Vector2 flat = new Vector2(probe.position.x - BaseOrigin.x, probe.position.z - BaseOrigin.z);
+        Vector2 dir = flat.sqrMagnitude > 0.01f ? flat.normalized : Vector2.right;
+        float r = flat.magnitude;
+        float exit = BaseExitDist(dir, r);
+        float want = Mathf.Max(BaseApproachR, BaseMaxR(planetIndex) + 2.5f);
+        if (r >= want - 0.01f && exit <= r + 0.01f) return;   // 이미 충분히 떨어져 있다
+        float d = Mathf.Min(Mathf.Max(exit + 2f, want), BaseReach - 0.3f);
+        d = BaseExitDist(dir, d);   // 그 자리에 기지 날개가 또 있으면 더 바깥으로
+        Vector2 outP = new Vector2(BaseOrigin.x, BaseOrigin.z) + dir * d;
+        probe.position = new Vector3(outP.x, SurfaceY(outP.x, outP.y) + 0.5f, outP.y);
     }
 
     // 1/2/3: 열린 행성으로 어디서든 텔레포트 (기지 또는 다른 행성)
@@ -836,6 +884,10 @@ public partial class GameManager : MonoBehaviour
         ResetAreaBuff();
         ShowFeedback("착륙: " + def.name + " - " + def.desc);
         SpawnEnvDetail(def, p);   // 잔돌 + 대기 파티클 (EnvDetail.cs): 광물·기지·탐사선 자리와 착륙 위치가 정해진 뒤
+        // 조준용 메시 충돌체(기지·세워 둔 탐사선, 2~3만 면)를 여기서 굽는다: 예전에는 착륙 뒤 첫 프레임(조준 판정)에서 구워 30ms 넘게 멈췄다.
+        // 이동 비행·새 게임은 이 함수가 검은 화면 뒤에서 불린다
+        EnsureAimColliders(baseRoot);
+        if (parkedProbe != null) EnsureAimColliders(parkedProbe.transform);
     }
 
     void ClearPlanet()
@@ -1197,8 +1249,14 @@ public partial class GameManager : MonoBehaviour
         baseRoot.position = BaseGroundPivot();
         Sfx.AttachBaseHum(baseRoot);   // 기지 기계음 (처음 한 번만 단다. 기지가 꺼져 있으면 소리도 꺼진다)
 
-        if (baseInstance != null) Destroy(baseInstance);
+        if (baseInstance != null)
+        {
+            // Destroy는 프레임 끝에 지운다. 지금 꺼 두어야 같은 프레임의 투명도 페이드(BaseFadeBegin)가 옛 모델의 렌더러·그림자 판을 줍지 않는다 (2026-12-15)
+            baseInstance.SetActive(false);
+            Destroy(baseInstance);
+        }
         baseInstance = null;
+        baseFootCur = null;
         var t = TierTemplate(baseTemplates, state.VisualTier(planetIndex));
         if (built && t != null)
         {
@@ -1219,12 +1277,19 @@ public partial class GameManager : MonoBehaviour
                 foreach (var r in rs) bb.Encapsulate(r.bounds);
                 baseInstance.transform.position += Vector3.down * (bb.size.y * BaseSinkFrac[Mathf.Min(bt, BaseSinkFrac.Length - 1)]);
             }
+            BaseFootUse(bt, baseInstance);   // 충돌용 발자국: 단계마다 처음 한 번만 잰다 (BaseFootprint.cs)
             // 접지 그림자는 다 자란 크기(목표 배율)에서 잰다: 강화 연출 중(0.12배)에 재면 기지가 다시 커질 때 그림자가 약 8배로 부풀었다
             baseRoot.localScale = Vector3.one * BaseTierScale(state.VisualTier(planetIndex));
             AddBlobShadow(baseInstance.transform, BaseMaxR(planetIndex) * 1.1f);   // (MapFill.cs)
             baseRoot.localScale = keepScale;
         }
         if (baseFallback != null) baseFallback.SetActive(baseInstance == null);
+        // 건설 연출 중(투명도 페이드)에 모델을 새로 만들었으면 새 모델도 지금 투명도로 이어 간다 (불투명하게 튀지 않게)
+        if (baseFading)
+        {
+            float a = baseFadeA;
+            if (BaseFadeBegin()) BaseFadeSet(a);
+        }
     }
 
     GameObject parkedProbe;      // 착륙 지점에 세워 둔 탐사선
@@ -1545,8 +1610,10 @@ public partial class GameManager : MonoBehaviour
                 scanFound = 0;
                 SpawnPing(probe.position, r);
                 Sfx.Play("scan_fire");
-                ShowFeedback("스캔 중...");
+                // 새 UI는 화면 가장자리 연출과 끝난 뒤의 '스캔 완료' 카드가 있어 '스캔 중...' 카드를 띄우지 않는다:
+                // 스캔할 때마다 카드가 두 장씩 쌓여 오른쪽 위가 알림으로 뒤덮였다 (2026-12-14, 평가 보고서 4-5 · 스크린샷 13)
                 if (UseNewUi) HbUiKit.HomeboundUiBridge.OnScanFired();   // 새 UI: 화면 가장자리가 잠깐 어두워졌다 돌아온다
+                else ShowFeedback("스캔 중...");
             }
         }
         // R: 광역 채굴 버프 (예전 신호 수신기 자리)
@@ -1960,8 +2027,13 @@ public partial class GameManager : MonoBehaviour
 
     void Harvest(Deposit d)
     {
-        // 화물칸이 덜 찼으면 이번 채굴량은 용량을 넘어도 전부 싣는다 (넘친 뒤에는 더 캘 수 없다: 위의 가득 참 검사)
-        double amount = state.DepositAmount;   // 채굴량: 회차 기본 양 × (1 + 채굴 팔) × 채집 증폭 %
+        // 채굴량: 회차 기본 양 × (1 + 채굴 팔) × 채집 증폭 %. 화물칸이 차서 남겨 둔 광물이면 남은 양만
+        double amount = d.remain > 0 ? d.remain : state.DepositAmount;
+        // 화물칸에 다 들어가지 않으면 들어가는 만큼만 싣고 나머지는 광물에 남긴다 (2026-12-14, 평가 보고서 4-2 ⑦).
+        // 예전에는 넘쳐도 전부 실어 HUD에 '가득 참 154/152'처럼 용량을 넘긴 숫자가 보였고, 화물칸 용량이 실제 상한이 아니었다.
+        // (화물·용량·채굴량은 모두 정수라 빈자리가 있으면 1 이상이다)
+        double room = System.Math.Floor(state.CargoCap - state.CargoTotal);
+        if (room >= 1 && room < amount) { HarvestPart(d, room, amount); return; }
         state.AddCargo(d.ore, amount);
         state.AddMined(d.ore, amount);
 
@@ -1993,6 +2065,26 @@ public partial class GameManager : MonoBehaviour
         Sfx.Harvest(d.ore);
         // 새 UI: 광물 위의 "+N"과 화물칸으로 날아가는 아이콘이 알림 카드를 대신한다 (수치를 올린 뒤에 부른다, HbStaging.cs)
         if (!HbHarvested(d, amount)) ShowFeedback("+" + Balance.Format(amount) + " " + Balance.OreName[d.ore] + " (화물)");
+    }
+
+    // 화물칸에 들어가는 만큼만 캔다 (Harvest). 광물은 남은 양만큼 작아져 그 자리에 남고, 다음에 캐면 남은 양만 나온다.
+    // 채굴 기록(사라졌다 다시 자람)에는 남기지 않는다: 다 캐야 사라진다
+    void HarvestPart(Deposit d, double take, double whole)
+    {
+        state.AddCargo(d.ore, take);
+        state.AddMined(d.ore, take);
+        d.remain = whole - take;
+        d.progress = 0f;
+        // MineStep이 baseScale을 기준으로 크기를 줄이므로 기준 크기를 줄여 둔다 (남은 양이 적을수록 작게)
+        float left = Mathf.Clamp01((float)(d.remain / System.Math.Max(1.0, whole)));
+        d.baseScale *= Mathf.Lerp(0.6f, 1f, left);
+        if (d.t != null && d.revealT < 0f) d.t.localScale = d.baseScale;
+        SaveSoon();
+        Sfx.Harvest(d.ore);
+        string note = "화물칸이 가득 차 " + Balance.OreName[d.ore] + " " + Balance.Format(d.remain) + "개는 광물에 남겨 두었습니다";
+        if (!HbHarvested(d, take)) note = "+" + Balance.Format(take) + " " + Balance.OreName[d.ore] + " (화물)  ·  " + note;
+        ShowFeedback(note);
+        GameLog.Write("화물칸 가득: " + Balance.OreName[d.ore] + " " + take + " 싣고 " + d.remain + " 남김");
     }
 
     // 스캔된 광물의 빛: 광물 색으로 은은하게 빛난다. 스캔 때 켜고, 채굴하면 광물과 함께 사라진다.
@@ -2054,11 +2146,16 @@ public partial class GameManager : MonoBehaviour
     // 빛이 천천히 숨 쉬듯 밝기가 바뀐다 (광물마다 박자가 조금씩 다르다)
     void PulseDepositGlow()
     {
+        bool hasCam = cam != null;
+        Vector3 cp = hasCam ? cam.transform.position : Vector3.zero;
         foreach (var d in deposits)
         {
             if (d.glow == null || !d.glow.enabled) continue;
             float s = OreGlowScale[Mathf.Clamp(d.ore, 0, OreGlowScale.Length - 1)];
-            d.glow.intensity = (1.7f + 0.35f * Mathf.Sin(Time.time * 2.5f + d.index)) * s * (planetIndex == 2 ? CrystalOreGlowBoost : 1f);
+            // 바로 곁(채굴 거리)에서는 빛을 절반 가까이로 줄인다: 광물이 화면을 채울 때 0.6m 위의 빛이 광물을 하얗게 태웠다
+            // (크리스탈 행성은 빛을 1.6배로 키워서 더 심했다. 2026-12-14, 평가 보고서 4-3 · 스크린샷 13)
+            float near = hasCam ? Mathf.Lerp(0.45f, 1f, NearFade(d.pos, cp, 1.5f, 6f)) : 1f;
+            d.glow.intensity = (1.7f + 0.35f * Mathf.Sin(Time.time * 2.5f + d.index)) * s * (planetIndex == 2 ? CrystalOreGlowBoost : 1f) * near;
         }
     }
 
@@ -2095,6 +2192,19 @@ public partial class GameManager : MonoBehaviour
 
     // 빛 기둥 연출: 발견 순간 0.35초 동안 하늘로 높이 솟구쳤다가(굵고 밝게), 1.5초에 걸쳐 은은한 기둥으로 가라앉는다
     const float BeamRise = 0.35f, BeamSettle = 1.5f;
+    // 카메라와 이 거리(m, 수평) 안이면 빛 기둥과 광물 빛이 줄어든다: BeamFadeNear 안쪽은 기둥이 다 걷힌다 (채굴 거리 2.4m)
+    const float BeamFadeNear = 3f, BeamFadeFar = 8f;
+
+    // 0 (카메라 바로 곁) ~ 1 (BeamFadeFar 밖)
+    static float NearFade(Vector3 a, Vector3 b, float near, float far)
+    {
+        float dx = a.x - b.x, dz = a.z - b.z, s = dx * dx + dz * dz;
+        if (s >= far * far) return 1f;
+        float k = Mathf.Clamp01((Mathf.Sqrt(s) - near) / (far - near));
+        return k * k * (3f - 2f * k);
+    }
+
+    float BeamNearFade(Deposit d, Vector3 camPos) => NearFade(d.pos, camPos, BeamFadeNear, BeamFadeFar);
     void UpdateBeam(Deposit d, float pulseOverride = -1f)
     {
         if (d.beam == null) return;
@@ -2116,6 +2226,7 @@ public partial class GameManager : MonoBehaviour
             w = Mathf.Lerp(0.6f, 0.35f, e) * pulse;   // 폭은 조금 키운다
             alpha = Mathf.Lerp(1f, 0.7f, e);
         }
+        alpha *= d.beamFade;   // 바로 옆에서는 기둥이 걷힌다 (UpdateBeams)
         Color c = OreGlow[Mathf.Clamp(d.ore, 0, OreGlow.Length - 1)];
         Vector3 b0 = d.pos + Vector3.up * 0.2f, b1 = d.pos + Vector3.up * h;
         // Flow 기둥 텍스처는 빛이 가운데 1/3에 모이고 양옆이 번짐이므로, 단색일 때와 같은 굵기로 보이게 2.2배 넓힌다
@@ -2143,9 +2254,16 @@ public partial class GameManager : MonoBehaviour
     void UpdateBeams(float dt)
     {
         float now = Time.time;
+        bool hasCam = cam != null;
+        Vector3 cp = hasCam ? cam.transform.position : Vector3.zero;
         foreach (var d in deposits)
         {
             if (d.beam == null) continue;
+            // 카메라 곁의 기둥은 걷는다: 캐는 동안 굵은 빛 띠가 화면 가운데를 가리고 하얗게 날렸다 (2026-12-14, 평가 보고서 4-3 · 스크린샷 08·13).
+            // 모양을 다시 쓰는 것은 걷히는 정도가 바뀐 기둥뿐이다 (멀리 있는 기둥은 그대로 1)
+            float fade = hasCam ? BeamNearFade(d, cp) : 1f;
+            bool fadeChanged = Mathf.Abs(fade - d.beamFade) > 0.02f || (fade != d.beamFade && (fade <= 0f || fade >= 1f));
+            if (fadeChanged) d.beamFade = fade;
             if (!d.beamSettled)
             {
                 d.beamAge += dt;
@@ -2159,6 +2277,7 @@ public partial class GameManager : MonoBehaviour
                 d.beamSettled = true;
                 UpdateBeam(d, 1f);
             }
+            else if (fadeChanged) UpdateBeam(d, 1f);
             float pulse = 1f + 0.08f * Mathf.Sin(now * 2.2f + d.index);
             d.beam.widthMultiplier = pulse;
             if (d.core != null) d.core.widthMultiplier = pulse;
@@ -2434,22 +2553,30 @@ public partial class GameManager : MonoBehaviour
         obstacles.Add(b);
     }
 
+    const float BlockProbeR = 0.4f;    // 탐사선 반경 여유
+    const float BlockShrink = 0.7f;    // 바위 모양은 상자보다 작으니 상자 범위를 70%로 줄여 판정한다
+
     // 탐사선이 들어갈 수 없는 곳인지 (탐사선 반경 1.2m 여유). 세운 기지 중심도 막는다.
     bool Blocked(float x, float z)
     {
-        const float probeRadius = 0.4f;
-        const float shrink = 0.7f;   // 바위 모양은 상자보다 작으니 상자 범위를 70%로 줄여 판정한다
-        if (state.IsBaseBuilt(planetIndex) && Mathf.Sqrt(x * x + z * z) < BaseCollideR + probeRadius) return true;   // 기지 몸체 반경 (업그레이드로 커지면 같이 커진다)
-        // 세워 둔 탐사선은 상자를 줄이지 않는다: 70%로 줄이면 날개·안테나 안으로 걸어 들어가 카메라가 모델 속에 묻혔다
-        if (parkedProbe != null && Mathf.Abs(x - parkedBounds.center.x) < parkedBounds.extents.x * 0.9f + probeRadius
-            && Mathf.Abs(z - parkedBounds.center.z) < parkedBounds.extents.z * 0.9f + probeRadius) return true;
+        if (BlockedByBaseOrParked(x, z)) return true;
         foreach (var b in obstacles)
-        {
-            if (Mathf.Abs(x - b.center.x) < b.extents.x * shrink + probeRadius && Mathf.Abs(z - b.center.z) < b.extents.z * shrink + probeRadius)
-                return true;
-        }
+            if (ObstacleBlocks(b, x, z)) return true;
         return false;
     }
+
+    // 장애물 목록 밖의 두 가지: 기지 몸체와 세워 둔 탐사선
+    bool BlockedByBaseOrParked(float x, float z)
+    {
+        if (BaseBodyBlocks(x, z, BlockProbeR)) return true;   // 기지 몸체: 원(업그레이드로 커지면 같이 커진다) + 모델 발자국 (BaseFootprint.cs)
+        // 세워 둔 탐사선은 상자를 줄이지 않는다: 70%로 줄이면 날개·안테나 안으로 걸어 들어가 카메라가 모델 속에 묻혔다
+        return parkedProbe != null && Mathf.Abs(x - parkedBounds.center.x) < parkedBounds.extents.x * 0.9f + BlockProbeR
+            && Mathf.Abs(z - parkedBounds.center.z) < parkedBounds.extents.z * 0.9f + BlockProbeR;
+    }
+
+    // 바위·소품 하나(상자)가 이 자리를 막는지
+    static bool ObstacleBlocks(Bounds b, float x, float z) =>
+        Mathf.Abs(x - b.center.x) < b.extents.x * BlockShrink + BlockProbeR && Mathf.Abs(z - b.center.z) < b.extents.z * BlockShrink + BlockProbeR;
 
     // 매장지가 어떤 바위·소품과도 겹치지 않는지 (여유 1.5m)
     bool ClearOfObstacles(Vector3 p)
@@ -2479,7 +2606,8 @@ public partial class GameManager : MonoBehaviour
         return from;   // 못 찾으면 원래 자리 (호출한 쪽이 다시 검사한다)
     }
 
-    float DepositMinR => BaseMaxR(planetIndex) + 2f;   // 다 큰 기지 안에 광물이 생기지 않게
+    // 다 큰 기지 안에 광물이 생기지 않게. 큰 기지는 네모나서 대각선 쪽 모서리가 반경의 약 1.3배(9.5m)까지 나온다 (BaseFootprint.cs)
+    float DepositMinR => BaseMaxR(planetIndex) * 1.32f + 0.6f;
 
     // 바위 주변 2.5~8.5 거리의 땅 지점. 기지 근처는 피한다.
     Vector3 NearRockPoint(System.Random rng, Balance.PlanetDef def, List<Vector3> rockPos)
@@ -3090,15 +3218,46 @@ public partial class GameManager : MonoBehaviour
     {
         if (endingFlight || endingReadyNotified || !EndingReady()) return;
         endingReadyNotified = true;
-        ShowFeedback("귀환 준비 완료!  탐사선 앞에서 " + KeyWith(KeyInteract, "F", "를", "를") + " 누르고 " + EndingKeyNumber + "을 누르세요");
+        ShowFeedback("귀환 준비 완료!  탐사선 앞에서 " + KeyWith(KeyInteract, "F", "를", "를") + " 누르고 " + EndingKeyNumber + "를 누르세요");
+        ShowFeedback(ReturnCostNote());   // 귀환하면 창고가 비워지고 다음 탐사 비용이 크게 오른다: 떠나기 전에 강화를 사 두라고 알린다
         Sfx.Play("fanfare");
         SpawnEndingBeacon();   // 놓치지 않도록 기지 위 금색 기둥을 남긴다 (MapFill.cs)
     }
+
+    // 귀환 전 안내 (평가 보고서 7장 1번): 귀환하면 창고 광물은 사라지고, 다음 탐사 강화 비용은 회차 배율만큼 오른다
+    string ReturnCostNote()
+    {
+        int can = state.AffordableUpgrades;
+        string s = "귀환하면 창고 광물은 사라지고, 다음 탐사 강화 비용은 지금의 약 " + Balance.Format(state.NextRunCostRatio) + "배가 됩니다";
+        if (can > 0) s += "  ·  지금 살 수 있는 강화 " + can + "개: 기지에서 올려 두세요";
+        return s;
+    }
+
+    // 지구 귀환 줄의 작은 글 (TravelPanel.cs): 다음 탐사 비용 배율과 지금 살 수 있는 강화 수
+    string ReturnRowNote()
+    {
+        int can = state.AffordableUpgrades;
+        string s = "다음 탐사 비용 ×" + Balance.Format(state.NextRunCostRatio);
+        return can > 0 ? s + " · 강화 " + can + "개 가능" : s;
+    }
+
+    float endingConfirmUntil = -1f;   // 이 시각까지 5를 한 번 더 누르면 남은 강화가 있어도 떠난다
 
     void HandleEndingKey()
     {
         if (!travelPanelOpen) return;   // 지구 귀환도 탐사선 앞에서 F로 연 목록에서만 (TravelPanel.cs)
         if (!Input.GetKeyDown(KeyCode.Alpha5) && !Input.GetKeyDown(KeyCode.Keypad5)) return;
+        // 창고 광물로 아직 살 수 있는 강화가 있으면 한 번 더 묻는다 (귀환하면 창고가 비워진다). 4초 안에 5를 다시 누르면 떠난다.
+        // 오토플레이는 TryStartEnding을 바로 부르므로 이 확인을 거치지 않는다
+        int can = EndingReady() && !endingFlight && !traveling ? state.AffordableUpgrades : 0;
+        if (can > 0 && Time.time > endingConfirmUntil)
+        {
+            endingConfirmUntil = Time.time + 4f;
+            ShowFeedback("아직 살 수 있는 강화가 " + can + "개 있습니다. 귀환하면 창고 광물은 사라집니다  ·  그래도 떠나려면 " + EndingKeyNumber + "를 한 번 더");
+            Sfx.Play("scan_cooldown");
+            return;
+        }
+        endingConfirmUntil = -1f;
         if (!TryStartEnding())
         {
             ShowFeedback(state.CurrentStage < Balance.Stages.Length
@@ -3119,10 +3278,24 @@ public partial class GameManager : MonoBehaviour
     }
 
     bool endingFlight;   // 엔딩(귀환 비행 → 크레딧)이 진행 중인지
+    const float EarthArriveHold = 6f;   // 귀환 비행 끝에 지구 앞에서 머무는 시간 (Travel.cs)
+    bool earthLineSaid;                 // 지구 앞에서 도착 대사를 이미 했다: 탐사 결과 창에서 다시 하지 않는다 (Prestige.cs)
+
+    // 지구 앞에서 노바가 하는 도착 대사 (1~2회차와 자유 탐사). 마지막 엔딩은 FinalEnding이 따로 정한다
+    string EarthArrivalLine()
+    {
+        int run = state.Data.expedition;
+        if (run > Balance.FinalExpedition) return "무한 모드 배달 완료. 지구가 이제 우리 이름을 외웠대요.";
+        return run >= 1 && run < EarthLines.Length && !string.IsNullOrEmpty(EarthLines[run]) ? EarthLines[run] : null;
+    }
+
     System.Collections.IEnumerator EndingSequence()
     {
         endingFlight = true;
         Sfx.StopAmbience();
+        // 이륙 장면 위에 "귀환 준비 완료! … 5를 누르세요" 알림이나 가운데 안내가 남지 않게 모두 치운다 (평가 보고서 4-4)
+        ClearBigNotices();
+        if (UseNewUi) HbUiKit.HomeboundUiBridge.OnEndingStart();
         // 마지막 회차(3회차)를 처음 끝냈을 때: 지구 대신 신호 좌표의 미지의 행성으로 간다 → 엔딩 (FinalEnding).
         // 엔딩을 이미 본 세이브(자유 탐사)는 다른 회차처럼 지구로 귀환해 탐사 결과 화면으로 간다
         if (state.IsFinalExpedition && !state.Data.finalSeen)
@@ -3138,7 +3311,10 @@ public partial class GameManager : MonoBehaviour
         var earth = earthTask.IsFaulted ? null : earthTask.Result;
         var earthMats = FixEarthMaterials(earth);
         yield return LiftoffSequence();   // 스토리: 기지 옆 탐사선이 이륙하는 장면 + 노바의 대사 (Story.cs)
-        yield return TravelTo(0, "지구로 귀환", earth);
+        // 지구 앞에서 잠깐 머물며 노바가 도착 대사를 한다 (예전에는 비행이 끝나면 곧바로 어두운 결과 창이었다)
+        string arrive = EarthArrivalLine();
+        yield return TravelTo(0, "지구로 귀환", earth, EarthArriveHold, arrive);
+        earthLineSaid = arrive != null;
         UnloadEarthReturnScene();   // 지구 귀환 전용 씬을 내린다 (조명은 EnterPlanet이 이미 행성 것으로 되돌렸다)
         if (earth != null) Destroy(earth);
         foreach (var em in earthMats) if (em != null) Destroy(em);   // 지구 재질도 함께 해제한다 (비행 중 쓴 복제본은 이미 사라졌다)
@@ -3170,7 +3346,8 @@ public partial class GameManager : MonoBehaviour
         yield return new WaitUntil(() => earthTask.IsCompleted);
         var earth = earthTask.IsFaulted ? null : earthTask.Result;
         var earthMats = FixEarthMaterials(earth);
-        yield return TravelTo(0, "지구로 귀환", earth);
+        // 첫 대사는 지구를 크게 보여 주는 동안 한다 (Travel.cs). 나머지는 검은 화면에서 이어진다
+        yield return TravelTo(0, "지구로 귀환", earth, EarthArriveHold, "지구 도착. …이번엔 경보가 아니라 환영 인사가 들려요.");
         UnloadEarthReturnScene();
         if (earth != null) Destroy(earth);
         foreach (var em in earthMats) if (em != null) Destroy(em);
@@ -3178,7 +3355,6 @@ public partial class GameManager : MonoBehaviour
 
         // 4) 검은 화면에서 노바의 마지막 대사 (노바 대화창은 페이드 위에 뜬다)
         if (fadeImage != null && fadeImage.color.a < 0.99f) yield return Fade(fadeImage.color.a, 1f, 1.2f);
-        NovaSayNow("지구 도착. …이번엔 경보가 아니라 환영 인사가 들려요.", 3f);
         NovaEnqueue("하모니 호 이야기도 전했어요. 지구가 그 행성에 이름을 붙이기로 했대요. '귀향'이래요.");
         NovaEnqueue("412일 동안 아무것도 못 찾던 탐사였는데, 집을 찾았네요. 같이 와 줘서 고마워요.");
         float waited = 0f;
@@ -3251,6 +3427,7 @@ public partial class GameManager : MonoBehaviour
         inTitle = true;
         StartTitleMusic();
         ClearNova();
+        ClearBigNotices();   // 기다리던 가운데 안내가 다음에 불러온 게임에서 뒤늦게 뜨지 않게 (Tutorial.cs 대기열)
         pausePanel.SetActive(false);
         hud.SetActive(false);
         controlsPanel.SetActive(false);

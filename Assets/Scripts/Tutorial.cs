@@ -17,17 +17,26 @@ public partial class GameManager
         "강화 창에서 칸을 <b>클릭</b>하거나 <b>↑↓</b>로 고르고 <b>Enter</b>로 강화하세요.",
     };
     // 단계 대사: 노바가 말하며 단계를 알려 준다 (카드 문구와 같은 행동을 가리킨다)
+    // 2026-12-15 (사용자 요청): 엔딩에 맞춰 이야기를 얹었다. 키·행동 안내는 그대로 두고 앞뒤에 한 마디씩만 더한다.
+    //  1(스캔): 오프닝에서 받은 광물 지도는 대충이라 스캔으로 정확한 자리를 찾는다 (지도 = 엔딩에서 하모니 호가 보낸 것)
+    //  2(채굴): 스캔이 지도를 확인해 준다. "누가 보냈든 우리 은인" → 엔딩의 "우리를 살린 게 이 사람들이었어요"
+    //  5(강화): 엔진부터 올리는 까닭을 '집까지 먼 길'로 잇는다
+    // 새 UI 쪽 같은 대사는 HbInput.cs HbTutorialNova 에 있다 (두 곳을 함께 고친다)
     static readonly string[] TutorialNova =
     {
         "먼저 몸부터 풀어 볼까요? WASD로 저를 움직여 보세요. 방향은 당신이 정하는 거예요.",
-        "광물은 스캔해야 보여요. E를 누르면 펄스가 퍼지면서 매장지가 드러나요.",
-        "보이는 광물 가까이 가서 좌클릭을 누르고 있으면 캐요. 캔 건 화물칸에 쌓여요.",
+        "지도는 대충이에요. 정확한 자리는 스캔해야 보여요. E를 누르면 펄스가 퍼지면서 매장지가 드러나요.",
+        "지도대로 있네요. 누가 보냈든 우리 은인이에요. 광물 가까이 가서 좌클릭을 누르고 있으면 캐요. 캔 건 화물칸에 쌓여요.",
         "화물칸에 광석 다섯 개가 모이면 행성 중앙, 착륙 지점에서 B. 거기에 기지를 세워요.",
         "기지 근처에서 F. 화물이 창고에 들어가고 강화 창이 열려요.",
-        "강화 창에서 칸을 누르면 바로 강화돼요. 엔진부터 올려 보죠.",
+        "강화 창에서 칸을 누르면 바로 강화돼요. 엔진부터 올려 보죠. 집까지 먼 길이니까요.",
     };
-    const string TutorialEndNova = "좋아요, 감 잡았죠? 나머지는 행성을 돌며 직접 찾아보세요.";
-    const string TutorialFarNova = "잠깐만요, 거기까지는 아직 신호가 약해요. 기지 근처로 돌아와 주세요. 튜토리얼이 끝나면 마음껏 가도 돼요.";
+    // 2026-12-15 (사용자 요청): 튜토리얼 마지막 말은 귀환 약속이다. 엔딩의 "자, 진짜 집으로 가요. 같이요."와
+    // 마지막 "같이 와 줘서 고마워요."가 이 줄을 받는다 (키트 튜토리얼 카드의 기본 맺음말 "지구까지, 같이 가요."와도 같은 말)
+    const string TutorialEndNova = "좋아요, 감 잡았죠? 연료가 100%까지 차면 집에 가요. 지구까지, 같이 가요.";
+    // 2026-12-15 (사용자 요청): '신호'는 엔딩에서 하모니 호의 신호탑을 가리키는 말이라 여기서는 '통신'으로 바꾼다.
+    // 거리는 착륙 지점(BaseOrigin)에서 재고, 기지를 세우기 전(0~2단계)에도 뜨므로 '기지' 대신 '착륙 지점'이라 부른다
+    const string TutorialFarNova = "잠깐만요, 거기까지는 아직 통신이 약해요. 착륙 지점 근처로 돌아와 주세요. 튜토리얼이 끝나면 마음껏 가도 돼요.";
     const float TutFarDist = 40f;     // 기지(착륙 지점)에서 이 거리를 넘으면 노바가 말린다
     const float TutNearDist = 28f;    // 이 거리 안으로 돌아오면 다시 말릴 수 있게 된다
     bool tutFarWarned;
@@ -43,6 +52,7 @@ public partial class GameManager
     int tutShownStep = -1;
     string tutNovaPending;
     bool TutorialNovaWaiting => tutNovaPending != null && state.Data.novaSaid[0];
+    bool tutHomePending;   // 2026-12-15 (사용자 요청): 튜토리얼을 막 끝냈다(건너뛴 것 포함). 탐사 화면으로 돌아오면 '집으로 가는 길'을 띄운다 (UpdateTutHomeGoal)
 
     void BuildTutorial(Transform H)
     {
@@ -254,16 +264,13 @@ public partial class GameManager
     void UpdateHopHint()
     {
         if (hopText == null) return;
-        if (hopT > 0f)
-        {
-            hopT -= Time.deltaTime;
-            if (hopT <= 0f) { HbUiKit.HbUI.FadeHide(hopBg.gameObject); HbUiKit.HbUI.FadeHide(hopText.gameObject); }   // 서서히 사라진다
-        }
+        UpdateBigNotice(Time.deltaTime);   // 가운데 큰 안내: 한 번에 하나씩, 창·배너가 떠 있으면 기다린다 (아래)
         var d = state.Data;
         if (!d.hopHintShown && d.expedition == 1 && state.IsPlanetUnlocked(1))
         {
             d.hopHintShown = true;
-            NovaEnqueue("다른 행성이 열렸어요. 이 행성 광석만으론 지구까지 연료가 모자라요. 탐사선 앞에서 " + KeyWith(KeyInteract, "F", "를", "를") + " 누르고 1, 2, 3, 4 키로 가요.");
+            // 2026-12-15 (사용자 요청): 첫머리를 "지도에 있던 다음 행성"으로: 오프닝에서 받은 광물 지도(행성 네 곳)를 따라 집에 간다는 흐름을 잇는다
+            NovaEnqueue("지도에 있던 다음 행성이 열렸어요. 이 행성 광석만으론 지구까지 연료가 모자라요. 탐사선 앞에서 " + KeyWith(KeyInteract, "F", "를", "를") + " 누르고 1, 2, 3, 4 키로 가요.");
             ShowBigNotice("<size=40><b>다른 행성으로 가려면</b></size>\n"
                 + "<size=38>탐사선 앞에서 " + KeyBold(KeyInteract, "F", "", "", "<color=#ffd76a><b>", "</b></color>") + ", 그다음 <color=#ffd76a><b>1 2 3 4</b></color></size>\n<size=26><color=#ffd76a>다른 행성에 남은 연료를 모으러 가세요</color></size>\n"
                 + "<size=24><color=#9fb4c8>행성 목록에서 열린 행성을 고르면 바로 이동합니다</color></size>", 9f);
@@ -283,14 +290,77 @@ public partial class GameManager
         }
     }
 
-    // 화면 가운데의 큰 설명 카드 (한 번에 하나, 잠깐 뜨고 사라진다)
-    void ShowBigNotice(string text, float secs)
+    // ---------- 화면 가운데의 큰 설명 카드 (2026-12-14 대기열, 평가 보고서 7장 4번) ----------
+    // 예전에는 새 카드가 떠 있던 카드를 바로 덮어썼고, 강화·이동 창 위나 '단계 완료' 배너와 겹쳐서도 떴다.
+    //  - 한 번에 하나씩 차례로 띄운다 (카드 사이 0.5초 쉼)
+    //  - 강화·이동 창이 열려 있거나 탐사 화면이 아니면 기다린다. 떠 있던 카드는 창이 닫힐 때까지 내렸다가 남은 시간만큼 다시 띄운다
+    //  - 키트의 큰 제목 배너(행성 도착·단계 완료·귀환 준비)가 떠 있는 동안도 같은 방식으로 비켜 준다 (배너가 먼저)
+    //  - 급한 카드(재해 접근)는 줄 맨 앞에 서고, 떠 있던 카드는 남은 시간만큼 그 뒤로 미룬다. 기한이 지난 카드는 버린다
+    class BigNotice { public string text; public float secs, until; }
+    readonly List<BigNotice> bigNotices = new List<BigNotice>();
+    BigNotice bigCur;      // 지금 떠 있는 카드 (남은 시간은 hopT)
+    bool bigHidden;        // 창·배너 때문에 잠깐 내려 둔 상태
+    float bigGap;          // 카드 사이 쉬는 시간
+
+    void ShowBigNotice(string text, float secs, bool urgent = false, float validFor = 120f)
     {
-        hopText.text = text;
+        var n = new BigNotice { text = text, secs = secs, until = Time.time + validFor };
+        if (!urgent) { bigNotices.Add(n); return; }
+        bigNotices.Insert(0, n);
+        if (bigCur != null)
+        {
+            if (hopT > 1.5f) bigNotices.Insert(1, new BigNotice { text = bigCur.text, secs = hopT, until = bigCur.until });
+            bigCur = null;
+            hopT = 0f;
+            bigGap = 0f;   // 급한 카드는 쉬지 않고 바로 바꿔 띄운다
+        }
+    }
+
+    bool BigNoticeBlocked => upPanelOpen || travelPanelOpen || !HbExploring || HbUiKit.HomeboundUiBridge.BannerBusy;
+
+    void UpdateBigNotice(float dt)
+    {
+        bool blocked = BigNoticeBlocked;
+        if (bigCur != null)
+        {
+            if (blocked)
+            {
+                if (!bigHidden) { bigHidden = true; hopBg.gameObject.SetActive(false); hopText.gameObject.SetActive(false); }
+                return;   // 창이 닫힐 때까지 남은 시간을 멈춘다
+            }
+            if (bigHidden) { bigHidden = false; HbUiKit.HbUI.FadeShow(hopBg.gameObject); HbUiKit.HbUI.FadeShow(hopText.gameObject); }
+            hopT -= dt;
+            if (hopT > 0f) return;
+            bigCur = null;
+            bigGap = 0.5f;
+            HbUiKit.HbUI.FadeHide(hopBg.gameObject); HbUiKit.HbUI.FadeHide(hopText.gameObject);   // 서서히 사라진다
+            return;
+        }
+        if (bigGap > 0f) { bigGap -= dt; return; }
+        if (blocked || bigNotices.Count == 0) return;
+        for (int i = bigNotices.Count - 1; i >= 0; i--)
+            if (bigNotices[i].until < Time.time) bigNotices.RemoveAt(i);   // 기한이 지난 카드(끝난 재해 경고 등)는 버린다
+        if (bigNotices.Count == 0) return;
+        bigCur = bigNotices[0];
+        bigNotices.RemoveAt(0);
+        bigHidden = false;
+        hopText.text = bigCur.text;
         hopBg.rectTransform.sizeDelta = new Vector2(Mathf.Clamp(hopText.preferredWidth + 80f, 760f, 1100f), 210f);
         HbUiKit.HbUI.FadeShow(hopBg.gameObject);
         HbUiKit.HbUI.FadeShow(hopText.gameObject);
-        hopT = secs;
+        hopT = bigCur.secs;
+    }
+
+    // 엔딩·타이틀로 갈 때: 기다리던 카드와 떠 있던 카드를 모두 치운다
+    void ClearBigNotices()
+    {
+        bigNotices.Clear();
+        bigCur = null;
+        bigHidden = false;
+        bigGap = 0f;
+        hopT = 0f;
+        if (hopBg != null) hopBg.gameObject.SetActive(false);
+        if (hopText != null) hopText.gameObject.SetActive(false);
     }
 
     void UpdateTutorial()
@@ -298,6 +368,9 @@ public partial class GameManager
         if (tutText == null) return;
         if (KeyDown(KeyInv, KeyCode.I) && invRoot != null) { invRoot.SetActive(!invRoot.activeSelf); Sfx.Play("ui_move", 0.6f); }   // I: 인벤토리
         UpdateKeyGuide();
+        // 2026-12-15 (사용자 요청): 튜토리얼을 방금 끝냈다면 창이 닫힌 뒤 '집으로 가는 길' (아래 UpdateTutHomeGoal).
+        // 큰 안내 카드를 돌리는 UpdateHopHint보다 먼저 불러, 같은 프레임에 기다리던 카드가 한 번 떴다가 배너에 밀려 깜박이지 않게 한다
+        if (tutHomePending) UpdateTutHomeGoal();
         UpdateHopHint();
         UpdateInteractPrompt();
         FlushTutorialNova();
@@ -314,6 +387,7 @@ public partial class GameManager
         {
             d.tutorialStep = TutorialDone;
             ShowFeedback("튜토리얼을 건너뛰었습니다");
+            tutHomePending = true;   // 2026-12-15 (사용자 요청): 건너뛰어도 귀환 약속('집으로 가는 길')은 보여 준다
         }
         if (d.tutorialStep >= TutorialDone)
         {
@@ -341,9 +415,14 @@ public partial class GameManager
             {
                 tutBg.gameObject.SetActive(false);
                 tutText.gameObject.SetActive(false);
+                // 2026-12-15 (사용자 요청): 귀환 약속(TutorialEndNova)이 튜토리얼의 마지막 말이 되게 한다. 노바가 말하던 중에
+                // 강화를 바로 사면 아직 못 한 5단계 안내가 남아 있다가 약속 뒤에 뒤늦게 나오던 것을 버린다
+                tutNovaPending = null;
                 NovaEnqueue(TutorialEndNova);
-                ShowFeedback("튜토리얼 끝! 행성을 돌며 광물을 모으세요");
+                // 2026-12-15 (사용자 요청): 무엇을 모으는지(귀환 연료)까지 적는다. 경고 낱말(WarnWords)이 없어 '알림' 카드로 뜬다
+                ShowFeedback("튜토리얼 끝! 행성을 돌며 광물을 모아 귀환 연료를 채우세요");
                 HbTutCardSync(step);   // 새 UI: 마지막 단계에 체크 표시를 하고 카드가 닫힌다
+                tutHomePending = true;   // 강화 창이 닫히면 '집으로 가는 길' (UpdateTutHomeGoal)
                 return;
             }
         }
@@ -372,6 +451,29 @@ public partial class GameManager
             tutText.gameObject.SetActive(!UseNewUi);
         }
         HbTutCardSync(step);   // 새 UI: 안내 카드를 세이브의 단계에 맞춘다 (HbStaging.cs)
+    }
+
+    // 2026-12-15 (사용자 요청): 튜토리얼을 마쳤거나 건너뛴 뒤 한 번, 귀환 목표를 '집으로 가는 길'로 크게 알린다.
+    // 엔딩의 "자, 진짜 집으로 가요. 같이요."와 크레딧 부제 '집으로 가는 길'을 시작에서 먼저 약속해 두는 장면이다.
+    // 마지막 단계(강화)는 강화 창 안에서 끝나므로, 창이 닫히고 탐사 화면으로 돌아온 뒤에 띄운다.
+    // 착륙 지점에 세워 둔 탐사선을 카메라가 잠깐 돌아보고(새 UI) 그 위로 청록 빛기둥을 올린다: 엔딩에서 기지 위에
+    // 금빛 기둥이 서고 바로 이 탐사선이 이륙하므로, 시작에서 '저 배로 집에 간다'를 먼저 보여 두는 것이다
+    void UpdateTutHomeGoal()
+    {
+        if (upPanelOpen || travelPanelOpen || !HbExploring) return;
+        tutHomePending = false;
+        if (state.Data.expedition != 1) return;   // 2회차부터 목표는 '지구에 보낼 에너지'라 이 약속과 맞지 않는다
+        if (UseNewUi) HbUiKit.HomeboundUiBridge.OnHomeGoal();   // 큰 제목 배너 + 귀환 연료 칸 튀기기 (다른 배너가 떠 있으면 차례를 기다린다)
+        else ShowBigNotice("<size=26><color=#9fe8ff>목표: 연료 100%</color></size>\n<size=44><b>집으로 가는 길</b></size>\n"
+            + "<size=24><color=#9fb4c8>행성을 돌며 광물을 모아 연료를 채우면 탐사선으로 지구에 갑니다</color></size>", 6f);
+        if (parkedProbe == null) return;
+        Bounds ship = RendererBounds(parkedProbe);
+        Vector3 shipTop = new Vector3(ship.center.x, ship.max.y, ship.center.z);
+        // 새 UI: 기지를 지었을 때처럼 0.45초 돌아보고 0.75초 머문다. 이미 그쪽을 보고 있으면 돌지 않는다 (HbStaging.cs).
+        // 몸통 가운데가 아니라 꼭대기를 보게 해, 탐사선과 그 위로 솟는 빛기둥이 함께 화면에 들어오게 한다
+        HbLookAt(shipTop);
+        // 빛기둥은 탐사선 꼭대기에서 솟아 2.4초 동안 2.5m 떠오르며 사라진다. 색은 노바 대화창 이름 색(청록)
+        VfxPop(VfxPillarTex, shipTop + Vector3.up * 1.5f, new Vector2(2.6f, 8f), 2.4f, new Color(0.45f, 0.95f, 1f, 0.9f), false, 2.5f);
     }
 
     // 예전 세이브를 판별한다: 탐사기지를 세웠거나, 채굴·강화를 한 적이 있거나, 2회차 이상이면 이미 진행 중

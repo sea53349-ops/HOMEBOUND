@@ -49,7 +49,9 @@ public partial class GameManager
 
     IEnumerator Fade(float from, float to, float time)
     {
-        for (float t = 0; t < time; t += Time.deltaTime)
+        // 한 프레임에 50ms 넘게는 나아가지 않는다: 행성 생성처럼 무거운 프레임 바로 뒤에는 deltaTime이 0.33초로 커져,
+        // 0.4초짜리 페이드가 한 프레임 만에 83% 건너뛰고 화면이 툭 튀어나왔다 (2026-12-14 오토플레이 측정)
+        for (float t = 0; t < time; t += Mathf.Min(Time.deltaTime, 0.05f))
         {
             fadeImage.color = new Color(0, 0, 0, Mathf.Lerp(from, to, t / time));
             yield return null;
@@ -58,7 +60,8 @@ public partial class GameManager
     }
 
     // 비행 연출이 예외로 끊겨도 화면·상태가 검은 채로 남지 않게 정리한다
-    IEnumerator TravelTo(int p, string label = null, GameObject planetOverride = null)
+    // arriveHold > 0 (엔딩 귀환): 목적지(지구) 앞에서 그만큼 머물며 크게 보여 주고, 그동안 노바가 arriveLine을 말한다
+    IEnumerator TravelTo(int p, string label = null, GameObject planetOverride = null, float arriveHold = 0f, string arriveLine = null)
     {
         traveling = true;
         travelPanelOpen = false;   // 이동 목록은 출발과 함께 닫는다 (도착 뒤 열린 채로 남지 않게)
@@ -73,7 +76,7 @@ public partial class GameManager
             ShowFeedback("출발 전 화물 자동 보관 +" + Balance.Format(got) + (refineLost ? " (정제 없음. 기지에서 " + KeyWith(KeyInteract, "F", "로", "로") + " 내면 정제 적용)" : " (창고)"));
         }
         bool finished = false;
-        var inner = TravelSequence(p, label, planetOverride);
+        var inner = TravelSequence(p, label, planetOverride, arriveHold, arriveLine);
         while (true)
         {
             object cur;
@@ -114,7 +117,7 @@ public partial class GameManager
         if (fadeImage != null) fadeImage.color = new Color(0f, 0f, 0f, 0f);
     }
 
-    IEnumerator TravelSequence(int p, string label = null, GameObject planetOverride = null)
+    IEnumerator TravelSequence(int p, string label = null, GameObject planetOverride = null, float arriveHold = 0f, string arriveLine = null)
     {
         traveling = true;
         EnsureTravelUI();
@@ -145,7 +148,9 @@ public partial class GameManager
 
         // 우주선: 지금까지 연 단계 중 가장 높은 단계의 우주선 (1단계 로버는 날지 않으므로 2단계부터)
         int shipIdx = Mathf.Clamp(state.CurrentStage, 1, Balance.Planets.Length - 1);   // (크기 표는 shipTier로 본다)
-        int shipTier = state.ProbeTier;   // 우주선은 강화 레벨 그대로의 모습 (행성마다 달라지지 않는다)
+        // 우주선은 강화 레벨 그대로의 모습 (행성마다 달라지지 않는다). 다만 0단계(probe_stage1)는 바퀴 달린 로버라 우주를 날지 않는다:
+        // 오프닝에서 불시착하는 우주선(1단계, probe_ship)으로 난다. 예전에는 강화 Lv1(0단계)로 얼음 행성에 갈 때 로버가 별 사이를 날았다 (평가 보고서 4-3 · 스크린샷 18)
+        int shipTier = Mathf.Max(1, state.ProbeTier);
         Transform ship = null;
         var shipTpl = TierTemplate(probeTemplates, shipTier);
         if (shipTpl != null)
@@ -298,6 +303,54 @@ public partial class GameManager
             yield return null;
         }
         HbTravelProgress(1f);
+
+        // 엔딩 귀환: 지구 앞에서 잠깐 머문다 (2026-12-14, 평가 보고서 7장 4번: 예전 1·2회차 귀환에는 지구가 화면에 나오지 않았다).
+        // 우주선은 엔진을 줄이며 미끄러지고, 카메라는 뒤로 빠지며 화면 가운데에 지구를 크게 담는다. 그동안 노바가 도착 대사를 한다.
+        // 아래 이동 띠는 이 장면이 끝날 때까지 남겨 둔다 (노바 대화 상자는 띠가 떠 있는 동안 화면 위쪽에 뜬다, HbBridgeAccess.cs)
+        if (arriveHold > 0f)
+        {
+            if (!string.IsNullOrEmpty(arriveLine)) NovaSayNow(arriveLine, 4.5f);
+            Vector3 camFrom = cam.transform.position - TravelOrigin;
+            Vector3 lookFrom = new Vector3(0f, 0.3f, 12f);
+            Vector3 planetFrom = planet.localPosition, scaleFrom = planet.localScale;
+            Vector3 shipFrom = ship != null ? ship.localPosition : Vector3.zero;
+            float plumeFrom = plume != null ? plume.power : 0f;
+            for (float t = 0f; t < arriveHold; t += Time.deltaTime)
+            {
+                float dt = Time.deltaTime;
+                float k = Mathf.Clamp01(t / arriveHold);
+                float e = 1f - (1f - k) * (1f - k) * (1f - k);   // 처음엔 빠르게, 끝에서 천천히 멈춘다
+                planet.localPosition = Vector3.Lerp(planetFrom, new Vector3(-12f, 3f, 100f), e);
+                planet.localScale = Vector3.Lerp(scaleFrom, planetBaseScale * 2.7f, e);
+                planet.Rotate(0f, 3f * dt, 0f, Space.Self);
+                if (ship != null)
+                {
+                    float sway = 1f - e, tt = TravelTime + t;
+                    ship.localPosition = Vector3.Lerp(shipFrom, new Vector3(0f, 0f, 4f), e)
+                                         + new Vector3(Mathf.Sin(tt * 1.3f) * 0.3f, Mathf.Sin(tt * 2.1f) * 0.12f, 0f) * sway;
+                    ship.localRotation = Quaternion.Euler(Mathf.Sin(tt * 2.1f) * 3f * sway, ShipYawOffset + ProbeYawFix[shipTier], ProbeRollFix[shipTier] + Mathf.Sin(tt * 1.3f) * -12f * sway);
+                }
+                if (plume != null && ship != null)
+                {
+                    plume.transform.localPosition = ship.localPosition + nozzle;
+                    plume.power = Mathf.Lerp(plumeFrom, 0.12f, e);   // 엔진을 줄인다
+                }
+                cam.transform.position = TravelOrigin + Vector3.Lerp(camFrom, new Vector3(4.5f, 1.2f, -12.5f), e);
+                cam.transform.LookAt(TravelOrigin + Vector3.Lerp(lookFrom, new Vector3(-7f, 2.5f, 60f), e));
+                // 별 줄기도 느려진다
+                float speed = Mathf.Lerp(90f, 4f, e);
+                foreach (var lr in streaks)
+                {
+                    var tr = lr.transform;
+                    var pos = tr.localPosition;
+                    pos.z -= speed * dt;
+                    if (pos.z < -20f) pos = RandomStreakPos(rng, 400f);
+                    tr.localPosition = pos;
+                    lr.SetPosition(0, new Vector3(0, 0, speed * 0.06f));
+                }
+                yield return null;
+            }
+        }
         HbTravelEnd();
         StopCoroutine(fadeIn);
         Sfx.TravelLoop(false);
@@ -312,8 +365,12 @@ public partial class GameManager
         cam.farClipPlane = 900f;
 
         EnterPlanet(p);   // 하늘·안개·땅을 다시 만든다
-        VfxPop(VfxLandingTex, probe.position + Vector3.up * 0.05f, new Vector2(7f, 7f), 1.2f, Color.white, true);   // 착륙 충격파 링
         UpdateCamera();
+        // 행성을 만든 프레임(0.2~0.5초)과 그 뒤 첫 그리기(텍스처·메시 올리기, 입자 미리 채우기)는 화면이 검은 동안 지나가게 두 프레임 기다린다.
+        // 예전에는 바로 페이드를 시작해 멈춘 화면이 반쯤 밝아진 채로 보였고, 착륙 고리도 검은 화면 뒤에서 이미 반쯤 퍼져 있었다
+        yield return null;
+        yield return null;
+        VfxPop(VfxLandingTex, probe.position + Vector3.up * 0.05f, new Vector2(7f, 7f), 1.2f, Color.white, true);   // 착륙 충격파 링
         if (planetOverride == null)   // 엔딩 비행은 화면을 열지 않는다 (TravelTo의 설명 참고)
         {
             if (!inTitle && !paused) hud.SetActive(true);

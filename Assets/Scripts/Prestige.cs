@@ -22,12 +22,18 @@ public partial class GameManager
     {
         endingFlight = false;
         Sfx.StopAmbience();
-        ClearNova();
+        // 지구 도착 대사는 귀환 비행 끝에 지구를 보여 주며 이미 했다 (GameManager.EndingSequence): 말하던 대사는 끊지 않고 이어 둔다
+        bool lineSaid = earthLineSaid;
+        earthLineSaid = false;
+        if (!lineSaid) ClearNova();
         int doneRun = state.Data.expedition;
         lastStarGain = state.CompleteExpedition();
         // 지구 도착: 지구에 에너지가 더 필요하다며 다음 회차로 (회차마다 다른 대사)
-        if (doneRun > Balance.FinalExpedition) NovaSayNow("무한 모드 배달 완료. 지구가 이제 우리 이름을 외웠대요.", 5f);
-        else if (doneRun < EarthLines.Length) NovaSayNow(EarthLines[doneRun], 6f);   // 받는 순간 바로 초기화하고 저장한다 (여기서 꺼도 진행이 남는다)
+        if (!lineSaid)
+        {
+            if (doneRun > Balance.FinalExpedition) NovaSayNow("무한 모드 배달 완료. 지구가 이제 우리 이름을 외웠대요.", 5f);
+            else if (doneRun < EarthLines.Length) NovaSayNow(EarthLines[doneRun], 6f);   // 받는 순간 바로 초기화하고 저장한다 (여기서 꺼도 진행이 남는다)
+        }
         state.Save();
         GameLog.Write("탐사 완료: 항성 데이터 +" + lastStarGain + " → 다음 탐사 " + state.Data.expedition + "회차");
         lastStage = -1;
@@ -47,6 +53,9 @@ public partial class GameManager
         departLabel.text = "다음 탐사 출발";   // 마지막 회차(3회차)는 이 화면을 거치지 않고 미지의 행성 엔딩으로 간다 (GameManager.EndingSequence)
         var es = UnityEngine.EventSystems.EventSystem.current;
         if (es != null) es.SetSelectedGameObject(departBtn.gameObject);
+        // 새 회차에서 열리는 기지·탐사선 단계 모델(텍스처 2048² 여러 장)을 이 결과 화면에서 미리 불러온다.
+        // 예전에는 출발 버튼을 누른 뒤 불러와, 2회차 첫 3초 동안 115~225ms 멈춤이 7번 이어졌다 (2026-12-14 오토플레이 측정)
+        _ = EnsureTierModelsAsync();
     }
 
     void EnsureExpeditionUI()
@@ -172,6 +181,7 @@ public partial class GameManager
         tutStartSet = false;
         tutFarWarned = false;
         tutNovaPending = null;
+        tutHomePending = false;   // 2026-12-15 (사용자 요청): 끝낸 직후 칸을 바꿔도 '집으로 가는 길'이 다른 판에 뜨지 않게 (Tutorial.cs)
     }
 
     void UpdateRegrow(float dt)

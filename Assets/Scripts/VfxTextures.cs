@@ -40,6 +40,53 @@ public partial class GameManager
         return tex;
     }
 
+    // 이펙트 그림을 처음 쓰는 순간에 PNG를 풀면(850² 한 장에 10~20ms) 첫 스캔·첫 채굴·첫 재해·귀환 화살표·하늘 번개에서
+    // 화면이 멈칫했다 (2026-12-14 오토플레이 측정: 25~134ms, 효과음 첫 읽기와 겹친 값). 로딩 화면에서 프레임마다 한 장씩 미리 읽어 둔다.
+    // 코드가 더는 쓰지 않는 예전 판 그림은 건너뛴다 (메모리만 차지한다)
+    static readonly HashSet<string> VfxUnusedFiles = new HashSet<string> { "fx_arrow.png", "fx_mine_ring.png", "fx_scan_ring.png" };
+    // 스프라이트(LoadSpriteCached, 따로 된 저장소)로 읽는 이펙트 그림: 파동 고리 2종(PingMat)과 귀환 화살표는 스프라이트로만 쓰고,
+    // 불꽃은 두 길 모두 쓴다. 스프라이트로만 쓰는 그림을 LoadVfxTexture로 읽으면 쓰이지 않는 사본만 생긴다
+    static readonly HashSet<string> VfxSpriteOnlyFiles = new HashSet<string> { "fx_arrow_v3.png", "fx_mine_ring_v2.png", "fx_scan_ring_v2.png" };
+    static readonly HashSet<string> VfxSpriteAlsoFiles = new HashSet<string> { "fx_spark.png" };
+
+    async System.Threading.Tasks.Task PreloadVfxTexturesAsync()
+    {
+        string[] files;
+        try
+        {
+            string dir = Path.Combine(Application.streamingAssetsPath, "Art", "VFX");
+            if (!Directory.Exists(dir)) return;
+            files = Directory.GetFiles(dir, "*.png");
+        }
+        catch (System.Exception) { return; }
+        System.Array.Sort(files, System.StringComparer.Ordinal);
+        foreach (var f in files)
+        {
+            string name = Path.GetFileName(f);
+            if (VfxUnusedFiles.Contains(name)) continue;
+            string rel = "Art/VFX/" + name;   // 코드가 쓰는 경로와 같은 열쇠 ("Art/VFX/fx_….png")
+            bool spriteOnly = VfxSpriteOnlyFiles.Contains(name);
+            if (spriteOnly || VfxSpriteAlsoFiles.Contains(name)) LoadSpriteCached(rel);
+            if (!spriteOnly) LoadVfxTexture(rel);
+            await System.Threading.Tasks.Task.Yield();   // 로딩 화면이 멈추지 않게 한 장 읽고 한 프레임 쉰다
+        }
+        // 처음 여는 창의 그림도 미리: 강화 아이콘(HbUpgradeBuild·PlayUI), 행성 이동 목록의 행성 그림(TravelPanel).
+        // 예전에는 강화 창·이동 목록을 처음 열 때 그 자리에서 PNG를 풀었다 (256² 12장, 512² 5장)
+        for (int i = 0; i < Balance.Upgrades.Length; i++)
+        {
+            LoadSpriteCached("Art/UI/icon_up_" + i + ".png");
+            if (i % 4 == 3) await System.Threading.Tasks.Task.Yield();
+        }
+        foreach (var p in TravelIconPaths)
+        {
+            LoadSpriteCached(p);
+            await System.Threading.Tasks.Task.Yield();
+        }
+        // 눈보라 서리 비네트·눈안개 띠는 CPU로 그리는 그림이다 (HazardFx.cs): 첫 눈보라 순간에 그리지 않게 여기서 한 번 그려 둔다
+        FrostVignetteTex();
+        MistBandTex();
+    }
+
     // 빛을 더해 그리는 이펙트 재질 (Legacy Shaders/Particles/Additive: 빌드 항상 포함 목록에 이미 있음).
     // 색은 LineRenderer/파티클의 정점 색이나 MaterialPropertyBlock의 _TintColor로 준다.
     static Material VfxAdditiveMat(string relativePath, Material fallback)

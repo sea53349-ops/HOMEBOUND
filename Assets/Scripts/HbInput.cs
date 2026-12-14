@@ -225,6 +225,8 @@ public partial class GameManager
     }
 
     // 튜토리얼 단계의 노바 대사 (예전 UI: TutorialNova 그대로)
+    // 2026-12-15 (사용자 요청): 1·2·5단계에 엔딩으로 이어지는 한 마디를 더했다 (광물 지도와 그 지도를 보낸 은인, 집까지 먼 길).
+    // 까닭은 Tutorial.cs TutorialNova 위 설명과 같고, 키 안내 부분은 바꾸지 않았다
     string HbTutorialNova(int step)
     {
         if (!UseNewUi) return TutorialNova[step];
@@ -233,11 +235,11 @@ public partial class GameManager
             case 0:
                 string move = MoveKeysLabel();
                 return "먼저 몸부터 풀어 볼까요? " + move + (move == "WASD" ? "로" : " 키로") + " 저를 움직여 보세요. 방향은 당신이 정하는 거예요.";
-            case 1: return "광물은 스캔해야 보여요. " + KeyWith(KeyScan, "E", "를", "를") + " 누르면 펄스가 퍼지면서 매장지가 드러나요.";
-            case 2: return "보이는 광물 가까이 가서 " + KeyWith(KeyMine, "좌클릭", "을", "를") + " 누르고 있으면 캐요. 캔 건 화물칸에 쌓여요.";
+            case 1: return "지도는 대충이에요. 정확한 자리는 스캔해야 보여요. " + KeyWith(KeyScan, "E", "를", "를") + " 누르면 펄스가 퍼지면서 매장지가 드러나요.";
+            case 2: return "지도대로 있네요. 누가 보냈든 우리 은인이에요. 광물 가까이 가서 " + KeyWith(KeyMine, "좌클릭", "을", "를") + " 누르고 있으면 캐요. 캔 건 화물칸에 쌓여요.";
             case 3: return "화물칸에 광석 다섯 개가 모이면 행성 중앙, 착륙 지점에서 " + KeyWith(KeyBuild, "B", "", "") + ". 거기에 기지를 세워요.";
             case 4: return "기지 근처에서 " + KeyWith(KeyInteract, "F", "", "") + ". 화물이 창고에 들어가고 강화 창이 열려요.";
-            case 5: return "강화 창에서 위아래로 고르고 Enter를 누르면 강화돼요. 엔진부터 올려 보죠.";
+            case 5: return "강화 창에서 위아래로 고르고 Enter를 누르면 강화돼요. 엔진부터 올려 보죠. 집까지 먼 길이니까요.";
             default: return TutorialNova[step];
         }
     }

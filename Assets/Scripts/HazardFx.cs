@@ -721,7 +721,9 @@ public partial class GameManager
             blizzardFrostGo = new GameObject("BlizzardFrost");
             var canvas = blizzardFrostGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = -5;   // 게임 HUD 캔버스(0)보다 먼저 그린다
+            // 게임 HUD보다 먼저(아래에) 그린다. 새 UI의 HUD 캔버스는 -10(HbTheme.HudSortingOrder)이라,
+            // 예전처럼 -5에 두면 서리가 HUD 위에 덮여 목표·숫자가 흐려졌다 (2026-12-14, 평가 보고서 4-5 · 스크린샷 08)
+            canvas.sortingOrder = UseNewUi ? HbUiKit.HbTheme.HudSortingOrder - 5 : -5;
             var imgGo = new GameObject("Frost", typeof(RectTransform), typeof(RawImage));
             imgGo.transform.SetParent(blizzardFrostGo.transform, false);
             var rt = (RectTransform)imgGo.transform;
@@ -829,10 +831,12 @@ public partial class GameManager
     {
         if (kind < 0 || kind >= hazardIntroShown.Length || hazardIntroShown[kind]) return;
         hazardIntroShown[kind] = true;
-        hazardIntroUntil = Time.time + 7f;   // 큰 안내가 떠 있는 동안 위쪽 경고 띠는 숨긴다 (Hazard.cs)
+        if (!BigNoticeBlocked) hazardIntroUntil = Time.time + 7f;   // 큰 안내가 바로 뜨면 그동안 위쪽 경고 띠는 숨긴다 (Hazard.cs). 창 때문에 미뤄지면 띠는 그대로 둔다
+        // 급한 카드: 줄 맨 앞에 서고, 경고·진행 시간이 지나면 버린다 (Tutorial.cs 대기열)
         ShowBigNotice("<size=40><b><color=#ff8a70>" + Balance.HazardNames[kind] + " 접근</color></b></size>\n"
             + "<size=28>" + Balance.HazardEffects[kind] + "</size>\n"
-            + "<size=26><color=#ffd76a>" + Balance.HazardAvoid[kind] + "</color></size>", 7f);
+            + "<size=26><color=#ffd76a>" + Balance.HazardAvoid[kind] + "</color></size>", 7f,
+            urgent: true, validFor: Balance.HazardWarnSeconds + 5f);
     }
 }
 

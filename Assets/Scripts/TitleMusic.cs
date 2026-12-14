@@ -3,12 +3,13 @@ using UnityEngine;
 using UnityEngine.Networking;
 
 // 타이틀 배경음악 (VARCO Sound로 만든 곡: StreamingAssets/Audio/music/title.mp3).
-// 파일이 없거나 읽지 못하면 조용히 넘어간다. 게임을 시작하면 멈춘다.
+// 파일이 없거나 읽지 못하면 조용히 넘어간다. 게임을 시작하면 TitleFadeTime초에 걸쳐 줄어들다 멈춘다.
 public partial class GameManager
 {
     AudioSource titleSource;
-    Coroutine titleLoad;
+    Coroutine titleLoad, titleFade;
     const float TitleMusicVolume = 0.35f;
+    const float TitleFadeTime = 0.8f;   // 게임 시작 때 음악이 줄어드는 시간 (예전에는 뚝 끊겼다. 2026-12-14, 평가 보고서 4-6)
 
     void StartTitleMusic()
     {
@@ -21,6 +22,8 @@ public partial class GameManager
             titleSource.playOnAwake = false;
             titleSource.spatialBlend = 0f;
         }
+        // 줄어드는 중에 타이틀로 돌아왔다: 줄이기를 멈추고 원래 크기로 이어서 튼다
+        if (titleFade != null) { StopCoroutine(titleFade); titleFade = null; titleSource.volume = TitleMusicVolume; }
         if (titleSource.isPlaying) return;
         if (titleSource.clip != null) { titleSource.volume = TitleMusicVolume; titleSource.Play(); return; }
         if (titleLoad == null) titleLoad = StartCoroutine(LoadTitleMusic());
@@ -28,7 +31,24 @@ public partial class GameManager
 
     void StopTitleMusic()
     {
-        if (titleSource != null) titleSource.Stop();
+        if (titleSource == null) return;
+        if (titleFade != null) { StopCoroutine(titleFade); titleFade = null; }
+        if (!titleSource.isPlaying || !isActiveAndEnabled) { titleSource.Stop(); titleSource.volume = TitleMusicVolume; return; }
+        titleFade = StartCoroutine(FadeOutTitleMusic());
+    }
+
+    // 지금 크기에서 0까지 줄인 뒤 멈춘다 (멈춤 화면·시간 정지와 상관없이 실제 시간으로)
+    IEnumerator FadeOutTitleMusic()
+    {
+        float v0 = titleSource.volume;
+        for (float t = 0f; t < TitleFadeTime; t += Time.unscaledDeltaTime)
+        {
+            if (titleSource == null) { titleFade = null; yield break; }
+            titleSource.volume = v0 * (1f - t / TitleFadeTime);
+            yield return null;
+        }
+        if (titleSource != null) { titleSource.Stop(); titleSource.volume = TitleMusicVolume; }
+        titleFade = null;
     }
 
     IEnumerator LoadTitleMusic()

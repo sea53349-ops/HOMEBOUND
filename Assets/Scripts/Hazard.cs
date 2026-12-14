@@ -200,6 +200,7 @@ public partial class GameManager
                 hazardSeenMemo[kind] = true;
                 state.Save();
             }
+            DroneHazardWarn();   // 재해 중에는 드론이 뜨지 못한다: 화물이 있으면 지금 보내 두라고 알린다 (Drone.cs)
             GameLog.Write("재해 경고: " + Balance.HazardNames[kind]);
         }
 
