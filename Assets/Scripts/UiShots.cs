@@ -211,6 +211,97 @@ public partial class GameManager
         OpenUpgradePanel(false);
         HbUiShotsCloseOverlays();
         yield return Shot("68_kit_closed", 0.6f);   // 모두 닫은 뒤 탐사 화면으로 돌아왔는지
+
+        // ── 70번대: 2단계(연출)와 5단계(튜토리얼) ──
+        ClearNova();
+        for (int i = 0; i < d.cargo.Length; i++) d.cargo[i] = 0;   // 화물칸을 비워 캘 수 있게
+
+        // 채굴: 가장 가까운 광물 앞에서 타격 한 번, 이어서 다 캔 직후 ("+N"과 화물칸으로 날아가는 아이콘)
+        Deposit near = null;
+        float best = float.MaxValue;
+        foreach (var dep in deposits)
+        {
+            if (dep.t == null) continue;
+            float dist = Dist(dep.pos, probe.position);
+            if (dist < best) { best = dist; near = dep; }
+        }
+        if (near != null)
+        {
+            if (!near.scanned) { near.scanned = true; state.MarkScanned(near.index); ShowDeposit(near, true); }
+            Vector3 side = probe.position - near.pos; side.y = 0f;
+            side = side.sqrMagnitude > 0.01f ? side.normalized : Vector3.right;
+            Vector3 stand = near.pos + side * 2.2f;
+            probe.position = new Vector3(stand.x, SurfaceY(stand.x, stand.z) + 0.5f, stand.z);
+            UiShotsFace(near.pos + Vector3.up * 0.4f);
+            yield return new WaitForSeconds(1.5f);   // 솟아오르는 연출이 끝나기를 기다린다
+            near.revealT = -1f;
+            near.progress = 0.5f;
+            HbMineHit(near);
+            yield return Shot("70_mine_hit", 0.05f);
+            hbDirectTarget = near;
+            Harvest(near);
+            hbDirectTarget = null;
+            yield return Shot("71_harvest_plus_fly", 0.3f);
+        }
+
+        // 제출 직후: 화물칸을 거의 채워 제출 (광물이 보유량 숫자로 날아가는 중 + 약한 금빛)
+        state.AddCargo(0, System.Math.Max(0, state.CargoCap - state.CargoTotal));
+        probe.position = new Vector3(LandingX, SurfaceY(LandingX, 0f) + 0.5f, 0f);
+        UiShotsFace(HbBaseFxPos());
+        yield return null;
+        SubmitCargo();
+        yield return Shot("72_submit_fly", 0.35f);
+
+        // 스캔 요약 알림 (새로 찾은 것은 없고 보이는 것이 3곳일 때)
+        HbToast.ClearAll();
+        HomeboundUiBridge.OnScanSummary(0, 3);
+        yield return Shot("73_scan_summary", 0.8f);
+        HbToast.ClearAll();
+
+        // 기지 건설 직후: 기지를 등진 채 지은 상황에서 카메라가 돌아보는 중간과 끝
+        yaw = Mathf.Repeat(yaw + 180f, 360f); pitch = 4f;
+        yield return null;
+        HbBaseBuilt();
+        yield return Shot("74_build_lookback_mid", 0.2f);
+        yield return Shot("75_build_lookback_end", 0.6f);
+
+        // 튜토리얼 안내 카드: 1단계(이동)
+        HbTutorial.Stop();
+        d.tutorialStep = 0; tutStartSet = false; tutShownStep = -1;
+        yield return Shot("76_tutorial_step1", 1.0f);
+
+        // 튜토리얼 안내 카드: 6단계(강화), 강화 창을 연 상태. 강화를 하나도 사지 않은 상태로 잠깐 되돌린다
+        int[] keepLevels = (int[])d.levels.Clone();
+        for (int i = 0; i < d.levels.Length; i++)
+            d.levels[i] = i == (int)Balance.Up.Engine || i == (int)Balance.Up.Scanner ? 1 : 0;
+        HbTutorial.Stop();
+        d.tutorialStep = TutorialDone - 1; tutShownStep = -1;
+        ClearNova();
+        OpenUpgradePanel(true);
+        yield return Shot("77_tutorial_upgrade_step", 1.2f);
+        OpenUpgradePanel(false);
+        HbTutorial.Stop();
+        System.Array.Copy(keepLevels, d.levels, keepLevels.Length);
+        d.tutorialStep = TutorialDone; tutShownStep = -1; tutNovaPending = null;
+        ClearNova();
+        yield return null;
+
+        // 도착 배너가 떠 있는 동안 일시정지를 열면 배너가 바로 내려가 메뉴를 가리지 않아야 한다
+        HomeboundUiBridge.OnTravelArrived(Balance.Planets[0].name, Balance.Planets[0].desc, true);
+        yield return Shot("78_arrival_banner", 0.9f);
+        if (!paused) PauseGame();
+        yield return Shot("79_pause_right_after_banner", 0.4f);
+        HbUiShotsCloseOverlays();
+        yield return null;
+    }
+
+    // 카메라가 한 지점을 보게 한다 (캡처용)
+    void UiShotsFace(Vector3 at)
+    {
+        Vector3 to = at - (probe.position + Vector3.up * EyeHeight);
+        if (to.sqrMagnitude < 0.01f) return;
+        yaw = Mathf.Repeat(Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg, 360f);
+        pitch = Mathf.Clamp(-Mathf.Asin(Mathf.Clamp(to.normalized.y, -1f, 1f)) * Mathf.Rad2Deg, -80f, 80f);
     }
 
     // 키트 화면이 남아 있으면 모두 닫는다

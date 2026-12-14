@@ -490,6 +490,7 @@ public partial class GameManager
         if (openingPlaying) yield break;
         openingPlaying = true;
         traveling = true;
+        hbOpeningImpact = false;
         GameLog.Write("오프닝 컷신 시작");
         var inner = OpeningInner();
         while (true)
@@ -524,6 +525,7 @@ public partial class GameManager
         openingPlaying = false;
         GameLog.Write("오프닝 컷신 끝");
         NovaSayNow("…살았네요. 일단은요.", 1.6f);
+        HbOpeningWake();   // 새 UI: 충돌까지 봤다면 화면이 밝아질 즈음 약한 여진 (건너뛰었으면 없음)
         if (fadeImage != null) yield return Fade(1f, 0f, 1f);
     }
 
@@ -674,8 +676,18 @@ public partial class GameManager
             if (t >= 12f)
             {
                 if (!flashed) { flashed = true; StopCoroutine(fadeIn); Sfx.Play("land", 1f); Sfx.Play("build", 0.6f); ClearNova(); }
-                float k = Mathf.Clamp01((t - 12f) / 1.6f);
-                fadeImage.color = Color.Lerp(Color.white, Color.black, k);
+                if (UseNewUi)
+                {
+                    // 새 UI: 흰색→회색→검정으로 천천히 바뀌던 화면("회색 화면이 한 번 스친다") 대신,
+                    // 짧은 흰 번쩍임과 센 흔들림 위로 검은 막이 빠르게 닫힌다. 암전은 이 페이드 하나뿐이다 (HbStaging.cs)
+                    if (!hbOpeningImpact) HbOpeningImpact();
+                    fadeImage.color = HbOpeningFade(t - 12f);
+                }
+                else
+                {
+                    float k = Mathf.Clamp01((t - 12f) / 1.6f);
+                    fadeImage.color = Color.Lerp(Color.white, Color.black, k);
+                }
             }
             yield return null;
         }

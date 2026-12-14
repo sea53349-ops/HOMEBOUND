@@ -113,7 +113,8 @@ namespace HbUiKit
         /// 튜토리얼을 시작합니다. 이미 끝낸 적이 있으면 시작하지 않고 false 를 돌려줍니다(evenIfDone 으로 강제).
         /// finished 는 끝까지 했을 때와 건너뛰었을 때 모두 불립니다.
         /// </summary>
-        public static bool Start(HbTutorialStep[] list, Action finished = null, bool evenIfDone = false)
+        /// <param name="startAt">몇 번째 단계부터 보여 줄지(0부터). 진행 상태를 게임 세이브가 갖고 있을 때, 이어서 할 단계를 넘깁니다.</param>
+        public static bool Start(HbTutorialStep[] list, Action finished = null, bool evenIfDone = false, int startAt = 0)
         {
             if (list == null || list.Length == 0) return false;
             if (IsDone && !evenIfDone) return false;
@@ -121,7 +122,7 @@ namespace HbUiKit
             steps = list;
             onFinished = finished;
             active = true; waiting = false;
-            index = 0;
+            index = Mathf.Clamp(startAt, 0, list.Length - 1);
             skipHeld = 0f;
             Build();
             ShowStep();

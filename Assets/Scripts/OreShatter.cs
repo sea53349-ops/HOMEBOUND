@@ -107,14 +107,15 @@ public partial class GameManager
                 main.startSizeYMultiplier = size;
                 main.startSizeZMultiplier = size;
             }
-            chunks.Emit(ShatterChunkCount);
+            // 새 UI: 가까이서 캘 때 조각이 카메라를 덮지 않게 카메라 반대쪽 위로 튀게 하고 수를 줄인다 (HbStaging.cs)
+            chunks.Emit(HbDebrisAim(chunks, at, ShatterChunkCount));
         }
 
         var glints = GetShatterGlints(ore);
         if (glints != null)
         {
             glints.transform.position = at;
-            glints.Emit(ShatterGlintCount);
+            glints.Emit(HbDebrisAim(glints, at, ShatterGlintCount));
         }
     }
 

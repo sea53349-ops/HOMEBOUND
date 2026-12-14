@@ -106,6 +106,7 @@ public partial class GameManager
         state.Save();
         Sfx.Play("ui_confirm");
         ShowFeedback("보상: " + Balance.Rewards[k].name + " (" + Balance.Rewards[k].desc + ")");
+        if (UseNewUi) HbUiKit.HomeboundUiBridge.OnReward();   // 새 UI: 약한 금빛 번쩍임 (보상 이름은 위 알림이 보상 카드로 뜬다)
         GameLog.Write("강화 보상 선택: Lv" + state.Level(Balance.Up.BaseEvolve) + " → " + Balance.Rewards[k].name);
         int lv = state.Level(Balance.Up.BaseEvolve);
         if (lv > 0 && lv < EvolveLines.Length) NovaSayNow(EvolveLines[lv], 3.4f);

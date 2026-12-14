@@ -143,7 +143,7 @@ public partial class GameManager
             new HbKeyHint(KeyLabel(KeyBuild, "B"), "기지 건설"),
             new HbKeyHint(KeyLabel(KeyInv, "I"), "인벤토리"),
             new HbKeyHint("↑↓ · Enter", "강화 고르기 · 구매"),
-            new HbKeyHint("T", "튜토리얼 건너뛰기"),
+            new HbKeyHint("T", UseNewUi ? "튜토리얼 건너뛰기 (길게)" : "튜토리얼 건너뛰기"),
             new HbKeyHint("Esc", "일시정지"),
         };
     }

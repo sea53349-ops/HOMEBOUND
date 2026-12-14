@@ -265,7 +265,8 @@ public partial class GameManager
             d.tutorialVer = 1;
             if (TutorialProgressed()) d.tutorialStep = TutorialDone;
         }
-        if (d.tutorialStep < TutorialDone && Input.GetKeyDown(KeyCode.T))
+        // 새 UI: 건너뛰기는 안내 카드가 받는다 (T를 1초 누르고 있기: 실수로 한 번 눌러 넘기지 않게. HbStaging.cs HbTutCardFinished)
+        if (!UseNewUi && d.tutorialStep < TutorialDone && Input.GetKeyDown(KeyCode.T))
         {
             d.tutorialStep = TutorialDone;
             ShowFeedback("튜토리얼을 건너뛰었습니다");
@@ -273,6 +274,7 @@ public partial class GameManager
         if (d.tutorialStep >= TutorialDone)
         {
             if (tutBg != null && tutBg.gameObject.activeSelf) { tutBg.gameObject.SetActive(false); tutText.gameObject.SetActive(false); }
+            HbTutCardSync(TutorialDone);   // 새 UI: 떠 있던 안내 카드를 닫는다
             return;
         }
 
@@ -297,6 +299,7 @@ public partial class GameManager
                 tutText.gameObject.SetActive(false);
                 NovaEnqueue(TutorialEndNova);
                 ShowFeedback("튜토리얼 끝! 행성을 돌며 광물을 모으세요");
+                HbTutCardSync(step);   // 새 UI: 마지막 단계에 체크 표시를 하고 카드가 닫힌다
                 return;
             }
         }
@@ -312,6 +315,7 @@ public partial class GameManager
         if (tutShownStep != step || hbTutTextDirty)   // 새 UI: 조작 키를 바꾸면 카드 글만 다시 쓴다 (대사는 다시 하지 않는다)
         {
             bool newStep = tutShownStep != step;
+            if (hbTutTextDirty) hbTutCardDirty = true;   // 새 UI: 안내 카드의 키 이름도 다시 그린다
             hbTutTextDirty = false;
             tutShownStep = step;
             if (newStep) tutNovaPending = HbTutorialNova(step);   // 노바 대사는 첫 대사 뒤에, 퍼센트 대사보다 먼저 한 줄씩 넣는다
@@ -319,9 +323,11 @@ public partial class GameManager
                 + HbTutorialText(step) + "\n<size=18><color=#9fb4c8>T: 튜토리얼 건너뛰기</color></size>";
             // 새 UI: 왼쪽 목표 패널과 오른쪽 알림 카드 사이에 들어가게 폭을 조금 줄인다
             tutBg.rectTransform.sizeDelta = new Vector2(Mathf.Clamp(tutText.preferredWidth + 80f, 640f, UseNewUi ? 960f : 1100f), 150f);
-            tutBg.gameObject.SetActive(true);
-            tutText.gameObject.SetActive(true);
+            // 새 UI: 긴 글 카드 대신 키트의 한 줄 안내 카드(키 그림 + 할 일)를 쓴다. 단계 값과 대사는 위 코드 그대로다
+            tutBg.gameObject.SetActive(!UseNewUi);
+            tutText.gameObject.SetActive(!UseNewUi);
         }
+        HbTutCardSync(step);   // 새 UI: 안내 카드를 세이브의 단계에 맞춘다 (HbStaging.cs)
     }
 
     // 예전 세이브를 판별한다: 탐사기지를 세웠거나, 채굴·강화를 한 적이 있거나, 2회차 이상이면 이미 진행 중

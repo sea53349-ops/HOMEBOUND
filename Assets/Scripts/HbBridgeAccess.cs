@@ -76,6 +76,7 @@ public partial class GameManager
     {
         if (!UseNewUi) return;
         hbNovaLine = null;   // HUD를 새로 만들면 키트 말풍선도 사라진다: 말하던 대사는 다음 프레임에 다시 띄운다
+        HbStagingReset();    // 연출용 기억(다녀온 행성, 돌아보기, 새 항로 알림)을 비운다 (HbStaging.cs)
         HomeboundUiBridge.OnGameLoaded();
     }
 
@@ -181,7 +182,9 @@ public partial class GameManager
     // 행성에 내려 화면이 열리는 순간: 큰 제목
     void HbTravelLanded(int p)
     {
-        if (UseNewUi) HomeboundUiBridge.OnTravelArrived(Balance.Planets[p].name, Balance.Planets[p].desc);
+        if (!UseNewUi) return;
+        // 이번에 켠 뒤로 처음 온 행성이면 길게(약한 착륙 흔들림 포함), 다시 온 행성이면 짧게 (HbStaging.cs)
+        HomeboundUiBridge.OnTravelArrived(Balance.Planets[p].name, Balance.Planets[p].desc, HbFirstVisit(p));
     }
 
     // ---------- 다리가 읽는 값 ----------
@@ -195,6 +198,9 @@ public partial class GameManager
                                  && !settingsOpen && !HbSettings.IsVisible && slotMode == SlotMode.None;
 
     internal bool HbInTitle => inTitle;
+    // 화면을 덮는 창이 떠 있는가 (일시정지·설정·칸 선택·보상 고르기·다음 탐사). 이때는 큰 제목 배너를 바로 내린다: 배너가 창 위에 그려지기 때문
+    internal bool HbOverlayUp => inTitle || paused || rewardOpen || expeditionOpen || settingsOpen || HbSettings.IsVisible
+                                 || HbPause.IsVisible || slotMode != SlotMode.None;
     internal int HbRun => state.Data.expedition;
     internal int HbPlanetIndex => planetIndex;
     internal int HbPlanetOre => planetIndex >= 0 && planetIndex < Balance.Planets.Length ? Balance.Planets[planetIndex].ore : 0;

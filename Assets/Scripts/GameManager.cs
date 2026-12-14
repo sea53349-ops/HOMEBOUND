@@ -539,6 +539,7 @@ public partial class GameManager : MonoBehaviour
     // 1인칭 시점: 우클릭 드래그 또는 방향키로 돌린다. 좌우는 360도, 상하는 ±80도.
     void Look(float dt)
     {
+        if (HbLookTick(dt)) return;   // 새 UI: 기지를 지은 직후 1초쯤 카메라가 기지를 돌아본다. 그동안은 시점 입력을 받지 않는다 (HbStaging.cs)
         // FPS 방식: 버튼 없이 마우스를 움직이면 시점이 돈다. 일시정지 중에는 Update가 여기까지 오지 않는다.
         if (Cursor.lockState == CursorLockMode.Locked)
         {
@@ -616,6 +617,7 @@ public partial class GameManager : MonoBehaviour
                 EvolveBurst(170);
                 EvolveFlash();
                 SpawnPing(BaseOrigin, BaseMaxR(planetIndex) * 2.6f);
+                HbEvolveSwapped();   // 새 UI: 모델이 바뀌는 순간의 고리·축포·약한 흔들림, 새 항로 알림 (HbStaging.cs)
             }
             float k;
             if (t < 0.35f) k = Mathf.Lerp(1f, 0.12f, Mathf.SmoothStep(0f, 1f, t / 0.35f));
@@ -718,6 +720,7 @@ public partial class GameManager : MonoBehaviour
             Vector2 outP = dir * (BaseMaxR(planetIndex) + 2.5f);
             probe.position = new Vector3(outP.x, SurfaceY(outP.x, outP.y) + 0.5f, outP.y);
         }
+        HbBaseBuilt();   // 새 UI: 카메라가 기지 쪽을 잠깐 돌아본다 (등 뒤에서 지어져 보이지 않던 문제, HbStaging.cs)
         state.Save();
         ShowFeedback(UseNewUi ? "기지 건설 완료!  기지에서 " + KeyWith(KeyInteract, "F", "로", "로") + " 제출·강화 · 강화는 ↑↓로 고르고 Enter"
                               : "기지 건설 완료!  기지에서 F로 제출·강화 · 강화는 Enter 또는 클릭");
@@ -744,8 +747,10 @@ public partial class GameManager : MonoBehaviour
         Sfx.Play("submit");
         EvolveBurst(10);   // 제출하면 기지 위에서 짧게 반짝인다
         SpawnPing(BaseOrigin, BaseMaxR(planetIndex) * 0.8f);
+        HbSubmitBegin();   // 새 UI: 광물별 제출량을 알 수 있게 창고 값을 적어 둔다 (Submit은 합계만 돌려준다)
         double got = state.Submit();
         state.Save();
+        HbSubmitEnd(true);   // 새 UI: 창고에 들어간 광물이 보유량 숫자로 날아간다 (수치를 올린 뒤, HbStaging.cs)
         ShowFeedback("기지 제출 +" + Balance.Format(got) + " (창고에 보관)");
     }
 
@@ -769,6 +774,7 @@ public partial class GameManager : MonoBehaviour
         GameLog.Write("행성 진입: " + def.name + " (세이브 칸 " + GameState.Slot + ")");
         mode = Mode.Planet;
         planetIndex = p;
+        HbLookCancel();   // 새 UI: 기지 돌아보기 도중 행성이 바뀌면 그만둔다 (이동·불러오기·새 게임)
         ClearPlanet();
         if (endingFlight) Sfx.StopAmbience(); else Sfx.PlayAmbience(p);   // 귀환 비행 중에는 행성 소리를 깔지 않는다
 
@@ -1407,6 +1413,7 @@ public partial class GameManager : MonoBehaviour
     void MoveProbe(float dt, float half)
     {
         Vector2 input = MoveKeys();   // 예전 UI: WASD. 새 UI: 설정에서 바꾼 이동 키 (HbInput.cs)
+        if (HbLookBusy) input = Vector2.zero;   // 새 UI: 카메라가 기지를 돌아보는 동안(약 1초)은 이동 입력도 쉰다 (시점이 도는 중에 방향이 틀어지지 않게)
         if (input.sqrMagnitude > 1f) input.Normalize();
 
         Vector3 targetVel = (Right * input.x + Forward * input.y) * (state.MoveSpeed * HazardSpeedMul);   // 눈보라 속에서는 느려진다
@@ -1503,6 +1510,7 @@ public partial class GameManager : MonoBehaviour
                 SpawnPing(probe.position, r);
                 Sfx.Play("scan_fire");
                 ShowFeedback("스캔 중...");
+                if (UseNewUi) HbUiKit.HomeboundUiBridge.OnScanFired();   // 새 UI: 화면 가장자리가 잠깐 어두워졌다 돌아온다
             }
         }
         // R: 광역 채굴 버프 (예전 신호 수신기 자리)
@@ -1515,11 +1523,13 @@ public partial class GameManager : MonoBehaviour
             scanT += dt;
             float rr = scanRadiusMax * Mathf.Clamp01(scanT / PingDuration);
             int foundBefore = scanFound;
+            Vector3 foundPos = scanOrigin;
             foreach (var d in deposits)
             {
                 if (d.scanned) continue;
                 if (Dist(scanOrigin, d.pos) <= rr)
                 {
+                    foundPos = d.pos;
                     d.scanned = true;
                     d.revealT = 0f;
                     state.MarkScanned(d.index);
@@ -1531,11 +1541,18 @@ public partial class GameManager : MonoBehaviour
                     scanFound++;
                 }
             }
-            if (scanFound > foundBefore) Sfx.Play("scan_find", 1f);   // 한 프레임에 여러 개를 찾아도 한 번만
+            if (scanFound > foundBefore)   // 한 프레임에 여러 개를 찾아도 한 번만
+            {
+                // 새 UI: 같은 발견음을 찾을수록 반음씩 올려 낸다 (원본 소리 대신, 한 프레임에 한 번인 것은 같다)
+                if (UseNewUi) HbUiKit.HomeboundUiBridge.OnScanFound(foundPos + Vector3.up * 0.5f, scanFound);
+                else Sfx.Play("scan_find", 1f);
+            }
             if (scanT >= PingDuration)
             {
                 scanActive = false;
-                ShowFeedback(scanFound > 0 ? "스캔 완료: 자원 " + scanFound + "개 발견" : "스캔 완료: 근처에 자원이 없습니다");
+                // 새 UI: 새로 찾은 수와 이미 보이던 수를 나눠 알린다 (광물이 보이는데 "근처에 자원이 없습니다"가 뜨던 문제)
+                if (UseNewUi) HbUiKit.HomeboundUiBridge.OnScanSummary(scanFound, HbScanAlreadyVisible());
+                else ShowFeedback(scanFound > 0 ? "스캔 완료: 자원 " + scanFound + "개 발견" : "스캔 완료: 근처에 자원이 없습니다");
             }
         }
 
@@ -1772,9 +1789,13 @@ public partial class GameManager : MonoBehaviour
                 SpawnPing(target.pos + Vector3.up * 0.5f, 1.2f, true);
                 SpawnHitLight(target.pos + Vector3.up * 0.5f);
                 SpawnSparks(target);
-                shakeT = 0.16f;
-                // 묵직하게 부서지는 소리와 짧게 깨지는 소리를 번갈아 써서 같은 소리 반복을 줄인다 (피치 흔들림도 크게)
-                Sfx.Play(Random.value < 0.5f ? "pick_hit" : "pick_hit_b", 1f, 0.08f);
+                if (UseNewUi) HbMineHit(target);   // 새 UI: 광물 찌그러짐 + 약한 흔들림 + 칠수록 올라가는 타격음 (HbStaging.cs). 아래 두 줄을 대신한다
+                else
+                {
+                    shakeT = 0.16f;
+                    // 묵직하게 부서지는 소리와 짧게 깨지는 소리를 번갈아 써서 같은 소리 반복을 줄인다 (피치 흔들림도 크게)
+                    Sfx.Play(Random.value < 0.5f ? "pick_hit" : "pick_hit_b", 1f, 0.08f);
+                }
             }
             else Sfx.Play("pick_miss", 0.7f);
         }
@@ -1799,13 +1820,16 @@ public partial class GameManager : MonoBehaviour
         {
             if (!cargoFullWarned) Sfx.Play("cargo_full");   // 가득 찬 순간 한 번만
             cargoFullWarned = true;
+            HbCargoBlocked();   // 새 UI: 화물 패널이 튕긴다 (HbStaging.cs)
             ShowFeedback(HbCargoFullMsg(state.IsBaseBuilt(planetIndex)));   // "화물칸이 가득 찼습니다. 기지로 돌아가 F로 제출하세요" (키 이름은 HbInput.cs)
             return;
         }
         cargoFullWarned = false;
 
         // 단계가 뒤로 갈수록 광석이 단단해서 같은 채굴 속도라도 오래 걸린다
+        hbDirectTarget = target;   // 새 UI: 직접 캐던 광물이 깨지는 순간만 '마지막 타격'으로 친다 (광역 채굴로 함께 캐진 것은 조용히)
         MineStep(target, dt);
+        hbDirectTarget = null;
         // 광역 채굴 버프: 범위 안의 다른 광물도 함께 캐진다
         if (AreaBuffActive)
         {
@@ -1825,7 +1849,7 @@ public partial class GameManager : MonoBehaviour
         target.progress += dt / (state.MineTime * OreHardness[Mathf.Clamp(target.ore, 0, OreHardness.Length - 1)]
                                  * Balance.RunHardness[Mathf.Clamp(state.Data.expedition, 1, 4) - 1]);
         // 캘수록 광물이 조금씩 줄어든다 (진행이 눈에 보이게)
-        if (target.revealT < 0f && target.t != null)
+        if (target.revealT < 0f && target.t != null && !HbSquashing(target))   // 새 UI: 타격으로 찌그러지는 0.12초 동안은 건드리지 않는다
             target.t.localScale = target.baseScale * (1f - 0.35f * Mathf.Clamp01(target.progress));
         if (target.progress >= 1f) Harvest(target);
     }
@@ -1863,7 +1887,8 @@ public partial class GameManager : MonoBehaviour
         if (d.t != null) Destroy(d.t.gameObject);
         SaveSoon();
         Sfx.Harvest(d.ore);
-        ShowFeedback("+" + Balance.Format(amount) + " " + Balance.OreName[d.ore] + " (화물)");
+        // 새 UI: 광물 위의 "+N"과 화물칸으로 날아가는 아이콘이 알림 카드를 대신한다 (수치를 올린 뒤에 부른다, HbStaging.cs)
+        if (!HbHarvested(d, amount)) ShowFeedback("+" + Balance.Format(amount) + " " + Balance.OreName[d.ore] + " (화물)");
     }
 
     // 스캔된 광물의 빛: 광물 색으로 은은하게 빛난다. 스캔 때 켜고, 채굴하면 광물과 함께 사라진다.
@@ -2179,12 +2204,13 @@ public partial class GameManager : MonoBehaviour
         }
         Vector3 toCam = (cam.transform.position - d.pos);
         toCam.y = 0f;
-        sparks.transform.position = d.pos + Vector3.up * 0.6f + toCam.normalized * 0.4f;
+        sparks.transform.position = d.pos + Vector3.up * 0.6f + toCam.normalized * (UseNewUi ? HbSparkTowardCam : 0.4f);
         sparks.transform.rotation = Quaternion.LookRotation(Vector3.up);
         var mainM = sparks.main;
         Color oc = OreGlow[Mathf.Clamp(d.ore, 0, OreGlow.Length - 1)];
         mainM.startColor = new ParticleSystem.MinMaxGradient(Color.white, Color.Lerp(oc, Color.white, 0.3f));
-        sparks.Emit(18);
+        // 새 UI: 가까이서 캘 때 불꽃이 카메라를 덮지 않게 카메라 반대쪽 위로 튀게 하고 수를 줄인다 (HbStaging.cs)
+        sparks.Emit(HbDebrisAim(sparks, d.pos, 18));
     }
 
     // 신호 수신기: 신호 범위 안의 가장 가까운 미발견 자원의 방향과 거리
@@ -3238,8 +3264,10 @@ public partial class GameManager : MonoBehaviour
             ShowFeedback("강화는 탐사기지 근처에서만 할 수 있습니다");
             return;
         }
+        HbBuyBegin(idx);   // 새 UI: 쓴 광물("-N")과 새로 열린 행성을 알 수 있게 사기 전 값을 적어 둔다
         if (state.Buy(idx))
         {
+            HbBought(idx);   // 새 UI: 보유량 칸 아래에 "-N" (HbStaging.cs)
             if (idx == (int)Balance.Up.BaseEvolve)
             {
                 // 기지·탐사선 외형이 다음 단계로 바뀐다: 팡파레와 함께 작아졌다가 커지며 새 모습이 된다
@@ -3455,7 +3483,12 @@ public partial class GameManager : MonoBehaviour
     {
         int cur = state.CurrentStage;
         // 단계 완료 메시지는 띄우지 않는다 (HUD의 목표 줄과 행성 이동 목록만 바뀐다). 대신 단계가 올라갈 때 짧은 소리만 낸다.
-        if (lastStage >= 0 && cur > lastStage) Sfx.Play("ui_confirm", 0.8f);
+        if (lastStage >= 0 && cur > lastStage)
+        {
+            // 새 UI: 단계 달성 배너(배너 소리 포함)가 짧은 확인음을 대신한다 (HbStaging.cs)
+            if (UseNewUi) HbStageCleared(lastStage, cur);
+            else Sfx.Play("ui_confirm", 0.8f);
+        }
         lastStage = cur;
 
         if (cur >= Balance.Stages.Length)

@@ -44,8 +44,10 @@ public partial class GameManager
             droneDelivered = true;
             double total = 0;
             foreach (var v in droneLoad) total += v;
+            HbSubmitBegin();   // 새 UI: 광물별로 창고에 들어간 양을 알 수 있게 (HbStaging.cs)
             state.DroneDeliver(droneLoad);
             state.Save();
+            HbSubmitEnd(false);   // 새 UI: 창고에 들어간 광물이 보유량 숫자로 날아간다 (번쩍임 없이)
             ShowFeedback("드론이 광석 " + Balance.Format(total) + "개를 기지 창고로 옮겼습니다");
         }
 
