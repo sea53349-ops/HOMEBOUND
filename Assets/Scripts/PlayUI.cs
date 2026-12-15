@@ -3,15 +3,15 @@ using UnityEngine.UI;
 
 // 플레이 화면 UI 다듬기
 //  - 화물: 인벤토리(I 키) 창의 화물 줄 뒤에 채움 게이지 (가득 차면 주황)
-//  - 키캡 그림, 연료 줄 글자(새 UI에서는 꺼 둔다)
-//  - 예전 강화 창(칸·레벨 게이지·펼친 설명)은 2026-12-15에 뺐다. 원문: Backup_Code/옛UI_2026-12-15/
+//  - 키캡 그림
+//  - 예전 강화 창(칸·레벨 게이지·펼친 설명)은 커밋 7360332에서, 연료 줄 글자는 그 다음 커밋에서 뺐다 (지우기 전 원문: 93d089b·7360332)
 public partial class GameManager
 {
     static readonly Color CargoFillNormal = new Color(0.25f, 0.72f, 0.95f, 0.55f);
     static readonly Color CargoFillFull = new Color(1f, 0.6f, 0.3f, 0.6f);
     static readonly Color HudLabelColor = new Color(0.62f, 0.91f, 1f);   // 왼쪽 위 줄 이름(화물·창고·연료) 색
 
-    // 강화 창 치수 (1920x1080 기준). 글자 칸 높이는 글자 크기의 1.6배 이상으로 둔다 (본문 폰트는 줄 높이가 커서 낮으면 글자가 통째로 안 보인다)
+    // 인벤토리 창의 화물 게이지 (BuildCargoBar가 만들고 UpdateCargoBar가 채운다)
     Image cargoFillImg;
     RectTransform cargoFillRt;
 
@@ -99,23 +99,4 @@ public partial class GameManager
         if (px < x0 || px > x1 || py < y0 || py > y1) return 0f;
         return Mathf.Clamp01(r - d + 0.5f);
     }
-
-    // ---------- 연료 줄 글자 (라벨 · 퍼센트) ----------
-
-    Text fuelRowLabel, fuelRowPct;
-
-    void BuildFuelRowText(Transform H, float x, float y, float w)
-    {
-        // 화물 글자와 같은 방식(같은 크기·정렬·높이)으로 만든다
-        fuelRowLabel = MakeText(H, 18, TextAnchor.MiddleLeft);
-        Place(fuelRowLabel.rectTransform, new Vector2(x, y + 4f), new Vector2(60, 30), new Vector2(0, 1));
-        fuelRowPct = MakeText(H, 18, TextAnchor.MiddleRight);
-        Place(fuelRowPct.rectTransform, new Vector2(x + w - 66f, y + 4f), new Vector2(66, 30), new Vector2(0, 1));
-        fuelRowLabel.transform.SetAsLastSibling();
-        fuelRowPct.transform.SetAsLastSibling();
-        // Story.cs의 원래 연료 글자는 칸이 낮아 보이지 않는다. 겹쳐 그려지지 않게 끈다 (갱신 코드는 그대로 둔다)
-        if (fuelLabel != null) fuelLabel.enabled = false;
-        if (fuelPctText != null) fuelPctText.enabled = false;
-    }
-
 }

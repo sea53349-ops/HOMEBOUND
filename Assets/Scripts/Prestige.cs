@@ -95,13 +95,14 @@ public partial class GameManager
         Cursor.visible = true;
         RefreshExpeditionUI();
         // 마지막 회차(3회차)는 지구 도착 때 이 화면을 거치지 않고 미지의 행성 엔딩으로 간다 (GameManager.EndingSequence). 엔딩 뒤 첫 이어하기에 Resume으로 연다
-        departLabel.text = mode == ExpMode.Depart ? "다음 탐사 출발" : mode == ExpMode.Resume ? "탐사 계속" : "탐사로 돌아가기";
+        departLabel.text = ExpDepartText;
         var es = UnityEngine.EventSystems.EventSystem.current;
         if (es != null) es.SetSelectedGameObject(departBtn.gameObject);
     }
 
     void EnsureExpeditionUI()
     {
+        if (expeditionPanel != null && !Mathf.Approximately(expBuiltScale, HbTheme.FontScale)) HbResearchRebuild();   // 글자 크기가 바뀐 뒤 처음 연다
         if (expeditionPanel != null) return;
         EnsureExpeditionUIKit();   // 강화 창과 같은 홀로그램 화면 (아래). 예전 창 코드는 2026-12-15에 뺐다 (Backup_Code/옛UI_2026-12-15)
     }
@@ -112,16 +113,27 @@ public partial class GameManager
     }
 
     // ---------- 새 UI 연구 창 (강화 창과 같은 홀로그램 패널·카드, 글자 24px 이상) ----------
-    // 배치 (원본 캔버스 기준 세로 1080. 21:9 창에서는 세로가 약 940까지 줄어든다):
-    //   위쪽 660px 안에 제목 줄(보유 항성 데이터) · 안내 · 연구 다섯 줄 · 버튼 두 개를 두고,
-    //   아래쪽은 원본 노바 대화 상자(아래에서 138~254px) 자리로 비워 둔다. 예전 창은 860px 높이라 대화 상자가 마지막 줄을 덮었다
+    // 배치 (원본 캔버스, 키트와 같은 0.5 기준. 세로는 21:9에서 약 935, 16:10에서 약 1140):
+    //   제목 줄(보유 항성 데이터) · 안내 · 연구 다섯 줄(왼쪽 그림 칸 + 이름·효과 + 오른쪽 비용·상태) · 버튼 두 개 · 조작 안내 · 무한 모드 기록을
+    //   한 묶음(Stack)으로 쌓아 화면 세로 가운데에 둔다. 예전에는 위쪽 660px에 몰려 아래 40%가 비어 있었다.
+    //   노바 말풍선과 알림은 이 창 양옆 바깥에 뜬다 (HbBridgeAccess.cs HbCenterWindowPx → HbHud.SetCenterWindow)
+    //   글자 크기 설정이 바뀌면 창을 새로 만든다 (expBuiltScale, HbResearchRebuild): 예전에는 처음 만든 크기 그대로 남아 '크게'가 반영되지 않았다
     Text[] perkCost;      // 연구 줄 오른쪽 위: 비용
     Text[] perkState;     // 연구 줄 오른쪽 아래: 연구 가능 / N 부족 / 최대
+    RawImage[] perkIcon;  // 연구 줄 왼쪽 그림 (research_*.png, 회차 보상 카드와 같은 그림)
     Text expHold;         // 제목 줄 오른쪽: 보유 항성 데이터 (이 창에서 가장 중요한 값)
-    const float ExpW = 1040f, ExpTop = 16f, ExpTitleH = 64f, ExpInfoH = 84f, ExpRowH = 72f, ExpBtnH = 60f, ExpGap = 8f, ExpPad = 24f;
+    Text expRecord;       // 맨 아래: 무한 모드 최고 기록 (없으면 숨김)
+    float expBuiltScale = -1f;   // 창을 만든 때의 글자 크기 배수
+    const float ExpW = 1040f, ExpTitleH = 64f, ExpBtnH = 60f, ExpKeysH = 32f, ExpGap = 8f, ExpPad = 24f;
+    const float ExpThumbW = 88f, ExpThumbH = 66f;   // 연구 그림 칸 (그림 512×384와 같은 4:3)
+    static bool ExpLarge => HbTheme.FontScale > 1.01f;
+    static float ExpInfoH => ExpLarge ? 104f : 88f;   // 안내 세 줄
+    static float ExpRowH => ExpLarge ? 96f : 84f;     // 이름·효과 두 줄 + 위아래 여백
+    static float ExpRecordH => ExpLarge ? 76f : 64f;  // 무한 모드 기록 두 줄 (기록 · 목표 n/7)
 
     void EnsureExpeditionUIKit()
     {
+        expBuiltScale = HbTheme.FontScale;
         expeditionPanel = new GameObject("ResearchScreen", typeof(RectTransform), typeof(Image));
         expeditionPanel.transform.SetParent(uiCanvas.transform, false);
         var dim = expeditionPanel.GetComponent<Image>();
@@ -130,10 +142,17 @@ public partial class GameManager
         var hex = HbHolo.Child(expeditionPanel.transform, "Hex");
         HbHolo.Tiled(hex, HbHolo.Hex(), new Color(HbHolo.Cyan.r, HbHolo.Cyan.g, HbHolo.Cyan.b, 0.03f));
         StretchFull(hex.rectTransform);
-        var top = expeditionPanel.transform;
+
+        int n = Balance.Perks.Length;
+        float total = ExpTitleH + ExpGap + ExpInfoH + ExpGap + n * (ExpRowH + ExpGap) + ExpBtnH + ExpGap + ExpKeysH + ExpGap + ExpRecordH;
+        var stackGo = new GameObject("Stack", typeof(RectTransform));
+        stackGo.transform.SetParent(expeditionPanel.transform, false);
+        var stack = (RectTransform)stackGo.transform;
+        PlaceRect(stack, Vector2.zero, new Vector2(ExpW, total), new Vector2(0.5f, 0.5f));
+        var top = stack;
 
         // 제목 줄: 왼쪽 "연구", 오른쪽 보유 항성 데이터(금색, 가장 크게)
-        float y = ExpTop;
+        float y = 0f;
         var head = HbHolo.BuildPanel(top, "Header");
         PlaceRect(head.rectTransform, new Vector2(0, -y), new Vector2(ExpW, ExpTitleH), new Vector2(0.5f, 1f));
         expTitle = BText(head.transform, BF(36), TextAnchor.MiddleLeft, true);
@@ -146,31 +165,34 @@ public partial class GameManager
         hr.offsetMin = Vector2.zero; hr.offsetMax = new Vector2(-ExpPad, 0f);
         y += ExpTitleH + ExpGap;
 
-        // 안내 (두세 줄): 이번 탐사 결과, 연구 설명, 회차 수치
+        // 안내 (한~세 줄): 이번 탐사 결과, 연구 설명, 회차 수치
         expInfo = BText(top, BF(24), TextAnchor.MiddleCenter, false);
         expInfo.horizontalOverflow = HorizontalWrapMode.Wrap;
         expInfo.lineSpacing = 1.05f;
         PlaceRect(expInfo.rectTransform, new Vector2(0, -y), new Vector2(ExpW, ExpInfoH), new Vector2(0.5f, 1f));
         y += ExpInfoH + ExpGap;
 
-        // 연구 줄: 왼쪽 이름·레벨 / 효과, 오른쪽 비용 / 상태. 고른 줄은 강화 창의 '고른 칸' 카드로 바뀐다
-        int n = Balance.Perks.Length;
+        // 연구 줄: 왼쪽 그림 칸 / 이름·레벨, 효과 / 오른쪽 비용, 상태. 고른 줄은 강화 창의 '고른 칸' 카드로 바뀐다
         perkCost = new Text[n];
         perkState = new Text[n];
+        perkIcon = new RawImage[n];
+        float textX = ExpPad - 8f + ExpThumbW + 16f;
         for (int k = 0; k < n; k++)
         {
             int idx = k;
             var b = ExpCard(top, "Perk" + k, new Vector2(0, -y), new Vector2(ExpW, ExpRowH));
             b.onClick.AddListener(() => TryBuyPerk(idx));
+            perkIcon[k] = ExpThumb(b.transform, k);
             var lab = BText(b.transform, BF(24), TextAnchor.MiddleLeft, false);
             lab.lineSpacing = 1.0f;
             var lr = lab.rectTransform;
-            lr.anchorMin = Vector2.zero; lr.anchorMax = new Vector2(0.72f, 1f);
-            lr.offsetMin = new Vector2(ExpPad, 4f); lr.offsetMax = new Vector2(0f, -4f);
+            lr.anchorMin = Vector2.zero; lr.anchorMax = new Vector2(0.74f, 1f);
+            lr.offsetMin = new Vector2(textX, 4f); lr.offsetMax = new Vector2(0f, -4f);
+            float rightW = ExpW * 0.26f - ExpPad;
             var cost = BText(b.transform, BF(26), TextAnchor.UpperRight, true);
-            PlaceRect(cost.rectTransform, new Vector2(-ExpPad, -8f), new Vector2(ExpW * 0.28f - ExpPad, 30f), new Vector2(1f, 1f));
+            PlaceRect(cost.rectTransform, new Vector2(-ExpPad, -10f), new Vector2(rightW, BF(26) + 6f), new Vector2(1f, 1f));
             var st = BText(b.transform, BF(24), TextAnchor.LowerRight, false);
-            PlaceRect(st.rectTransform, new Vector2(-ExpPad, 8f), new Vector2(ExpW * 0.28f - ExpPad, 30f), new Vector2(1f, 0f));
+            PlaceRect(st.rectTransform, new Vector2(-ExpPad, 10f), new Vector2(rightW, BF(24) + 6f), new Vector2(1f, 0f));
             perkBtns.Add(b);
             perkLabels.Add(lab);
             perkCost[k] = cost;
@@ -192,10 +214,60 @@ public partial class GameManager
         y += ExpBtnH + ExpGap;
         var keys = BText(top, BF(24), TextAnchor.MiddleCenter, false);
         keys.text = "<color=" + TcDim + ">↑↓ 고르기 · Enter 연구 · Esc 닫기</color>";
-        PlaceRect(keys.rectTransform, new Vector2(0, -y), new Vector2(ExpW, 32f), new Vector2(0.5f, 1f));
+        PlaceRect(keys.rectTransform, new Vector2(0, -y), new Vector2(ExpW, ExpKeysH), new Vector2(0.5f, 1f));
+        y += ExpKeysH + ExpGap;
+
+        // 무한 모드 최고 기록 (RunEnd.Records.cs EndlessRecordSummary). 기록이 없으면 줄을 숨긴다 (RefreshExpeditionUIKit)
+        expRecord = BText(top, BF(24), TextAnchor.MiddleCenter, false);
+        expRecord.horizontalOverflow = HorizontalWrapMode.Wrap;
+        expRecord.lineSpacing = 1.05f;
+        PlaceRect(expRecord.rectTransform, new Vector2(0, -y), new Vector2(ExpW, ExpRecordH), new Vector2(0.5f, 1f));
+        expRecord.gameObject.SetActive(false);
 
         expeditionPanel.transform.SetAsLastSibling();
         expeditionPanel.SetActive(false);
+    }
+
+    // 연구 줄 왼쪽 그림 칸: 강화 창 썸네일과 같은 틀(HbHolo.Slot) 안에 research_<이름>.png.
+    // 그림이 없으면 연구 색(남보라) 칸만 보인다 (HbBridgeAccess.cs HbResearchArt)
+    RawImage ExpThumb(Transform row, int k)
+    {
+        var frame = HbHolo.Child(row, "Thumb");
+        HbHolo.Sliced(frame, HbHolo.Slot());
+        PlaceRect(frame.rectTransform, new Vector2(ExpPad - 8f, 0f), new Vector2(ExpThumbW, ExpThumbH), new Vector2(0f, 0.5f));
+        var go = new GameObject("Art", typeof(RectTransform), typeof(RawImage));
+        go.transform.SetParent(frame.transform, false);
+        var img = go.GetComponent<RawImage>();
+        img.raycastTarget = false;
+        StretchFull(img.rectTransform);
+        HbHolo.Inset(img.rectTransform, 3f);
+        string path = HbResearchArt(k);
+        var sp = path != null ? HbSprites.LoadStreaming(path) : null;
+        if (sp != null) img.texture = sp.texture;
+        else img.color = new Color(ResearchAccent.r, ResearchAccent.g, ResearchAccent.b, 0.35f);
+        return img;
+    }
+
+    string ExpDepartText => expMode == ExpMode.Depart ? "다음 탐사 출발" : expMode == ExpMode.Resume ? "탐사 계속" : "탐사로 돌아가기";
+
+    // 글자 크기 설정이 바뀌었다 (HbMenus.cs HbFontChanged, 또는 창을 다시 열 때 크기가 다르면): 새 크기로 다시 만든다. 떠 있었으면 바로 다시 띄운다
+    void HbResearchRebuild()
+    {
+        if (expeditionPanel == null) return;
+        bool was = expeditionPanel.activeSelf;
+        expeditionPanel.SetActive(false);
+        Destroy(expeditionPanel);
+        expeditionPanel = null;
+        perkLabels.Clear();
+        perkBtns.Clear();
+        perkCost = null; perkState = null; perkIcon = null;
+        EnsureExpeditionUIKit();
+        if (!was) return;
+        expeditionPanel.SetActive(true);
+        RefreshExpeditionUI();
+        departLabel.text = ExpDepartText;
+        var es = UnityEngine.EventSystems.EventSystem.current;
+        if (es != null) es.SetSelectedGameObject(departBtn.gameObject);
     }
 
     // 홀로그램 카드 버튼: 평소 Normal, 마우스를 올리거나 키보드로 고르면 Selected 카드로 바뀐다
@@ -232,8 +304,14 @@ public partial class GameManager
                          + "\n<color=" + TcDim + ">" + (d.finalSeen && d.runEndRun == Balance.FinalExpedition
                                   ? "무한 모드가 열렸습니다. 강화·화물·기지를 그대로 가지고 계속 탐사합니다"   // 마지막 엔딩 뒤 첫 이어하기
                                   : "지구에 에너지가 더 필요합니다. 강화·화물·기지는 그대로 이어집니다") + "</color>"
-                         + "\n<color=" + TcDim + ">" + (expMode == ExpMode.Depart ? "다음 탐사" : "이번 탐사") + "  ·  강화 비용 </color><color=" + TcGold + ">×" + Balance.Format(state.CostExpScale)
-                         + "</color><color=" + TcDim + ">  ·  목표 광물 </color><color=" + TcGold + ">×" + Balance.Format(state.ExpScale) + "</color>";
+                         + "\n<color=" + TcDim + ">" + (expMode == ExpMode.Depart ? "다음 탐사" : "이번 탐사") + "  ·  강화 비용 </color><color=" + TcGold + ">×" + Balance.Ratio(state.CostExpScale)
+                         + "</color><color=" + TcDim + ">  ·  목표 광물 </color><color=" + TcGold + ">×" + Balance.Ratio(state.ExpScale) + "</color>";
+        string record = HbEndlessRecordRich();   // 1줄 기록(금색) · 2줄 목표(흐리게). 무한 탐사를 아직 안 끝냈으면 null
+        if (expRecord != null)
+        {
+            expRecord.gameObject.SetActive(record != null);
+            if (record != null) expRecord.text = record;
+        }
         for (int k = 0; k < Balance.Perks.Length; k++)
         {
             var p = Balance.Perks[k];
@@ -241,10 +319,13 @@ public partial class GameManager
             bool maxed = Balance.PerkMaxed(k, lv);
             bool can = state.CanBuyPerk(k);
             double cost = Balance.PerkCost(k, lv);
-            // 살 수 없는 줄은 이름을 흐리게, 비용을 빨갛게 하고 모자란 양을 적는다 (강화 창과 같은 규칙)
+            // 살 수 없는 줄은 이름·그림을 흐리게, 비용을 빨갛게 한다 (강화 창과 같은 규칙).
+            // 상태 줄에 모자란 양을 적되, 보유가 0이라 모자란 양이 비용과 같으면 같은 숫자를 두 번 적지 않고 '데이터 부족'만 적는다
             string nameCol = maxed ? TcGold : can ? TcText : TcDim;
             perkLabels[k].text = "<color=" + nameCol + ">" + BoldFor(perkLabels[k], p.name) + "  Lv " + lv + "</color>"
                                + "\n<color=" + TcDim + ">" + Balance.PerkLine(k, lv) + "</color>";
+            if (perkIcon != null && perkIcon[k] != null && perkIcon[k].texture != null)
+                perkIcon[k].color = maxed || can ? Color.white : new Color(0.55f, 0.58f, 0.64f, 1f);
             if (maxed)
             {
                 perkCost[k].text = "";
@@ -253,8 +334,10 @@ public partial class GameManager
             else
             {
                 perkCost[k].text = "<color=" + (can ? TcText : TcBad) + ">◆ " + HbNum(cost) + "</color>";
+                double shortBy = System.Math.Max(1, System.Math.Ceiling(cost - d.starData));
                 perkState[k].text = can ? "<color=" + TcGood + ">연구 가능</color>"
-                                        : "<color=" + TcBad + ">" + HbNum(System.Math.Max(1, System.Math.Ceiling(cost - d.starData))) + " 부족</color>";
+                                  : shortBy >= cost ? "<color=" + TcBad + ">데이터 부족</color>"
+                                  : "<color=" + TcBad + ">" + HbNum(shortBy) + " 부족</color>";
             }
         }
     }
@@ -279,7 +362,6 @@ public partial class GameManager
         expeditionPanel.SetActive(false);
         state.Data.runEndStep = 0;   // 회차 끝 화면을 다 거쳤다
         state.Save();
-        fuelShown = -1f;
         _ = EnsureTierModelsAsync();   // 새 회차에서 열리는 기지·탐사선 단계 모델을 불러온다
         landedPlanet = -1;   // 새 회차의 첫 착륙에도 정밀 착륙이 돈다
         EnterPlanet(0);
@@ -366,7 +448,6 @@ public partial class GameManager
         var harvested = state.Data.harvested;
         for (int i = 0; i < harvested.Length; i++) if (harvested[i]) ScheduleRegrow(i);
         // 이전 판(다른 칸)의 화면·대기시간 상태가 새 판에 이어지지 않게 한다
-        fuelShown = -1f;
         lastStage = -1;
         droneTimer = 0f;
         areaCooldownLeft = 0f;

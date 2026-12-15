@@ -30,7 +30,7 @@ public partial class GameManager
     string ReturnCostNote()
     {
         int can = state.AffordableUpgrades;
-        string s = "귀환하면 창고 광물은 사라지고, 다음 탐사 강화 비용은 지금의 약 " + Balance.Format(state.NextRunCostRatio) + "배가 됩니다";
+        string s = "귀환하면 창고 광물은 사라지고, 다음 탐사 강화 비용은 지금의 약 " + Balance.Ratio(state.NextRunCostRatio) + "배가 됩니다";
         if (can > 0) s += "  ·  지금 살 수 있는 강화 " + can + "개: 기지에서 올려 두세요";
         return s;
     }
@@ -39,7 +39,7 @@ public partial class GameManager
     string ReturnRowNote()
     {
         int can = state.AffordableUpgrades;
-        string s = "다음 탐사 비용 ×" + Balance.Format(state.NextRunCostRatio);
+        string s = "다음 탐사 비용 ×" + Balance.Ratio(state.NextRunCostRatio);
         return can > 0 ? s + " · 강화 " + can + "개 가능" : s;
     }
 
@@ -190,7 +190,7 @@ public partial class GameManager
         {
             float a = k < FadeIn ? k / FadeIn : k < FadeIn + hold ? 1f : 1f - (k - FadeIn - hold) / FadeOut;
             t.color = new Color(1f, 0.92f, 0.7f, a);
-            if (k > 1.5f && Input.anyKeyDown) break;
+            if (k > 1.5f && Input.anyKeyDown) { GameLog.Write("엔딩 카드 건너뜀 (엔딩 곡 위치 " + Sfx.ScoreTime("ending").ToString("0.0") + "초)"); break; }
             yield return null;
         }
         Destroy(canvasGo);

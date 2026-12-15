@@ -29,7 +29,7 @@ public partial class GameManager
     // 이번 회차에 나오는 카드와 그 카드 번호 (1부터. 무한 모드는 세 장 가운데 두 장, GameState.ForkOfferedAt)
     HbChoiceCard[] ForkCards(int k, out int[] ids)
     {
-        ids = GameState.ForkOfferedAt(k, state.Data.expedition);
+        ids = state.ForkOffered(k);   // 유물 '두 갈래'의 두 번째 장은 첫 장을 뺀 카드 (GameState.ForkOffered)
         var all = ForkAllCards(k, state.Data.expedition);
         var outCards = new HbChoiceCard[ids.Length];
         for (int i = 0; i < ids.Length; i++) outCards[i] = all[ids[i] - 1];
@@ -44,6 +44,8 @@ public partial class GameManager
     }
     static string ForkSec(float s) => s.ToString("0.##") + "초";
     static string ForkMul(double m) => "×" + m.ToString("0.0#");
+    // '만선 정제'의 기준 (Balance.ForkFullShare, 지금 75%). 꼬리표·요약·노바 대사가 같은 숫자를 쓴다
+    static string ForkFullPct => Mathf.RoundToInt((float)(Balance.ForkFullShare * 100)) + "%";
     // 카드 본문: 요약 / 빈 줄 / 효과 / 대가·조건(있으면, 흐리게)
     static string ForkBody(string summary, string effect, string cost = null)
         => summary + "\n\n" + effect + (string.IsNullOrEmpty(cost) ? "" : "\n<color=#8a96a8>" + cost + "</color>");
@@ -150,10 +152,10 @@ public partial class GameManager
                             "조건 · 시추·드론이 있어야 효과"),
                         "시추·드론 " + ForkPct(Balance.ForkAutoMul)),
                     new HbChoiceCard("만선 정제",
-                        ForkBody("화물칸을 꽉 채워 돌아오면 크게 벌어요.",
-                            "· " + Mathf.RoundToInt((float)(Balance.ForkFullShare * 100)) + "% 이상 찬 채로 직접 제출 " + ForkPct(Balance.ForkFullSubmitMul),
+                        ForkBody("화물칸을 " + ForkFullPct + " 넘게 채워 돌아오면 크게 벌어요.",
+                            "· " + ForkFullPct + " 이상 찬 채로 직접 제출 " + ForkPct(Balance.ForkFullSubmitMul),
                             "대가 · 덜 찼으면 정제만 받음"),
-                        "가득 차면 제출 " + ForkMul(Balance.ForkFullSubmitMul)),
+                        ForkFullPct + " 이상 차면 제출 " + ForkMul(Balance.ForkFullSubmitMul)),
                 };
             }
         }
@@ -175,13 +177,15 @@ public partial class GameManager
         { "집중 스캔", "스캔을 두 배 자주 쓸 수 있어요. 대신 범위가 조금 좁아요." },
         { "넓은 스캔", "스캔 범위를 " + ForkPct(Balance.ForkWideRadiusMul) + " 넓혔어요. 한 번에 멀리 보고 움직여요." },
         { "폭풍 채굴", "재해 중에는 " + ForkPct(Balance.ForkStormYieldMul) + " 더 캘 수 있게 맞췄어요. 대신 맞으면 더 많이 잃어요." },
-        { "만선 정제", "꽉 채워 오면 제출량이 " + ForkMul(Balance.ForkFullSubmitMul) + "가 돼요. 반쯤 차서 돌아오면 아까워요." },
+        { "만선 정제", "화물칸을 " + ForkFullPct + " 넘게 채워 오면 제출량이 " + ForkMul(Balance.ForkFullSubmitMul) + "가 돼요. 덜 찬 채로 돌아오면 아까워요." },
         { "메아리 스캔", "스캔이 끝나면 먼 광맥 " + Balance.ForkEchoCount + "곳도 짚어 줄게요. 그쪽으로 길을 잡아요." },
     };
 
     // 갈림길 안내 한 줄: 왜 지금 뜨는지 ("기지·탐사선 4단계 완성 · 나르는 방식을 고르세요 (1/2)")
     string ForkCaption(int k)
     {
+        // 유물 '두 갈래': 같은 갈림길의 두 번째 카드 (첫 카드와 구분되게 안내한다, UI 담당 2026-12-15)
+        if (state.ForkTwinPending(k)) return "유물 '" + Balance.RelicNames[Balance.RelicTwinPath] + "' · " + ForkTitles[k] + " 두 번째 카드를 고르세요 · 먼저 고른 카드와 함께 붙어요";
         int step = GameState.ForkStep(k), n = 0, at = 0;
         foreach (int f in GameState.ForkOrder)
         {

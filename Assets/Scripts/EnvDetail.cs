@@ -20,12 +20,13 @@ public partial class GameManager
     static Texture2D grainTex;
 
     // 행성별 잔자갈 무늬 세기 (얼음은 매끈한 얼음이라 약하게: 세면 물방울 무늬처럼 보였다. 용암은 균열 빛이 지저분해지지 않게 약하게)
-    static readonly float[] GrainStrength = { 1f, 0.32f, 0.85f, 0.6f };
+    //  용암 0.6 → 0.35: 잔자갈 결이 현무암 판을 갈색 모래처럼 덮었다
+    static readonly float[] GrainStrength = { 1f, 0.32f, 0.85f, 0.35f };
 
     // 넓은 얼룩의 두 색 (1 = 원래 색). A: 어두운 쪽, B: 밝은 쪽
     //  암석: 푸른 그늘의 암반 / 흙먼지 (키아트처럼 대비를 크게: 0.6~1.2),  얼음: 푸른 맨얼음 / 눈,  크리스탈: 회보라 / 보라 기운,  용암: 식은 현무암 / 달궈진 땅
-    static readonly Color[] MacroA = { new Color(0.6f, 0.63f, 0.68f), new Color(0.84f, 0.92f, 1.06f), new Color(0.86f, 0.84f, 0.95f), new Color(0.66f, 0.62f, 0.62f) };
-    static readonly Color[] MacroB = { new Color(1.2f, 1.17f, 1.12f), new Color(1.08f, 1.08f, 1.08f), new Color(1.08f, 0.95f, 1.16f), new Color(1.10f, 0.98f, 0.90f) };
+    static readonly Color[] MacroA = { new Color(0.6f, 0.63f, 0.68f), new Color(0.84f, 0.92f, 1.06f), new Color(0.86f, 0.84f, 0.95f), new Color(0.64f, 0.62f, 0.64f) };
+    static readonly Color[] MacroB = { new Color(1.2f, 1.17f, 1.12f), new Color(1.08f, 1.08f, 1.08f), new Color(1.08f, 0.95f, 1.16f), new Color(1.05f, 1.00f, 0.97f) };   // 용암 B: 예전 (1.10,0.98,0.90)은 땅을 갈색으로 물들였다
 
     static Shader GroundShader()
     {

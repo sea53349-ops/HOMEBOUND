@@ -1,7 +1,7 @@
 using UnityEngine;
 
 // 밸런스 테이블: 행성 4곳, 광물 4종, 탐사선/기지 강화, 회차(프레스티지) 배율. 현재 규칙 요약은 Docs/GAME_DESIGN_v5.md
-public static class Balance
+public static partial class Balance
 {
     // 광물 4종. 행성 하나당 광물 하나가 나온다.
     public static readonly string[] OreName = { "청색 결정", "금빛 광석", "보라 성운 결정", "용암 결정" };
@@ -41,8 +41,7 @@ public static class Balance
     // 지금은 모든 업그레이드에 tierCost가 있어 꺼져 있다.
     public const int UpperEvery = 2;
     // 업그레이드 비용 배율 (tierCost·baseCost에 곱한다). 단계 목표 광물량 배율(StageGoalScale)과 함께 맞춘다.
-    // 플레이타임 모델(약 1시간: 1회차 20분 + 2~4회차 12~17분). 진행 시뮬레이션으로 맞춘 값:
-    //   1회차 후반(용암 강화 몰아 사기)이 숙련 플레이어 기준 약 21분
+    // 플레이타임 모델: 세 회차 숙련 38~55분(실제 약 1.5배), 1회차 > 2회차 > 3회차. 수치 근거는 아래 ExpeditionGoalMul 설명과 Tools/balance_sim.py forks
     public const double CostScale = 0.65;
 
     // 다음 기지/탐사선 강화 비용 표. 실제 비용은 GameState.CostAt이 첫 칸(100)만 기준으로 삼아
@@ -135,10 +134,13 @@ public static class Balance
         new StageDef { title = "1단계 첫 착륙",   goal = "기지를 세우고 청색 결정 {0}개 채굴",              ore = 0,  oreAmount = 200, probeLevel = 0 },
         // 강화 레벨 조건은 뺐다 (사용자: 귀환은 광물 채굴로만). 다음 행성은 기지/탐사선 강화로 연다
         new StageDef { title = "2단계 얼음 탐사", goal = "금빛 광석 {0}개 채굴",              ore = 1,  oreAmount = 1200, probeLevel = 0 },
-        new StageDef { title = "3단계 결정 채집", goal = "보라 성운 결정 {0}개 채굴",               ore = 2,  oreAmount = 3000, probeLevel = 0 },
+        new StageDef { title = "3단계 결정 채집", goal = "보라 성운 결정 {0}개 채굴",               ore = 2,  oreAmount = 1600, probeLevel = 0 },   // 3000 → 1600: 보라 단계가 회차의 절반을 차지했다 (balance_sim forks)
         // 4단계에도 용암 결정 채굴을 넣는다: 용암을 직접 캘 목표가 없으면 시추 설비만 세우고 넘어가기 쉽다 (시추량은 단계 목표에 들어가지 않는다)
         // 지구 귀환 조건: 용암 결정 채굴 (+ 행성 4곳 기지). 강화 레벨 조건은 없다
-        new StageDef { title = "4단계 용암 채굴", goal = "용암 결정 {0}개 채굴, 행성 4곳에 탐사기지", ore = 3, oreAmount = 600,  probeLevel = 0 },
+        // 600 → 1500: 누적 채굴량이라 3단계에 강화 몫으로 캔 용암이 600을 먼저 채워 4단계 길이가 0이었다 (1·2회차 단계 끝 시각이 3단계와 같았다).
+        //   지금 4단계만의 길이(balance_sim forks, 20조합): 1회차 2~7분, 2회차 중앙 2.4분, 3회차 중앙 1.4분.
+        //   다만 용암 강화를 많이 사는 순서(2회차 '시추 먼저', 3회차 '정제 먼저')는 여전히 0분이다: 3단계 동안 캔 용암을 빼려면 GameState가 단계 시작 뒤 채굴량만 세야 한다
+        new StageDef { title = "4단계 용암 채굴", goal = "용암 결정 {0}개 채굴, 행성 4곳에 탐사기지", ore = 3, oreAmount = 1500, probeLevel = 0 },
     };
 
     // 업그레이드 순서: 앞 6개(ProbeUpgradeCount)가 탐사선, 그 뒤는 기지 쪽. 세이브의 levels 배열 순서와 같으므로 중간에 끼워 넣지 않는다
@@ -208,6 +210,7 @@ public static class Balance
         new MiningToolDef { minLevel = 6,  name = "유압 곡괭이",      model = "Models/pickaxe_hydraulic.glb", fixRot = new Vector3(0, 90, 0) },   // 머리가 Z축으로 놓인 모델
         new MiningToolDef { minLevel = 12, name = "플라즈마 곡괭이",  model = "Models/pickaxe_plasma.glb", fixRot = new Vector3(0, 180, 0) },   // 뾰족한 날이 반대쪽
         new MiningToolDef { minLevel = 18, name = "항성핵 곡괭이",    model = "Models/pickaxe_starcore.glb", fixRot = new Vector3(0, 90, 0) },   // 머리가 Z축으로 놓인 모델
+        // 채굴 드릴(Lv24)은 의도적으로 3회차 본편(최대 Lv20)에서는 닿지 않는다: 엔딩 뒤 무한 모드 첫 회차(4회차, 최대 Lv24)의 보상이다
         new MiningToolDef { minLevel = 24, name = "채굴 드릴",        model = "Models/mining_drill.glb", drill = true, fixRot = new Vector3(0, -8, 0) },   // 날 끝이 +Z(앞), 조준점 쪽으로 조금 돌린다
     };
     public static int MiningToolAt(int miningLevel)
@@ -253,12 +256,19 @@ public static class Balance
     //   2026-12-15 다시 맞춤 (목표 60/450/3600 → 20/300/1000, 비용 30/300/2400 → 20/130/700, 시추량은 비용 배율을 따름).
     //   2026-12-15 둘째 맞춤 (목표 20/300 → 18/120): 비용 광물 순환(CostOreFor, Lv9부터 용암 배율 고정을 없앰), 시추 지역 한정,
     //   높은 레벨 가중 1.35 → 1.1, 채굴 팔 20·1.4, 정제 1레벨 90, 시추 기본 5와 함께 맞췄다.
-    //   Tools/balance_sim.py v2 forks 기준 (구매 순서 4가지 × 갈림길 5가지, 숙련 플레이, 실제는 약 1.5배):
-    //   20가지 모두 1회차 21~22분 > 2회차 9~20분 > 3회차 5.5~11분, 합계 38~51분(중앙 45), 강화 사이 최장 공백 89초 이하.
-    //   예전 값은 새 규칙에서 3회차가 2회차보다 길었고(20가지 중 0가지 통과), '채굴 팔 먼저'의 2회차 공백이 5분까지 났다
-    public static readonly double[] ExpeditionGoalMul = { 1, 18, 120, 1000 };       // 단계 목표 광물량 배율 (1~4회차)
+    //   2026-12-15 셋째 맞춤 (목표 18/120/1000 → 14/200/800, 비용 20/130/700 → 30/160/450, 보라 단계 3000 → 1600, 용암 단계 600 → 1500,
+    //   정제 1레벨 90 → 120, 광역 채굴 성장 1.3 → 1.6·회차 배율 ×6 → ×9, 기지/탐사선 강화 3회차부터 비용 ×2):
+    //   - 2회차는 단계 목표보다 '살 강화를 다 사는 시간'이 길이를 정한다. 정제를 먼저 올린 플레이는 수입이 10배 넘게 많아 2회차가 8분이었다.
+    //     목표를 낮추고 비용을 올리면 부자 플레이는 늘고(8 → 11분) 수입이 모자란 플레이는 거의 그대로다 (목표만 올리면 둘 다 늘었다)
+    //   - 3회차 3.9~9.5분 · 시작 1분에 강화 20번 몰림: 목표 ×200, 광역 채굴(새로 열려 Lv0부터 20레벨을 한 회차에 사던 것)과 기지 강화 비용을 올렸다
+    //   Tools/balance_sim.py forks (구매 순서 4가지 × 갈림길 5가지 × 이동 가정 6가지 평균, 숙련 플레이, 실제는 약 1.5배):
+    //   20가지 모두 1회차 > 2회차 > 3회차, 1회차 19~26분, 2회차 11~19분, 3회차 7.5~14분(16가지가 10~14분, '정제 먼저'만 7.5~10분),
+    //   합계 44~53분(중앙 49), 강화 사이 최장 공백 132초, 3회차 60초 안 최다 구매 14번(예전 20번)
+    //   ('정제 먼저'의 3회차를 10분 위로 올리면 그 2회차(11분)보다 길어져 순서가 깨진다)
+    public static readonly double[] ExpeditionGoalMul = { 1, 14, 200, 800 };       // 단계 목표 광물량 배율 (1~4회차)
     // 강화 비용 배율 (1~4회차). 늦게 열리는 기술(광역 채굴)도 그 회차에 Lv0 값으로 바로 살 수 있다 (광역 채굴은 runCostMul로 더 비싸게)
-    public static readonly double[] ExpeditionCostMul = { 1, 20, 130, 700 };
+    //   4회차 1000/700 → 800/450: 무한 모드 첫 회차('기지 강화 먼저')의 강화 사이 공백이 156초였다 → 4~12회차 최장 114초
+    public static readonly double[] ExpeditionCostMul = { 1, 30, 160, 450 };
     // 높은 레벨의 비용 곡선: HighLevelFrom 레벨부터는 레벨마다 (성장률 × HighLevelCostGrowth)로 오른다 (1회차는 최대 Lv8이라 그대로)
     public const int HighLevelFrom = 8;
     public const double HighLevelCostGrowth = 1.1;    // 1.35 → 1.1: 2·3회차에 레벨마다 비용이 ×2씩 뛰어 강화 사이 공백이 3~5분까지 났다
@@ -324,19 +334,7 @@ public static class Balance
     public const float BoltInterval = 2.4f, BoltWarnSeconds = 1.6f, BoltRadius = 2.5f;
     // 재해 매장지 공통: 재해가 시작될 때 탐사선에서 이 거리 안(기지 안전 구역 밖)의 광물을 고르고, 재해가 끝난 뒤 이만큼 더 보너스를 준다
     public const float HazardBonusMinDist = 10f, HazardBonusMaxDist = 35f, HazardBonusGrace = 5f;
-    // 회차별 재해 변주. 칸: 1회차, 2회차, 3회차 이상(무한 모드 포함)
-    public static readonly float[] HazardRunIntervalMul = { 1f, 0.8f, 0.7f };   // 낙하·분출·번개 간격 배율 (작을수록 잦다)
-    public static readonly float[] HazardRunRadiusMul = { 1f, 1.1f, 1.2f };     // 낙하·분출·번개 원 크기 배율
-    public static readonly int[] HazardRunRareDeposits = { 0, 0, 1 };           // 재해 중에만 드러나는 금빛 희귀 매장지 수
-    public const double HazardRareYieldMul = 3.0;                                // 희귀 매장지 채굴량 배율
-    public static readonly float[] HazardRunGapMul = { 1f, 0.85f, 0.75f };      // 재해 사이 간격 배율 (1회차 60~100초 → 3회차 45~75초)
-    public static readonly float[] HazardRunDurationMul = { 1f, 1.1f, 1.2f };   // 재해 지속 시간 배율 (20초 → 3회차 24초)
-    public static readonly float[] HazardRunOverlapChance = { 0f, 0f, 0.2f };   // 다른 재해의 원이 함께 오는 확률 (3회차부터)
-    public const float HazardOverlapStagger = 2f;          // 겹친 재해의 경고·원은 주 재해보다 이만큼 늦게 (두 경고가 한꺼번에 뜨지 않게)
-    public const float HazardOverlapIntervalMul = 1.6f;    // 겹친 재해의 원은 이만큼 드물게
-    public const float HazardFrostWideDist = 70f;          // 서리 매장지 후보가 없으면 이 거리까지 넓혀 다시 찾는다
-    public const int ForkDodgeMaxPerHazard = 3;            // '회피 반응' 보너스: 재해 한 번에 이 횟수까지, 합이 그 원의 피해 비율을 넘지 않게
-    public static int HazardRunIndex(int run) => UnityEngine.Mathf.Clamp(run - 1, 0, HazardRunIntervalMul.Length - 1);
+    // 회차별 재해 변주·겹침 상수는 Balance.Hazard.cs (재해 담당 파일)
     // 재해 경고가 뜬 순간부터 끝날 때까지 드론이 뜨지 못한다 (Drone.cs). 경고를 보고 F 한 번으로 피해를 0으로 만들 수 없다
     // 채굴 타이밍 고리와 화물 무게(이동 감속)는 없다: 인크리멘탈에 맞지 않는 손 기술·벌칙이라
     public const float BlizzardFogDensity = 0.05f;                // 눈보라 안개 농도 (평소 0.006)
@@ -344,7 +342,7 @@ public static class Balance
     public const double StarDataMul = 1.03;            // 항성 데이터 1개(누적)마다 채집·시추·화물 ×1.03 (1.1은 3회차에 ×88로 폭주했다)
     // 강화 필요 개수: 파랑 < 노랑 < 보라 < 빨강
     public static readonly double[] OreCostMul = { 1.0, 1.5, 2.0, 3.0 };
-    // 1회차 전용: 금색 이상 광석으로 사는 강화 비용 배율 (1회차 플레이 시간 약 30분 목표, 시뮬레이션으로 맞춤)
+    // 1회차 전용: 금색 이상 광석으로 사는 강화 비용 배율 (1회차가 세 회차 가운데 가장 길게, 숙련 19~26분)
     public const double Run1GoldPlusCostMul = 1.8;
     public const double FixedCostGrowth = 1.3;     // 최대 레벨이 있는 강화(엔진·스캐너·심층 스캐너·광역 채굴·드론·기지 강화)의 레벨당 비용 배율
     public const int FixedGoalLevel = 8;           // 최대 레벨이 있는 강화(엔진·스캐너 등)의 귀환 목표 레벨 (최대는 20까지 올릴 수 있다)
@@ -360,7 +358,7 @@ public static class Balance
     // 없앤 강화: 세이브의 레벨 배열 순서를 지키려고 자리는 남기고 창·구매·효과에서 뺀다
     public static bool IsRemoved(int i) => i == (int)Up.LavaCore;
     public const double DrillBase = 5;      // 시추 1회 기본량. 3 → 5: 시추가 지금 행성 기지 하나만 쌓게 바뀌어(예전엔 기지 네 곳) 줄어든 몫을 일부 채웠다
-    public const double DrillGrowth = 1.45;                           // 시추 설비(보너스): 3 × 1.45^(Lv-1) × 회차 목표 배율 (Lv8 위로는 DrillGrowthHigh)
+    public const double DrillGrowth = 1.45;                           // 시추 설비(보너스): DrillBase(5) × 1.45^(Lv-1) × 회차 비용 배율 (Lv8 위로는 DrillGrowthHigh)
     // ---------- 강화 갈림길 (Forks.cs): 이번 회차의 기지/탐사선 강화를 1·2·3번째로 산 직후에만 뜬다 (1번째 나르는·스캔, 2번째 캐는·재해, 3번째 버는. GameState.ForkStep) ----------
     //   0 나르는 방식: 1 큰 화물칸(화물 한도 ×1.5) / 2 궤도 수송(행성을 떠날 때 자동 보관에도 정제 배율)
     //   1 캐는 방식:   1 깊은 채굴(광물 하나의 채굴량 ×1.3) / 2 빠른 채굴(채굴 시간 ×0.7)
@@ -394,12 +392,7 @@ public static class Balance
     public const double ForkFullShare = 0.75, ForkFullSubmitMul = 2.0, ForkStormYieldMul = 1.6, ForkStormLossMul = 1.5;
     // 무한 모드: 갈림길마다 세 장 가운데 두 장만 나오고, 빠지는 카드가 회차마다 돈다 (같은 세트 반복 방지, GameState.ForkOffered)
 
-    // ---------- 회차 보상 유물 (RunEnd.cs): 연구 카드 둘 + 규칙을 바꾸는 유물 하나. 유물은 고른 그 회차(곧 시작할 탐사)에만 ----------
-    //   0 '선견': 이번 탐사의 갈림길이 강화 한 번 먼저 열린다 (나르는·스캔 방식은 출발하자마자)
-    //   1 '보급 상자': 첫 기지/탐사선 강화 비용만큼의 광물을 창고에 넣어 둔다 (첫 강화 1회 무료)
-    //   2 '확장 모듈': 화물칸 강화 +1레벨 (거저, 회차 최대 레벨 안에서)
-    public const int RelicCount = 3, RelicEarlyFork = 0, RelicFreeEvolve = 1, RelicCargo = 2;
-    public static readonly string[] RelicNames = { "선견", "보급 상자", "확장 모듈" };
+    // 회차 보상 유물·도전 과제 보상 상수는 Balance.Meta.cs (메타 진행 담당 파일)
 
     // ---------- 오프라인 보상 (Idle.cs) ----------
     // 게임을 끈 동안에도 시추 설비가 돈 것으로 친다: 최대 2시간, 켜 있을 때 생산량의 절반
@@ -415,9 +408,10 @@ public static class Balance
 
     public const int FinalExpedition = 3;            // 3회차 귀환 준비가 끝나면 미지의 행성으로 떠나 엔딩 (UnknownPlanet.cs)
     // 자유 탐사(엔딩 뒤 5회차부터): 표의 마지막 값에서 회차마다 이만큼씩 더 곱한다.
-    //   단계 목표는 직접 캔 양만 세는데 채굴 팔은 Lv16에서 멈추므로, 목표 성장은 채굴량 성장(회차당 수 배)에 맞춘다.
-    //   비용은 레벨이 오를수록 이미 가파르다(Lv8부터 ×1.35 더): 회차 배율까지 크게 키우면 강화를 못 산다.
-    //   예전 11.5 / 11.5는 5회차부터 강화를 하나도 사지 못하고 7회차가 수 시간이 걸렸다. 지금 값: 4~8회차 중앙 7분, 최장 16분, 회차마다 강화 7번 이상
+    //   단계 목표는 직접 캔 양만 센다. 채굴 팔은 회차마다 +4레벨(RunLevelCap)이라 목표 성장은 채굴량 성장(회차당 수 배)에 맞춘다.
+    //   비용은 회차 배율이 키운다(Lv21부터는 높은 레벨 가중 HighLevelCostGrowth도 없다): 회차 배율까지 크게 키우면 강화를 못 산다.
+    //   예전 11.5 / 11.5는 5회차부터 강화를 하나도 사지 못하고 7회차가 수 시간이 걸렸다.
+    //   지금 값(balance_sim free, 구매 순서 4가지): 4~12회차 한 회차 4.7~9.2분, 회차마다 강화 18번 이상, 강화 사이 최장 공백 114초
     public const double FreeRunGoalGrowth = 5.2;
     public const double FreeRunGoalStep = 1.08;      // k번째 무한 회차 목표 성장 = 5.2 × 1.08^(k-1): 항성 데이터가 회차마다 더 쌓여 채굴량 성장도 빨라진다
     public const double FreeRunCostGrowth = 2.5;
@@ -464,8 +458,6 @@ public static class Balance
     public static string PerkLine(int k, int level) => string.Format(Perks[k].desc, PerkValue(k, level))
         + (PerkMaxed(k, level) ? "  (최대)" : " → " + PerkValue(k, level + 1) + PerkUnit(k));
 
-    // 도전 과제를 달성하면 지금 세이브에 주는 항성 데이터 (Achievements.cs). 쓸 수 있는 양에만 더한다 (생산 배율 StarMul에는 넣지 않는다)
-    public const double AchievementStarData = 1;
 
     // 귀환할 때 받는 항성 데이터: 이번 탐사에서 캔 광물 가치(상위 광물일수록 비싸다)의 로그
     public static double StarDataFor(double[] mined)
@@ -517,24 +509,25 @@ public static class Balance
                          tierCost = new double[] { 60, 90, 120, 40, 55, 75, 30, 40 } },
         // 광역 채굴: 3회차에 처음 열린다. 회차 배율만 쓰면 Lv0 값이 수입에 비해 싸서 3회차 시작 0.2분에 6레벨을 몰아 샀다 → 비용 ×6
         new UpgradeDef { name = "광역 채굴", desc = "R: 일정 시간 범위 안 광물을 한꺼번에 채굴 (범위·지속 증가)", maxLevel = 20,  ore = G, hasPrereq = true, prereq = Up.Scanner, prereqLevel = 2, minExpedition = 3,
-                         tierCost = new double[] { 60, 80, 110, 40, 56, 72, 30, 40 }, runCostMul = new double[] { 1, 1, 6 } },
+                         tierCost = new double[] { 60, 80, 110, 40, 56, 72, 30, 40 }, runCostMul = new double[] { 1, 1, 9 }, costGrowth = 1.6 },
+                         // ×6·성장 1.3 → ×9·1.6: 레벨마다 싸게 오르는 20레벨이 한 번 제출에 3~5개씩 몰려 3회차 1분 안에 강화가 20번 몰렸다 (sim 60초 최다 20 → 14)
         // 채굴 팔: 무한 강화 (목표 Lv24 = 채굴 드릴). 회차별 최대는 1회차 Lv8, 2회차 Lv16, 3회차 Lv20, 4회차 Lv24, 그 뒤 +4.
         // 레벨에 따라 손에 든 도구가 바뀐다 (Balance.MiningTools)
         new UpgradeDef { name = "채굴 팔",     desc = "채굴량 증가 (레벨마다 기본 채굴량만큼 +) · 채굴 속도 증가 (Lv6·12·18·24에서 새 도구)", maxLevel = 24,  ore = B, hasPrereq = false,
                          tierCost = new double[] { 20 }, costGrowth = 1.4, infinite = true,
                          runCostMul = new double[] { 1, 1 } },   // 회차별 최대는 RunLevelCap (8 → 16 → 20 → 24 → +4). 목표 Lv24(드릴)를 넘어 무한 모드에서도 오른다.
                          // 25·1.5 → 20·1.4: 2회차 Lv13~16(용암 몫)에서 몇 분씩 막혀 '채굴 팔 먼저'의 2회차가 1회차보다 길었다 (balance_sim forks)
-        // 화물칸: 1회차 목표 Lv12 (무한 강화). 용량은 30 × 1.35^Lv
+        // 화물칸: 1회차 목표 Lv12 (무한 강화). 용량은 CargoBase(30) × CargoGrowth(1.5)^Lv
         new UpgradeDef { name = "화물칸",      desc = "화물 용량 증가",  maxLevel = 12, ore = B, hasPrereq = false,
                          tierCost = new double[] { 30, 36, 18, 22, 10, 12, 10, 12, 14, 16, 18, 20 } , infinite = true, costGrowth = 1.5 },
         // 정제 장치: 1회차 목표 Lv8 (무한 강화). 금빛 → 보라 → 용암
         new UpgradeDef { name = "정제 장치",   desc = "[기지] 제출 시 자원 양 증가", maxLevel = 8, ore = G, hasPrereq = false,
-                         tierCost = new double[] { 90 }, infinite = true },   // 60 → 90: '정제 먼저'만 세 회차 합계 34분으로 다른 순서보다 10분 이상 짧았다
+                         tierCost = new double[] { 120 }, infinite = true },   // 60 → 90 → 120: '정제 먼저'가 1회차에 모든 강화를 Lv8까지 사고 2회차를 8분에 끝냈다 (balance_sim forks)
         new UpgradeDef { name = "시추 설비", desc = "[기지] 지금 행성에 기지가 있으면 그 행성 광석을 자동으로 창고에 쌓는다 (강화할수록 빠르고 많이, 최대 Lv20)", maxLevel = 20, ore = G, hasPrereq = false,
                          tierCost = new double[] { 80, 100, 45, 55, 25, 30, 35, 40 } , costGrowth = 1.45 },   // 자동화는 보너스: 무한 대신 최대 Lv20. 1.6일 때 Lv5~8이 1회차 귀환 비용의 1/3(용암 1.2만 개)을 차지했다
         // 회차마다 올릴 수 있는 레벨이 다르다 (EvolveCapAt: 3 → 6 → 9, 무한 모드는 회차마다 +3). 강화 1·2·3번째마다 갈림길을 고른다 (Forks.cs).
         new UpgradeDef { name = "다음 기지/탐사선 강화", desc = "[기지·탐사선] 외형 다음 단계 + 다음 행성 해금 + 갈림길 선택", maxLevel = EvolveLevelLimit, ore = B, hasPrereq = false,
-                         tierCost = EvolveCosts },
+                         tierCost = EvolveCosts, runCostMul = new double[] { 1, 1, 2 } },   // 3회차부터 ×2: 3회차 1.6분 안에 9단계·갈림길 세 장이 다 나왔다
         // 용암 코어: 1회차 목표 Lv8 (무한 강화). 용암 결정으로만 산다
         new UpgradeDef { name = "용암 코어",   desc = "[기지] 제출량 레벨마다 +20% (곱으로 쌓임)", maxLevel = 8, ore = L, hasPrereq = false,
                          tierCost = new double[] { 25, 30, 35, 40, 45, 50, 55, 60 } , infinite = true },
@@ -545,19 +538,14 @@ public static class Balance
                          tierCost = new double[] { 80, 45 } },
     };
 
-    // 모든 수치는 정수로 반올림해서 보여 준다. 1만 미만은 그대로(1,234), 그 이상은 단위를 붙여 유효숫자 3자리(12.3K, 456K, 7.89M)
-    public static string Format(double v)
+    // 화면 숫자는 모두 이 규칙 하나를 쓴다 (키트 HbUI.Num과 같은 함수): 정수로 반올림, 1,000 미만은 그대로(480),
+    // 1,000 이상은 단위를 붙여 유효숫자 3자리(1.2K, 12.3K, 456K, 7.89M). 같은 화면에 "1,200"과 "2.43K"가 섞이지 않는다
+    public static string Format(double v) => HbUiKit.HbUI.Num(v);
+
+    // 배율·비율(×6.5, ×1.3): 소수 첫째 자리까지. Format은 정수로 반올림하므로 비율에 쓰면 ×6.5가 ×6이 된다
+    public static string Ratio(double v)
     {
-        v = System.Math.Round(v);
-        if (System.Math.Abs(v) < 10000) return v.ToString("#,0");
-        string[] suffix = { "K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc", "No", "Dc" };
-        int idx = -1;
-        while (System.Math.Abs(v) >= 1000 && idx < suffix.Length - 1)
-        {
-            v /= 1000;
-            idx++;
-        }
-        string num = v >= 100 ? v.ToString("0") : v >= 10 ? v.ToString("0.#") : v.ToString("0.##");
-        return num + suffix[idx];
+        if (System.Math.Abs(v) >= 1000) return Format(v);
+        return System.Math.Round(v, 1, System.MidpointRounding.AwayFromZero).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
     }
 }

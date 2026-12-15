@@ -172,6 +172,32 @@ namespace HbUiKit
         /// <summary>알림·대사 층이 다른 창 위로 올라가 있는가 (SetOverlayOnTop). 알림 카드는 이때 바탕을 불투명하게 그립니다.</summary>
         public static bool OverlayRaised { get { return overlayCanvas != null && overlayCanvas.overrideSorting; } }
 
+        // ── 가운데 창 피하기 (강화 창·연구 창) ──
+        static float centerWindowPx;
+        /// <summary>창 바깥 자리와 창 사이의 간격(캔버스 단위).</summary>
+        public const float SideGap = 16f;
+
+        /// <summary>
+        /// 화면 가운데에 폭 screenPixels(화면 픽셀)인 창이 떠 있다고 알립니다. 0 이면 창이 없습니다. 매 프레임 불러도 됩니다.
+        /// 알림(HbToast)은 창 오른쪽 바깥, 노바 말풍선(HbDialogue)은 창 왼쪽 바깥으로 옮깁니다.
+        /// 바깥 자리가 모자라면(16:10의 강화 창 등) 말풍선과 알림을 창이 닫힐 때까지 잠시 미룹니다. 창의 목록·설명을 가리지 않게 하기 위함입니다.
+        /// </summary>
+        public static void SetCenterWindow(float screenPixels)
+        {
+            centerWindowPx = Mathf.Max(0f, screenPixels);
+        }
+
+        /// <summary>가운데 창 한쪽 바깥에서 쓸 수 있는 폭(이 캔버스 단위. 화면 가장자리 여백 Margin과 창과의 간격 SideGap을 뺀 값). 창이 없으면 -1.</summary>
+        public static float SideRoom
+        {
+            get
+            {
+                if (centerWindowPx <= 0f || !IsBuilt) return -1f;
+                float sf = canvas.scaleFactor > 0.01f ? canvas.scaleFactor : 1f;
+                return Mathf.Max(0f, (Screen.width - centerWindowPx) * 0.5f / sf - M - SideGap);
+            }
+        }
+
         /// <summary>HUD 전체를 보이거나 숨깁니다. (알림과 대사는 남습니다)</summary>
         public static void SetVisible(bool visible, float duration = 0.25f)
         {
@@ -196,7 +222,7 @@ namespace HbUiKit
 
         // ══ 목표 (왼쪽 위) ════════════════════════════════════
 
-        const float ObjW = 440f, ObjMaxW = 600f, RowH = 50f, ObjHead = 82f;
+        const float ObjW = 440f, ObjMaxW = 600f, RowH = 50f, ObjHead = 86f;
         static float objW = ObjW;   // 지금 목표 패널 폭 (이름과 값이 길면 넓힌다, FitObjective)
 
         sealed class GoalRow
@@ -221,10 +247,11 @@ namespace HbUiKit
             objPanel = HbUI.Panel("objective", root, true);
             sections[(int)HbHudSection.Objective] = objPanel.rt;
             HbUI.Place(objPanel.rt, HbUI.TL, HbUI.TL, new Vector2(M, -M), new Vector2(ObjW, ObjHead + 8f));
-            var cap = HbUI.Label("caption", objPanel.rt, ObjectiveCaption, HbTheme.SizeTiny, HbTheme.TextDim);
-            HbUI.Place(cap.rectTransform, HbUI.TL, HbUI.TL, new Vector2(P, -12f), new Vector2(ObjW - 2f * P, 20f));
+            // 캡션은 보조 글자 크기(22px): 18px 캡션은 밝은 하늘 위에서 16px 안팎으로 보여 읽기 어려웠다
+            var cap = HbUI.Label("caption", objPanel.rt, ObjectiveCaption, HbTheme.SizeSmall, HbTheme.TextDim);
+            HbUI.Place(cap.rectTransform, HbUI.TL, HbUI.TL, new Vector2(P, -10f), new Vector2(ObjW - 2f * P, 26f));
             objTitle = HbUI.Label("title", objPanel.rt, "", HbTheme.SizeTitle, HbTheme.Gold, TextAnchor.MiddleLeft, true);
-            HbUI.Place(objTitle.rectTransform, HbUI.TL, HbUI.ML, new Vector2(P, -53f), new Vector2(ObjW - 2f * P, 38f));
+            HbUI.Place(objTitle.rectTransform, HbUI.TL, HbUI.ML, new Vector2(P, -58f), new Vector2(ObjW - 2f * P, 38f));
         }
 
         static GoalRow GetRow(int i)
@@ -558,15 +585,13 @@ namespace HbUiKit
             }, () => t.enabled = false, HbEase.OutCubic);
         }
 
-        /// 게임 쪽 큰 수 표기 (예: Balance.Format). 연결하면 보유량 "+N" 도 같은 단위로 나온다. 비우면 키트 기본(K/M)
+        /// 게임 쪽 큰 수 표기 (예: Balance.Format). 비우면 키트 HbUI.Num (Balance.Format과 같은 글자)
         public static System.Func<long, string> NumberFormat;
 
         static string Compact(long n)
         {
             if (NumberFormat != null) return NumberFormat(n);
-            if (n < 100000) return HbUI.Num(n);
-            if (n < 1000000) return (n / 1000f).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "K";
-            return (n / 1000000f).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "M";
+            return HbUI.Num(n); // 키트·게임 모두 같은 규칙 (Balance.Format == HbUI.Num)
         }
 
         // ══ 화물 (왼쪽 아래) ══════════════════════════════════
@@ -643,14 +668,24 @@ namespace HbUiKit
 
         // ══ 행성 이동 (아래 중앙) ═════════════════════════════
 
-        const float NodeW = 150f, NodeH = 46f, NodeGap = 8f;
+        const float NodeW = 150f, NodeMinW = 128f, NodeH = 46f, NodeGap = 8f;
+        // 행성 이동 바 양옆에 비워 둘 자리: 왼쪽 아래 화물 패널(400) + 드론 표시(HbDroneBadge, 간격 8 + 폭 60) + 간격 24
+        const float NavSideClear = M + 400f + 8f + 60f + 24f;
         static RectTransform navRt;
         static HbPlanet[] navCache;
         static int navCurrent = int.MinValue;
+        static float navWidth = -1f;   // 바를 만든 때의 캔버스 폭 (화면비가 바뀌면 칸 폭을 다시 정한다)
+
+        static float CanvasWidth()
+        {
+            float w = root != null ? root.rect.width : 0f;
+            return w > 1f ? w : HbTheme.ReferenceResolution.x;
+        }
 
         static bool SamePlanets(HbPlanet[] a, int current)
         {
             if (navCache == null || current != navCurrent) return false;
+            if (Mathf.Abs(CanvasWidth() - navWidth) > 1f) return false;
             int n = a == null ? 0 : a.Length;
             if (navCache.Length != n) return false;
             for (int i = 0; i < n; i++)
@@ -662,7 +697,8 @@ namespace HbUiKit
         {
             navRt = HbUI.Rect("nav", root);
             sections[(int)HbHudSection.Nav] = navRt;
-            HbUI.Place(navRt, HbUI.BC, HbUI.BC, new Vector2(0f, M - 6f), new Vector2(10f, NodeH + 14f));
+            // 바닥을 화물 패널·드론 표시와 같은 선(M)에 맞춘다
+            HbUI.Place(navRt, HbUI.BC, HbUI.BC, new Vector2(0f, M), new Vector2(10f, NodeH + 14f));
         }
 
         /// <summary>
@@ -677,10 +713,14 @@ namespace HbUiKit
             navCurrent = currentIndex;
             navCache = new HbPlanet[n];
             if (n > 0) Array.Copy(planets, navCache, n);
+            navWidth = CanvasWidth();
 
             HbUI.Clear(navRt);
             if (n == 0) return;
-            float total = n * NodeW + (n - 1) * NodeGap;
+            // 칸 폭: 16:10처럼 가로가 짧은 화면에서는 화물·드론 표시와 24px 이상 떨어지게 칸을 줄인다 (최소 NodeMinW)
+            float maxBack = navWidth - 2f * NavSideClear;
+            float nodeW = Mathf.Clamp(Mathf.Floor((maxBack - 20f - (n - 1) * NodeGap) / n), NodeMinW, NodeW);
+            float total = n * nodeW + (n - 1) * NodeGap;
             var back = HbUI.Panel("back", navRt);
             HbUI.Place(back.rt, HbUI.BC, HbUI.BC, Vector2.zero, new Vector2(total + 20f, NodeH + 14f));
             back.fill.color = HbUI.A(HbTheme.PanelFill, 0.7f);
@@ -691,9 +731,9 @@ namespace HbUiKit
             {
                 bool cur = i == currentIndex;
                 bool unlocked = planets[i].unlocked;
-                float x = -total * 0.5f + i * (NodeW + NodeGap) + NodeW * 0.5f;
+                float x = -total * 0.5f + i * (nodeW + NodeGap) + nodeW * 0.5f;
                 var node = HbUI.Rect("planet" + i, navRt);
-                HbUI.Place(node, HbUI.BC, HbUI.BC, new Vector2(x, 7f), new Vector2(NodeW, NodeH));
+                HbUI.Place(node, HbUI.BC, HbUI.BC, new Vector2(x, 7f), new Vector2(nodeW, NodeH));
                 if (cur)
                 {
                     HbUI.Fill(HbUI.Img("fill", node, HbSprites.ChamferFill, HbUI.A(HbTheme.Gold, 0.16f)).rectTransform);
@@ -707,8 +747,8 @@ namespace HbUiKit
                 if (unlocked)
                 {
                     float kw;
-                    var key = HbUI.KeyCap(node, (i + 1).ToString(), 26f, out kw, !cur);
-                    HbUI.Place(key, HbUI.ML, HbUI.ML, new Vector2(12f, 0f), new Vector2(kw, 26f));
+                    var key = HbUI.KeyCap(node, (i + 1).ToString(), 30f, out kw, !cur);   // 키 글자 17px (예전 26 높이는 15px)
+                    HbUI.Place(key, HbUI.ML, HbUI.ML, new Vector2(10f, 0f), new Vector2(kw, 30f));
                 }
                 else
                 {
@@ -718,22 +758,24 @@ namespace HbUiKit
 
                 var name = HbUI.Label("name", node, unlocked ? planets[i].name : LockedName, HbTheme.SizeSmall,
                     cur ? HbTheme.Gold : unlocked ? HbTheme.Text : HbTheme.TextMuted, TextAnchor.MiddleLeft, cur);
-                HbUI.Place(name.rectTransform, HbUI.ML, HbUI.ML, new Vector2(48f, 0f), new Vector2(NodeW - 52f, 28f));
+                HbUI.Place(name.rectTransform, HbUI.ML, HbUI.ML, new Vector2(48f, 0f), new Vector2(nodeW - 52f, 28f));
 
                 if (!unlocked && !hintShown && !string.IsNullOrEmpty(planets[i].lockHint))
                 {
                     hintShown = true;
-                    // 밝은 땅 위에서도 읽히게 한 단계 큰 글자 + 그림자 (예전 18px 흐린 글자는 바닥색에 묻혔다)
+                    // 밝은 땅 위에서도 읽히게 한 단계 큰 글자 + 그림자 (예전 18px 흐린 글자는 바닥색에 묻혔다).
+                    // 바 테두리(칸 위 7px) 바깥으로 8px 더 띄운다: 예전에는 칸 위 4px에 붙어 글자 아래가 바 테두리를 밟았다
                     var hint = HbUI.Label("hint", node, planets[i].lockHint, HbTheme.SizeSmall, HbTheme.TextDim, TextAnchor.MiddleCenter);
                     hint.horizontalOverflow = HorizontalWrapMode.Overflow;
-                    HbUI.Place(hint.rectTransform, HbUI.TC, HbUI.BC, new Vector2(0f, 4f), new Vector2(320f, 26f));
+                    HbUI.Place(hint.rectTransform, HbUI.TC, HbUI.BC, new Vector2(0f, 7f + 8f), new Vector2(320f, 26f));
                 }
             }
         }
 
         // ══ 상황별 키 안내 (행성 이동 위) ═════════════════════
 
-        const float PromptY = M + NodeH + 60f;
+        // 행성 이동 바(높이 NodeH + 14) 위의 잠금 안내 한 줄(약 34px)과 겹치지 않게 그 위에 둔다
+        const float PromptY = M + NodeH + 72f;
         static RectTransform promptRt;
         static CanvasGroup promptGroup;
         static HbKeyHint[] promptCache = new HbKeyHint[0];

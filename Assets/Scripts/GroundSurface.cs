@@ -11,8 +11,11 @@ public partial class GameManager
 {
     //                                        암석   얼음   크리스탈 용암
     static readonly float[] GroundBump      = { 0.60f, 0.45f, 0.70f, 0.75f };   // 지표 그림 요철 세기
-    static readonly float[] GroundGrainBump = { 0.32f, 0.18f, 0.35f, 0.30f };   // 잔자갈 잔요철 세기
-    static readonly float[] GroundAntiTile  = { 0.85f, 0.75f, 0.85f, 0.65f };   // 반복 깨기 섞기 세기
+    // 잔요철: 2.4m마다 반복되는 노멀이 앞쪽 바닥에 물결처럼 보였다 → 세기 절반, 셰이더에서 두 주기를 섞고 2~10m에서 사라지게 (Ground.shader)
+    static readonly float[] GroundGrainBump = { 0.16f, 0.08f, 0.18f, 0.15f };   // 잔자갈 잔요철 세기 (예전 0.32/0.18/0.35/0.30)
+    // 용암은 섞기를 낮춘다: 돌린 사본이 균열 다각형 위에 겹쳐 갈색 모래 물결처럼 뭉개졌다 (예전 0.65)
+    static readonly float[] GroundAntiTile  = { 0.85f, 0.75f, 0.85f, 0.30f };   // 반복 깨기 섞기 세기
+    const float GrainBumpNear = 2f, GrainBumpFar = 10f;   // 잔요철이 사라지는 거리 (m). 색 잔자갈(12~36m)보다 일찍
     static readonly float[] GroundGloss     = { 0.04f, 0.38f, 0.16f, 0.07f };   // 매끈함
     static readonly float[] GroundHeightK   = { 3.0f, 2.5f, 3.0f, 3.5f };       // 밝기→높이 기울기 (노멀 지도의 경사)
 
@@ -32,14 +35,40 @@ public partial class GameManager
             if (src.width >= 2048)
             {
                 mat.SetTextureScale("_MainTex", Vector2.one * 0.5f);
-                mat.SetTextureScale("_DetailAlbedoMap", mat.GetTextureScale("_DetailAlbedoMap") * 0.5f);
+                // 용암: 디테일(같은 균열 그림의 회색판)을 본 그림과 같은 크기·같은 자리에 둔다.
+                // 예전엔 두 배 촘촘해 작은 균열망이 큰 균열망 위에 겹쳐 번잡한 갈색 결로 보였다. 겹치면 판은 밝게, 틈은 검게 대비만 커진다
+                if (p == 3) mat.SetTextureScale("_DetailAlbedoMap", Vector2.one * 0.5f);
+                else mat.SetTextureScale("_DetailAlbedoMap", mat.GetTextureScale("_DetailAlbedoMap") * 0.5f);
             }
         }
         mat.SetTexture("_GrainBump", GrainNormalTexture());
         mat.SetFloat("_GrainBumpScale", GroundGrainBump[p]);
+        mat.SetFloat("_GrainBumpNear", GrainBumpNear);
+        mat.SetFloat("_GrainBumpFar", GrainBumpFar);
         mat.SetTexture("_NoiseTex", AntiTileNoise());
         mat.SetFloat("_AntiTile", GroundAntiTile[p]);
         mat.SetFloat("_Glossiness", GroundGloss[p]);
+    }
+
+    // 떠난 행성의 지표 캐시 해제 (기술 담당이 GameManager.World.cs에서 부른다: 그 행성 땅·잔돌을 지운 뒤).
+    // 본·디테일(groundTex, World.cs)과 요철 지도(groundNormal)를 Destroy 한다. 2048²이면 행성당 약 66MB.
+    // 다시 그 행성에 가면 처음처럼 다시 만든다. 지금 쓰는 행성은 넘기지 말 것 (재질이 아직 쓰는 중이면 분홍/검정으로 보인다)
+    void ReleaseGroundCache(int planet)
+    {
+        if (planet < 0 || planet >= Balance.Planets.Length) return;
+        string path = Balance.Planets[planet].mapFile;
+        if (string.IsNullOrEmpty(path)) return;
+        if (groundTex.TryGetValue(path, out var t))
+        {
+            if (t.Item1 != null) Destroy(t.Item1);
+            if (t.Item2 != null) Destroy(t.Item2);
+            groundTex.Remove(path);
+        }
+        if (groundNormal.TryGetValue(path, out var n))
+        {
+            if (n != null) Destroy(n);
+            groundNormal.Remove(path);
+        }
     }
 
     // 지표 그림 → 노멀 지도 (밝기를 살짝 흐린 뒤 소벨 경사). 그림이 이어 붙는 그림이라 가장자리도 감아서 계산한다

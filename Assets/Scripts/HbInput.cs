@@ -99,7 +99,9 @@ public partial class GameManager
         switch (i)
         {
             // 번호는 TitleScreen.cs LoadingTips와 같다. 크리스탈 규칙·다시 자란 매장지(4·5번)는 키 이름이 없어 원문 그대로 쓴다
+            // 0번은 크리스탈 숨김 규칙 전(첫 탐사)에만, 11번은 그 뒤에만 나온다 (TitleScreen.cs LoadingTipMaxRun)
             case 0: return KeyLabel(KeyScan, "E") + " 스캔으로 숨은 광물을 찾아요. 한 번 찾은 광물은 계속 보여요.";
+            case 11: return KeyLabel(KeyScan, "E") + " 스캔으로 숨은 광물을 찾아요. 찾은 광물은 계속 보이지만 크리스탈 행성에선 금방 숨어요.";
             case 1: return "'광역 채굴'을 사 두면 " + KeyWith(KeyArea, "R", "로", "로") + " 주변 광물을 한꺼번에 캘 수 있어요.";
             case 2: return "화물칸이 차면 기지로 돌아가 " + KeyWith(KeyInteract, "F", "로", "로") + " 제출해요. 드론이 있으면 밖에서도 돼요.";
             case 3: return "강화 창은 방향키나 마우스 휠로 고르고, Enter로 강화해요.";
@@ -107,14 +109,13 @@ public partial class GameManager
         }
     }
 
-    // 노바 대사 표(Story.cs NovaLines). 키 이름이 든 대사(10번: 드론)는 바꾼 키로 적는다.
-    // 9번(화물칸 처음 가득)은 드론이 있을 때만 드론도 말한다 (없는데 "드론을 부르든지"라고 하지 않게)
+    // 노바 대사 표(Story.cs NovaLines). 키 이름이 든 대사는 바꾼 키로 적는다.
+    // 9번(화물칸 처음 가득)은 드론이 있을 때만 드론도 말한다 (없는데 "드론을 부르든지"라고 하지 않게).
+    // 10번(드론)은 키 안내 없이 반응만 하고 드론 큰 카드와 함께 나온다 (Tutorial.cs UpdateHopHint). 예전의 키 안내 문구는 나오지 않아 뺐다
     string HbNovaLine(int i)
     {
         if (i == 9 && state.HasDrone)
             return "화물칸이 가득 찼어요. 기지에 내리든지 " + KeyWith(KeyInteract, "F", "로", "로") + " 드론을 불러요.";
-        if (i == 10)
-            return "드론 준비 완료, 기지 밖에서 " + KeyWith(KeyInteract, "F", "를", "를") + " 누르면 화물을 대신 날라 줘요. 저보다 성실해요.";
         return NovaLines[i];
     }
 
@@ -229,7 +230,7 @@ public partial class GameManager
         {
             case 0:
                 string move = MoveKeysLabel();
-                return "몸부터 풀어 봐요, " + move + (move == "WASD" ? "로" : " 키로") + " 걸어 보세요. 방향은 당신이 정하는 거예요.";
+                return "몸부터 풀어 봐요. 어디로 갈지는 " + move + (move == "WASD" ? "로" : " 키로") + " 당신이 정해요.";
             case 1: return "지도는 대충이라 정확한 자리는 스캔해야 보여요. " + KeyWith(KeyScan, "E", "를", "를") + " 누르면 펄스가 퍼지면서 매장지가 드러나요.";
             case 2: return "지도대로 있네요. 누가 보냈든 우리 은인이에요." + NovaNext + "광물 가까이 가서 " + KeyWith(KeyMine, "좌클릭", "을", "를") + " 누르고 있으면 캐요. 캔 건 화물칸에 쌓여요.";
             case 3: return "화물칸에 광석 다섯 개가 모이면 행성 중앙, 착륙 지점에서 " + KeyWith(KeyBuild, "B", "", "") + ". 거기에 기지를 세워요.";

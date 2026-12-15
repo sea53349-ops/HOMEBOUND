@@ -30,9 +30,18 @@ namespace HbUiKit
         // ── 화면에 표시되는 문구 (필요하면 바꾸세요) ──
         public static string ShelterLabel = "대기";
         public static string CarryLabel = "운반";   // 재사용 시간은 끝났지만 드론이 아직 돌아오는 중
+        /// <summary>남은 재사용 시간 표기. {0} 자리에 올림한 초가 들어갑니다. 예: "29초"</summary>
+        public static string SecondsFormat = "{0}초";
 
-        // 크기: 화물 패널(높이 84)과 같은 높이, 폭은 행성 이동 바와 겹치지 않을 만큼 (16:10에서도 9px 남는다)
-        const float W = 56f, H = 84f, Icon = 44f, Pie = 50f, KeyH = 28f, Gap = 8f;
+        /// <summary>남은 재사용 시간 글자 (예: 28.2초 → "29초"). 0 이하는 CarryLabel.</summary>
+        public static string SecondsLabel(float secondsLeft)
+        {
+            return secondsLeft > 0f ? string.Format(SecondsFormat, Mathf.CeilToInt(secondsLeft)) : CarryLabel;
+        }
+
+        // 크기: 화물 패널(높이 84)과 같은 높이·같은 바닥선. 폭 60은 "30초"가 들어가는 폭이다.
+        // 행성 이동 바는 이 표시 오른쪽 끝에서 24px 이상 떨어지게 칸 폭을 줄인다 (HbHud.NavSideClear)
+        const float W = 60f, H = 84f, Icon = 44f, Pie = 50f, KeyH = 28f, Gap = 8f;
 
         static RectTransform rt, iconRoot, keyRt;
         static HbPanel panel;
@@ -88,7 +97,7 @@ namespace HbUiKit
             {
                 float k = Mathf.Clamp01(charge01);
                 if (iconFill.fillAmount != k) { iconFill.fillAmount = k; pie.fillAmount = k; }
-                SetLabel(secondsLeft > 0f ? Mathf.CeilToInt(secondsLeft).ToString() : CarryLabel);
+                SetLabel(SecondsLabel(secondsLeft));
             }
             else if (state == HbDroneState.Ready)
             {
@@ -140,7 +149,7 @@ namespace HbUiKit
             HbUI.Fill(iconFill.rectTransform);
             Radial(iconFill);
 
-            // 아래 줄: 남은 초 / '대기' / 자물쇠 / 키 (보조 숫자라 22px까지 허용)
+            // 아래 줄: 남은 초("29초") / '대기' / 자물쇠 / 키 (보조 숫자라 22px까지 허용)
             label = HbUI.Label("label", rt, "", HbTheme.SizeSmall, HbTheme.TextDim, TextAnchor.MiddleCenter, true);
             HbUI.Place(label.rectTransform, HbUI.BC, HbUI.BC, new Vector2(0f, 5f), new Vector2(W, 26f));
             lockIcon = HbUI.Img("lock", rt, HbSprites.IconLock, HbTheme.Danger);

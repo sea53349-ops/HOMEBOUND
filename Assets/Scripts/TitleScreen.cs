@@ -17,7 +17,7 @@ public partial class GameManager
     int loadingTipIdx;
     RectTransform titleBgRt;
 
-    // 로딩 팁: 두 문장까지. 앞 네 개(0~3)는 키 이름이 들어 있어 HbInput.cs HbLoadingTip이 바꾼 키로 다시 적는다 (번호를 바꾸면 거기도 함께)
+    // 로딩 팁: 두 문장까지. 0~3번과 11번은 키 이름이 들어 있어 HbInput.cs HbLoadingTip이 바꾼 키로 다시 적는다 (번호를 바꾸면 거기도 함께)
     static readonly string[] LoadingTips =
     {
         "E 스캔으로 숨은 광물을 찾아요. 한 번 찾은 광물은 계속 보여요.",
@@ -31,10 +31,13 @@ public partial class GameManager
         "탐사를 거듭할수록 광물이 단단하고 커져요. 채굴 팔을 미리 올려 두세요.",
         "기지·탐사선 강화를 1·2·3번째로 할 때마다 갈림길을 골라요. 고른 길은 그 탐사 동안 유지돼요.",   // GameState.ForkStep
         "지구까지 가는 길은 멀어요. 그래도 연료는 거짓말을 안 해요.",
+        "E 스캔으로 숨은 광물을 찾아요. 찾은 광물은 계속 보이지만 크리스탈 행성에선 금방 숨어요.",   // 0번의 크리스탈 숨김 뒤 판 (CrystalRule.cs)
     };
     // 팁마다 보여 줄 최소 회차 (LoadingTips와 같은 순서). 세이브 칸 가운데 가장 앞선 회차와 비교해, 아직 겪지 않은 규칙은 미리 말하지 않는다.
     // 크리스탈 숨김·다시 자란 매장지·항성 데이터·단단해지는 광물은 2회차부터(Balance.CrystalHideFromRun), 광역 채굴은 3회차부터(강화 minExpedition)
-    static readonly int[] LoadingTipMinRun = { 1, 3, 1, 1, Balance.CrystalHideFromRun, 2, 1, 2, 2, 1, 1 };
+    static readonly int[] LoadingTipMinRun = { 1, 3, 1, 1, Balance.CrystalHideFromRun, 2, 1, 2, 2, 1, 1, Balance.CrystalHideFromRun };
+    // 팁마다 보여 줄 최대 회차 (0 = 끝까지). 0번 "한 번 찾은 광물은 계속 보여요"는 크리스탈 숨김 규칙 전까지만, 그 뒤는 11번이 맡는다
+    static readonly int[] LoadingTipMaxRun = { Balance.CrystalHideFromRun - 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
     int loadingTipRun = 1;   // 로딩 화면을 만들 때 세이브 칸에서 읽는다
 
     // 세이브 칸 가운데 가장 앞선 회차 (세이브가 없으면 1). 로딩 화면은 칸을 고르기 전에 뜨므로 파일을 직접 읽는다
@@ -56,6 +59,14 @@ public partial class GameManager
         return best;
     }
 
+    // 이 회차에 보여 줄 팁인가 (LoadingTipMinRun ~ LoadingTipMaxRun)
+    static bool LoadingTipFits(int i, int run)
+    {
+        if (i < LoadingTipMinRun.Length && LoadingTipMinRun[i] > run) return false;
+        if (i < LoadingTipMaxRun.Length && LoadingTipMaxRun[i] > 0 && LoadingTipMaxRun[i] < run) return false;
+        return true;
+    }
+
     // from 다음부터 지금 회차에 보여 줄 수 있는 팁 번호 (한 바퀴 돌아 없으면 0)
     int NextLoadingTip(int from)
     {
@@ -63,7 +74,7 @@ public partial class GameManager
         for (int k = 1; k <= n; k++)
         {
             int i = ((from + k) % n + n) % n;
-            if (i >= LoadingTipMinRun.Length || LoadingTipMinRun[i] <= loadingTipRun) return i;
+            if (LoadingTipFits(i, loadingTipRun)) return i;
         }
         return 0;
     }

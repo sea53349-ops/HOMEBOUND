@@ -32,6 +32,7 @@ public partial class GameManager
         if (state.Buy(idx))
         {
             HbBought(idx);   // 새 UI: 보유량 칸 아래에 "-N" (HbStaging.cs)
+            GameLog.Write("강화 구매: " + Balance.Upgrades[idx].name + " Lv" + state.Data.levels[idx] + " (" + state.Data.expedition + "회차)");   // balance_sim.py calibrate가 읽는다
             if (idx == (int)Balance.Up.Mining)
             {
                 toolBought = true;
@@ -46,6 +47,7 @@ public partial class GameManager
                 EvolveBurst(70);   // 팡파레와 함께 첫 축포
                 SpawnPing(BaseOrigin, BaseMaxR(planetIndex) * 1.8f);
                 if (state.Level(Balance.Up.BaseEvolve) >= Balance.EvolveMaxLevel) HbUiKit.HbAchievements.Unlock(AchEvolveMax);
+                NovaOnEvolveBought(state.Level(Balance.Up.BaseEvolve));   // 강화 순간 노바 대사 (Reward.cs, 내러티브 담당)
             }
             else
             {
@@ -108,7 +110,7 @@ public partial class GameManager
         bool hudTextDue = hudTextTimer <= 0f;
         if (hudTextDue) hudTextTimer = HudTextInterval;
 
-        // 새 UI: 목표·연료·알림 글자는 꺼져 있고(HbAfterBuildUi), 인벤토리(화물 게이지·광물 칸)는 I 키로 열 때만 보인다.
+        // 목표·연료·알림 글자는 키트 HUD가 맡는다. 인벤토리(화물 게이지·광물 칸)는 I 키로 열 때만 보인다 (GameManager.UiBuild.cs).
         // 보이지 않는 글자는 만들지 않는다. 인벤토리가 막 열린 프레임에는 바로 새로 쓴다
         bool invShown = invRoot != null && invRoot.activeInHierarchy;
         bool invDue = hudTextDue || (invShown && !invShownLast);
@@ -191,5 +193,19 @@ public partial class GameManager
         // 오른쪽 위 알림 카드로 보낸다. 타이머는 그대로 돌린다 (시추 설비 알림이 이 값을 보고 차례를 기다린다, Drill.cs)
         feedbackTimer = 2.5f;
         HbUiKit.HomeboundUiBridge.Feedback(msg);
+    }
+
+    // NovaSayFirst(Story.cs)가 줄 맨 앞에 넣은 대사 조각과 그 머무는 시간. 같은 문자열 객체인지로 알아본다
+    // (맨 앞 조각이라 다음에 줄에서 꺼내지는 것이 이것이다. 그 사이 NovaSayNow가 같은 글을 띄워도 같은 대사라 해가 없다)
+    string novaFirstRef;
+    float novaFirstHold;
+
+    // 매 프레임 (Update 맨 앞): 맡긴 조각이 화면에 올랐으면 머무는 시간을 부른 쪽이 준 값으로 바꾼다.
+    // UpdateNova가 조각을 띄운 프레임의 다음 프레임 맨 앞에서 바뀌므로, 끝났는지 다시 보기 전에 바로잡힌다
+    void NovaFirstHoldTick()
+    {
+        if (novaFirstRef == null) return;
+        if (ReferenceEquals(novaCur, novaFirstRef)) { novaHold = novaFirstHold; novaFirstRef = null; }
+        else if (novaCur == null && novaQueue.Count == 0) novaFirstRef = null;   // ClearNova·NovaSayNow로 줄이 비었다: 맡긴 조각은 나오지 않는다
     }
 }

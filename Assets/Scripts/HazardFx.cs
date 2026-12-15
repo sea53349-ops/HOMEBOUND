@@ -54,12 +54,31 @@ public partial class GameManager
     // 첫 재해 카드 조정 값 (UpdateHazardIntroCard)
     public static float HazardIntroCardSecs = 3.5f;      // 카드가 떠 있는 최대 시간
     public static float HazardIntroCardY = 322f;         // 화면 가운데에서 위로 (경고 띠와 같은 자리: 접히면 띠가 이어받는다)
-    public static float HazardIntroDismissDelay = 0.4f;  // 뜨자마자 누른 키로 바로 닫히지 않게
+    public static float HazardIntroDismissDelay = 1.2f;  // 이만큼은 어떤 입력으로도 닫히지 않는다 (채굴하며 누르던 키로 읽기 전에 사라지지 않게). 마우스 클릭은 아예 닫는 입력이 아니다
     public static float HazardIntroDismissMove = 3f;     // 탐사선이 이만큼(m) 움직이면 닫는다
     public static float HazardIntroMoveDelay = 1.2f;     // 이동으로 닫는 것은 이만큼 보여 준 뒤부터 (달리던 중이면 읽기도 전에 사라지지 않게)
     BigNotice hazardIntroCard;
     float hazardIntroCardShownAt = -1f;
     Vector3 hazardIntroCardFrom;
+
+    // 눈보라 안개 속 경고 원 재질: 안개를 받지 않는 SkyFx 셰이더(더하기)에 경고 원 그림을 입힌다. 큐를 눈발·안개 띠보다 뒤로 미뤄 그 위에 그린다.
+    // 기본 재질(HbVfxSprite/Legacy 더하기)은 안개 농도 0.05에서 11m만 떨어져도 절반 가까이 묻혀 겹친 유성 원이 잘 안 보였다
+    Material hazardRingFogFree;
+    const float HazardFogFreeBoost = 1.6f;   // SkyFx는 색을 2배 하지 않아 원 색을 이만큼 더 밝게 준다 (Hazard.cs UpdateStrikes)
+
+    Material HazardRingFogFreeMat(Material baseMat)
+    {
+        if (hazardRingFogFree != null) return hazardRingFogFree;
+        if (!EnsureSkyFxShaders()) return null;
+        Texture tex = LoadVfxTexture(VfxHazardTex);
+        if (tex == null && baseMat != null) tex = baseMat.mainTexture;
+        if (tex == null) return null;
+        hazardRingFogFree = new Material(skyFxShader) { name = "HazardRingFogFree", mainTexture = tex };
+        hazardRingFogFree.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+        hazardRingFogFree.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One);
+        hazardRingFogFree.renderQueue = 3100;   // 눈발 입자(3000)·안개 띠(SkyFx 3020) 뒤에 그려 위에 얹힌다
+        return hazardRingFogFree;
+    }
 
     Material FxMat(string tex, string fallbackTex) => VfxAdditiveMat(tex, fallbackTex != null ? VfxAdditiveMat(fallbackTex, null) : null);
 
@@ -904,8 +923,10 @@ public partial class GameManager
         if (bigHidden) return;
         float shown = Time.time - hazardIntroCardShownAt;
         bool moved = probe != null && (probe.position - hazardIntroCardFrom).sqrMagnitude > HazardIntroDismissMove * HazardIntroDismissMove;
-        bool key = shown > HazardIntroDismissDelay && Input.anyKeyDown;
-        if (key || (shown > HazardIntroMoveDelay && moved)) DismissHazardIntroCard();
+        // 키보드 키만 닫는다: anyKeyDown은 마우스 버튼도 포함하므로 같은 프레임의 클릭은 빼고 본다 (채굴 클릭으로 닫히지 않게)
+        bool click = Input.GetMouseButtonDown(0) || Input.GetMouseButtonDown(1) || Input.GetMouseButtonDown(2);
+        bool key = shown > HazardIntroDismissDelay && Input.anyKeyDown && !click;
+        if (key || (shown > Mathf.Max(HazardIntroMoveDelay, HazardIntroDismissDelay) && moved)) DismissHazardIntroCard();
     }
 
     void DismissHazardIntroCard()

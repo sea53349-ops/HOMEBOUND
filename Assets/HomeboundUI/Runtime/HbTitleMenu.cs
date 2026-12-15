@@ -40,6 +40,10 @@ namespace HbUiKit
         public static string HintConfirm = "확인";
         /// <summary>버튼 묶음의 왼쪽 위치와 첫 버튼의 세로 위치(화면 위에서부터, 1080 기준).</summary>
         public static Vector2 Origin = new Vector2(106f, 432f);
+        /// <summary>
+        /// 키 안내 위에 한 줄로 적는 기록 (예: 무한 모드 최고 기록). 비우면 줄이 없습니다. Show 전에 정합니다.
+        /// </summary>
+        public static string Footnote;
 
         const float BtnW = 384f, BtnH = 70f, BtnGap = 14f;
 
@@ -118,6 +122,18 @@ namespace HbUiKit
                     cb.rt.anchoredPosition = new Vector2(baseX - 44f * (1f - k), y);
                     cb.panel.group.alpha = targetAlpha * k;
                 }, null, HbEase.OutCubic, 0.08f + i * 0.07f, cb);
+            }
+
+            // 기록 한 줄 (키 안내 위, 버튼 묶음과 같은 왼쪽 선). 금색 = '이 화면에서 자랑할 값'
+            if (!string.IsNullOrEmpty(Footnote))
+            {
+                // 여러 줄이면 위로 쌓는다 (아래 줄이 키 안내 위 72px에 오게). 줄마다 색을 다르게 하려면 리치 텍스트를 쓴다
+                int lines = 1;
+                for (int c = 0; c < Footnote.Length; c++) if (Footnote[c] == '\n') lines++;
+                float fh = lines * Mathf.Ceil(HbTheme.SizeSmall * 1.3f);
+                var fn = HbUI.Label("footnote", root, Footnote, HbTheme.SizeSmall, HbUI.A(HbTheme.Gold, 0.92f), TextAnchor.LowerLeft);
+                fn.lineSpacing = 1.05f;
+                HbUI.Place(fn.rectTransform, HbUI.BL, HbUI.BL, new Vector2(Origin.x, 76f), new Vector2(1000f, fh));
             }
 
             // 아래 키 안내

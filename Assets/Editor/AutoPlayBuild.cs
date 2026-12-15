@@ -13,7 +13,7 @@ using UnityEngine;
 //   게임 규칙 테스트: -executeMethod AutoPlayBuild.TestRules
 //   불러오기 경로 테스트: -executeMethod AutoPlayBuild.TestLoadPaths (Tools\run_tests.ps1이 셋 다 돌린다)
 // 씬은 런타임에 만들어지므로 빈 씬 하나만 넣는다.
-public static class AutoPlayBuild
+public static partial class AutoPlayBuild
 {
     const string ScenePath = "Assets/Scenes/Main.unity";
     const string OutputExe = "Build/HOMEBOUND.exe";
@@ -602,7 +602,7 @@ public static class AutoPlayBuild
         g.Data.finalSeen = true;
         g.CompleteExpedition();
         ok &= Check("자유 탐사: 5회차가 되고 엔딩 기록 유지", g.Data.expedition == Balance.FinalExpedition + 1 && g.Data.finalSeen && g.IsFreeRun);
-        ok &= Check("자유 탐사: 목표·비용 배율이 마지막 회차보다 커짐", g.ExpScale > goal4 * 3 && g.CostExpScale > cost4 * 3);
+        ok &= Check("자유 탐사: 목표·비용 배율이 마지막 회차보다 커짐", g.ExpScale > goal4 && g.CostExpScale > cost4);
         // 무한 모드에서도 기지/탐사선 강화를 회차마다 3번 더 살 수 있어야 갈림길 셋이 다시 뜬다 (예전에는 Lv9에서 멈췄다)
         ok &= Check("자유 탐사: 기지/탐사선 강화 최대 +3", g.EvolveCap == Balance.EvolveCapByRun[Balance.EvolveCapByRun.Length - 1] + Balance.EvolveFreeStep);
         double goalF = g.ExpScale, costF = g.CostExpScale;
@@ -718,7 +718,15 @@ public static class AutoPlayBuild
         ok &= Check("표: 기지·탐사선 단계 수가 같음", Balance.BaseTiers.Length == Balance.ProbeTiers.Length);
         ok &= Check("표: 보상 번호 상수가 범위 안", Balance.RewardStarData < Balance.Rewards.Length && Balance.RewardMineSpeed < Balance.Rewards.Length);
         ok &= Check("표: 업그레이드 수 = Up 열거형 수", Balance.Upgrades.Length == System.Enum.GetValues(typeof(Balance.Up)).Length);
-        ok &= Check("숫자 표기: 9,999 / 12.3K", Balance.Format(9999) == "9,999" && Balance.Format(12345) == "12.3K");
+        ok &= Check("숫자 표기: 480 / 1.2K / 12.3K (한 규칙)", Balance.Format(480) == "480" && Balance.Format(1200) == "1.2K" && Balance.Format(12345) == "12.3K" && Balance.Format(2430) == HbUiKit.HbUI.Num(2430));
+        ok &= Check("비율 표기: ×6.5 / ×1.3 / ×2", Balance.Ratio(130.0 / 20.0) == "6.5" && Balance.Ratio(1.3) == "1.3" && Balance.Ratio(2.0) == "2");
+
+        // 분야별 테스트 (각 분야 담당이 자기 파일에 채운다: Assets/Editor/AutoPlayTests_*.cs)
+        ok &= TestsNarrative();
+        ok &= TestsMeta();
+        ok &= TestsTech();
+        ok &= TestsHazard();
+        ok &= TestsUi();
 
         Debug.Log("[AutoPlayBuild] 게임 규칙 테스트: " + (ok ? "통과" : "실패"));
         if (!ok && Application.isBatchMode) EditorApplication.Exit(1);

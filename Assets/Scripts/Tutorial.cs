@@ -24,7 +24,7 @@ public partial class GameManager
     // 새 UI 쪽 같은 대사는 HbInput.cs HbTutorialNova 에 있다 (두 곳을 함께 고친다)
     static readonly string[] TutorialNova =
     {
-        "몸부터 풀어 봐요, WASD로 걸어 보세요. 방향은 당신이 정하는 거예요.",
+        "몸부터 풀어 봐요. 어디로 갈지는 WASD로 당신이 정해요.",
         "지도는 대충이라 정확한 자리는 스캔해야 보여요. E를 누르면 펄스가 퍼지면서 매장지가 드러나요.",
         "지도대로 있네요. 누가 보냈든 우리 은인이에요." + NovaNext + "광물 가까이 가서 좌클릭을 누르고 있으면 캐요. 캔 건 화물칸에 쌓여요.",
         "화물칸에 광석 다섯 개가 모이면 행성 중앙, 착륙 지점에서 B. 거기에 기지를 세워요.",
@@ -36,7 +36,7 @@ public partial class GameManager
     const string TutorialEndNova = "좋아요, 연료가 100%까지 차면 집에 가요. 지구까지, 같이 가요.";
     // '신호'는 엔딩에서 하모니 호의 신호탑을 가리키는 말이라 여기서는 '통신'이라 부른다.
     // 거리는 착륙 지점(BaseOrigin)에서 재고, 기지를 세우기 전(0~2단계)에도 뜨므로 '기지' 대신 '착륙 지점'이라 부른다
-    const string TutorialFarNova = "잠깐만요, 거기까지는 아직 통신이 약해요. 착륙 지점 근처로 돌아와 주세요, 튜토리얼이 끝나면 마음껏 가도 돼요.";
+    const string TutorialFarNova = "잠깐만요, 거기까지는 아직 통신이 약해요. 착륙 지점 근처로 돌아와 주세요." + NovaNext + "튜토리얼이 끝나면 마음껏 가도 돼요.";
     const float TutFarDist = 40f;     // 기지(착륙 지점)에서 이 거리를 넘으면 노바가 말린다
     const float TutNearDist = 28f;    // 이 거리 안으로 돌아오면 다시 말릴 수 있게 된다
     bool tutFarWarned;
@@ -257,22 +257,44 @@ public partial class GameManager
             : "기지를 바라보고 제출";
     }
 
+    // 첫머리를 "지도에 있던 다음 행성"으로: 오프닝에서 받은 광물 지도(행성 네 곳)를 따라 집에 간다는 흐름을 잇는다.
+    // 어떻게 가는지(키)는 큰 카드가 말한다. 노바는 왜 가는지만 말한다 (같은 안내를 두 번 하지 않는다)
+    const string HopNova = "지도에 있던 다음 행성이 열렸어요. 이 행성 광석만으론 지구까지 연료가 모자라요.";
+    const float HopCardDelay = 2.5f;   // 노바가 '다음 행성' 대사를 시작하고 큰 카드가 뜨기까지
+    float hopWait, hopCardIn = -1f;
+
+    // 첫 탐사에서 두 번째 행성이 열렸고 '다음 행성' 안내가 아직 안 나왔다 (Reward.cs EvolveMomentHolding)
+    bool HopHintWaiting => !state.Data.hopHintShown && state.Data.expedition == 1 && state.IsPlanetUnlocked(1);
+
     // 1회차에 두 번째 행성이 열리면 한 번만: 1·2·3·4 키로 행성을 바로 넘어간다는 것을 알려 준다
+    // 강화 순간에 몰리지 않게(갈림길 카드 2장 + 반응 2줄 + 행성 대사 + 큰 카드), 갈림길을 다 고르고 반응 대사가 끝나
+    // 노바가 잠깐 조용해진 뒤 대사를, 그 HopCardDelay초 뒤 큰 카드를 띄운다 (Reward.cs 강화 순간의 차례)
     void UpdateHopHint()
     {
         if (hopText == null) return;
         UpdateBigNotice(Time.deltaTime);   // 가운데 큰 안내: 한 번에 하나씩, 창·배너가 떠 있으면 기다린다 (아래)
+        UpdateEvolveNova(Time.deltaTime);  // 강화 순간 노바 대사 (Reward.cs)
         var d = state.Data;
-        if (!d.hopHintShown && d.expedition == 1 && state.IsPlanetUnlocked(1))
+        if (hopCardIn >= 0f)
         {
+            hopCardIn -= Time.deltaTime;
+            if (hopCardIn < 0f)
+            {
+                string gold = "<color=" + TcGold + ">", end = "</color>";
+                ShowBigNoticeKit("다른 행성으로 가려면",
+                    "탐사선 앞에서 " + KeyBold(KeyInteract, "F", "", "", gold + "<b>", "</b>" + end) + ", 그다음 " + gold + "<b>1 2 3 4</b>" + end,
+                    "열린 행성을 고르면 바로 이동합니다. 다른 행성에 남은 연료를 모으러 가세요", 0, 9f);
+            }
+            return;
+        }
+        if (HopHintWaiting)
+        {
+            hopWait += Time.deltaTime;
+            if (hopWait < EvolveNovaMaxWait && (EvolveForksBusy || evolveNovaPending != null || novaQuietT < EvolveNovaGap)) return;
             d.hopHintShown = true;
-            // 첫머리를 "지도에 있던 다음 행성"으로: 오프닝에서 받은 광물 지도(행성 네 곳)를 따라 집에 간다는 흐름을 잇는다
-            // 어떻게 가는지(키)는 큰 카드가 말한다. 노바는 왜 가는지만 말한다 (같은 안내를 두 번 하지 않는다)
-            NovaEnqueue("지도에 있던 다음 행성이 열렸어요. 이 행성 광석만으론 지구까지 연료가 모자라요.");
-            string gold = "<color=" + TcGold + ">", end = "</color>";
-            ShowBigNoticeKit("다른 행성으로 가려면",
-                "탐사선 앞에서 " + KeyBold(KeyInteract, "F", "", "", gold + "<b>", "</b>" + end) + ", 그다음 " + gold + "<b>1 2 3 4</b>" + end,
-                "열린 행성을 고르면 바로 이동합니다. 다른 행성에 남은 연료를 모으러 가세요", 0, 9f);
+            hopWait = 0f;
+            NovaEnqueue(HopNova);
+            hopCardIn = HopCardDelay;
         }
         else if (!d.droneHintShown && state.HasDrone)
         {
@@ -280,6 +302,9 @@ public partial class GameManager
             ShowBigNoticeKit("드론 구매",
                 "기지 밖에서 " + KeyBold(KeyInteract, "F", "를", "를", "<color=" + TcGold + "><b>", "</b></color>") + " 누르면 드론이 화물을 기지 창고로 날라 줍니다",
                 null, 0, 12f);
+            // 쓰는 법은 카드가 말하고, 노바는 반응만 한다 (NovaLines 10번. 예전에는 조건이 늘 거짓이라 나오지 않던 대사)
+            var said = d.novaSaid;
+            if (said != null && said.Length > NovaDroneLine && !said[NovaDroneLine]) { said[NovaDroneLine] = true; NovaEnqueue(NovaLines[NovaDroneLine]); }
         }
         else if (!d.areaHintShown && state.IsOpenInRun((int)Balance.Up.Signal))
         {
@@ -568,7 +593,10 @@ public partial class GameManager
             tutBg.gameObject.SetActive(false);
             tutText.gameObject.SetActive(false);
         }
-        HbTutCardSync(step);   // 새 UI: 안내 카드를 세이브의 단계에 맞춘다 (HbStaging.cs)
+        // 새 UI: 안내 카드를 세이브의 단계에 맞춘다 (HbStaging.cs).
+        // 첫 단계 카드는 노바의 첫 대사(광물 지도 설명 두 줄)가 끝나고 '몸부터 풀어 봐요'를 꺼낼 때 함께 띄운다.
+        // 화면이 밝아지는 순간 '수신' 알림 + 카드 + 말풍선 세 줄이 한꺼번에 몰리지 않게 한다 (0:17)
+        if (step > 0 || (d.novaSaid != null && d.novaSaid.Length > 0 && d.novaSaid[0] && tutNovaPending == null)) HbTutCardSync(step);
     }
 
     // 튜토리얼을 마쳤거나 건너뛴 뒤 한 번, 귀환 목표를 '집으로 가는 길'로 크게 알린다.

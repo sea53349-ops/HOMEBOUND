@@ -6,6 +6,8 @@ namespace HbUiKit
 {
     /// <summary>
     /// NOVA 대사 말풍선. 화면 왼쪽 아래(화물 위)에 뜨고, 글자 수에 맞춰 높이가 정해집니다.
+    /// 가운데 창(강화·연구, HbHud.SetCenterWindow)이 떠 있으면 창 왼쪽 바깥으로 옮겨 초상화를 위에 얹은 세로 모양이 되고,
+    /// 바깥 자리가 DockMinW보다 좁으면 창이 닫힐 때까지 말풍선을 숨기고 대사를 멈춰 둡니다 (목록·설명을 가리지 않게).
     /// 예: HbDialogue.Say("NOVA", "얼음 행성 항로가 열렸어요.");
     /// 여러 줄을 연달아 부르면 순서대로 보여 줍니다.
     /// 표정을 바꿔 말하려면: HbDialogue.SayMood("NOVA", "더 넣을 데가 없다니까요.", HbMood.Smug);
@@ -29,6 +31,10 @@ namespace HbUiKit
         public static bool IsBusy { get { return (active && Alive) || queue.Count > 0; } }
 
         const float W = 600f, PortraitSize = 80f, PanelX = 92f, TextPad = 18f;
+        // 창 바깥에 둘 때의 폭: 이보다 좁으면 본문이 한 줄에 열 글자도 안 들어가 숨긴다. 넓어도 DockMaxW까지만
+        const float DockMinW = 240f, DockMaxW = 480f;
+        static float layoutRoom = -2f;   // 지금 배치의 기준 (-1 보통 자리, 0 숨김, 그 밖은 창 바깥 폭)
+        static Vector2 basePos;          // 지금 배치의 말풍선 자리 (왼쪽 아래 기준)
 
         struct Line
         {
@@ -56,6 +62,7 @@ namespace HbUiKit
             queue.Clear();
             active = false; typing = false; closing = false;
             rt = HbUI.Rect("dialogue", layer);
+            layoutRoom = -2f;
             HbUI.Place(rt, HbUI.BL, HbUI.BL, new Vector2(HbTheme.Margin, HbTheme.Margin + 84f + 16f), new Vector2(W, PortraitSize));
             group = rt.gameObject.AddComponent<CanvasGroup>();
             group.alpha = 0f;
@@ -156,23 +163,51 @@ namespace HbUiKit
             more.enabled = false;
 
             // 전체 문장으로 높이를 먼저 정해 두어, 타자 중에 줄이 밀리지 않게 합니다.
-            bodyText.text = full;
-            float bodyW = W - PanelX - 2f * TextPad;
-            float bodyH = Mathf.Max(28f, Mathf.Ceil(bodyText.preferredHeight));
-            bodyText.rectTransform.sizeDelta = new Vector2(bodyW, bodyH);
-            float h = Mathf.Max(PortraitSize, 38f + bodyH + 18f);
-            panel.rt.sizeDelta = new Vector2(W - PanelX, h);
+            Layout();
             Refresh();
 
             HbUI.Punch(portraitRt, 0.14f, 0.3f);
             if (!wasActive)
             {
-                HbUI.Fade(group, 1f, 0.22f);
+                HbUI.Fade(group, layoutRoom == 0f ? 0f : 1f, 0.22f);
                 HbTween.KillOwner(rt);
-                float baseY = HbTheme.Margin + 84f + 16f;
-                HbTween.Run(0.28f, k => rt.anchoredPosition = new Vector2(HbTheme.Margin - 24f * (1f - k), baseY),
+                Vector2 to = basePos;
+                HbTween.Run(0.28f, k => rt.anchoredPosition = new Vector2(to.x - 24f * (1f - k), to.y),
                     null, HbEase.OutCubic, 0f, rt);
             }
+        }
+
+        // 가운데 창 바깥 폭: -1 창 없음(보통 자리), 0 자리가 모자라 숨김, 그 밖은 말풍선 폭
+        static float WantRoom()
+        {
+            float room = HbHud.SideRoom;
+            if (room < 0f) return -1f;
+            return room >= DockMinW ? Mathf.Min(room, DockMaxW) : 0f;
+        }
+
+        // 지금 대사(full)와 자리에 맞춰 말풍선 크기·초상화·자리를 정한다.
+        //   보통: 화물 패널 위, 초상화 왼쪽 + 말풍선 오른쪽
+        //   창 바깥: 화면 왼쪽 아래 구석, 말풍선 위에 초상화 (가로가 좁은 자리라 세로로 쌓는다)
+        static void Layout()
+        {
+            float room = WantRoom();
+            layoutRoom = room;
+            bool dock = room > 0f;
+            float panelW = dock ? room : W - PanelX;
+            float bodyW = panelW - 2f * TextPad;
+            string shownText = bodyText.text;
+            bodyText.text = full;
+            bodyText.rectTransform.sizeDelta = new Vector2(bodyW, 30f);
+            float bodyH = Mathf.Max(28f, Mathf.Ceil(bodyText.preferredHeight));
+            bodyText.text = shownText;
+            bodyText.rectTransform.sizeDelta = new Vector2(bodyW, bodyH);
+            float h = Mathf.Max(dock ? 0f : PortraitSize, 38f + bodyH + 18f);
+            panel.rt.sizeDelta = new Vector2(panelW, h);
+            panel.rt.anchoredPosition = dock ? Vector2.zero : new Vector2(PanelX, 0f);
+            float half = PortraitSize * 0.5f;
+            portraitRt.anchoredPosition = dock ? new Vector2(half, h + 8f + half) : new Vector2(half, half);
+            rt.sizeDelta = dock ? new Vector2(panelW, h + 8f + PortraitSize) : new Vector2(W, PortraitSize);
+            basePos = dock ? new Vector2(HbTheme.Margin, HbTheme.Margin) : new Vector2(HbTheme.Margin, HbTheme.Margin + 84f + 16f);
         }
 
         static void Close()
@@ -207,6 +242,19 @@ namespace HbUiKit
                 return;
             }
             if (closing) return;
+
+            // 가운데 창이 열리거나 닫혔다: 자리를 다시 잡고, 자리가 모자라면 숨긴 채 대사를 멈춰 둔다
+            float want = WantRoom();
+            if (Mathf.Abs(want - layoutRoom) > 0.5f)
+            {
+                bool wasHidden = layoutRoom == 0f;
+                Layout();
+                HbTween.KillOwner(rt);
+                rt.anchoredPosition = basePos;
+                if (layoutRoom == 0f) HbUI.Fade(group, 0f, 0.15f);
+                else if (wasHidden) HbUI.Fade(group, 1f, 0.22f);
+            }
+            if (layoutRoom == 0f) return;
 
 #if ENABLE_LEGACY_INPUT_MANAGER
             if (AdvanceKey != KeyCode.None && Input.GetKeyDown(AdvanceKey)) Skip();
@@ -248,6 +296,7 @@ namespace HbUiKit
             portrait = null; more = null; nameText = null; bodyText = null;
             full = ""; shown = 0; typeAcc = 0f; holdLeft = 0f; typeSfxCount = 0;
             active = false; typing = false; closing = false;
+            layoutRoom = -2f;
             DefaultPortrait = null;
         }
     }

@@ -6,15 +6,10 @@ using HbUiKit;
 // 새 UI 키트(Assets/HomeboundUI)와 게임을 잇는 자리.
 //  - 다리 스크립트(HomeboundUiBridge.cs)는 별도 클래스라 GameManager의 private 값을 볼 수 없다.
 //    여기의 Hb... 함수·프로퍼티가 그 값을 읽기 전용으로 내준다 (게임 규칙과 세이브는 건드리지 않는다).
-//  - 예전 UI 분기(UseNewUi == false 경로)는 2026-12-15에 지웠다. 원문은 Backup_Code/옛UI_2026-12-15/.
+//  - 화면은 키트 UI 하나뿐이다. 예전 UI 분기(UseNewUi 스위치)는 커밋 7360332에서, 만든 뒤 끄던 옛 HUD 조각
+//    (왼쪽 위 정보 상자·목표 글자·위쪽 알림 글자·연료 줄)은 그 다음 커밋에서 지웠다. 지우기 전 원문은 커밋 93d089b·7360332에 있다.
 public partial class GameManager
 {
-    // 새 UI 전체 스위치. 게임을 켜기 전에 정한다 (실행 중에 바꾸는 값이 아니다).
-    //  true : 키트 HUD·알림·말풍선·타이틀 메뉴·이동 띠를 쓰고, 그것이 대신하는 옛 UI 조각을 끈다
-    //  false: 다리를 만들지 않는다. 예전 UI만 보인다
-    // 상수로 고정했다: 실행 중에 바꾸는 곳이 없고, 옛 UI 경로가 섞여 켜지는 일을 컴파일 단계에서 막는다 (2026-12-15)
-    public const bool UseNewUi = true;
-
     internal static GameManager Hb;   // 다리가 읽는 게임 본체 (Awake에서 넣는다)
 
     // 원본 UI가 붙는 캔버스 (BuildUI에서 넣는다). 키트가 캔버스를 여러 개 만들기 때문에
@@ -24,30 +19,13 @@ public partial class GameManager
     // 타이틀의 옛 버튼 묶음·안내 문구·버전 글자 (TitleScreen.cs에서 넣는다). 새 UI에서는 끈다
     GameObject hbTitleMenuGo, hbTitleHelpGo, hbTitleVerGo;
 
-    // ---------- 시작: 옛 HUD 조각 끄기 + 다리 만들기 ----------
+    // ---------- 시작: 다리 만들기 ----------
 
     // BuildUI·BuildMenus가 끝난 뒤 한 번 (Awake)
     void HbAfterBuildUi()
     {
-
-        // 새 HUD가 대신하는 조각만 끈다. hud 루트는 강화 창·이동 목록·조준점·채굴 고리·재해 띠·튜토리얼의 부모라 그대로 둔다.
-        // 아래 오브젝트는 게임 코드가 다시 켜지 않는다 (글자·색만 바꾼다). StageText() 호출은 단계 상승 소리 때문에 그대로 돈다.
-        HbOff(hudBg);                                  // 왼쪽 위 정보 상자
-        HbOff(stageText);                              // 단계·목표 글자
-        HbOff(feedbackBg); HbOff(feedbackText);        // 위쪽 알림 글자 (ShowFeedback이 알림 카드로 보낸다)
-        HbOff(fuelLabel); HbOff(fuelPctText);          // 연료 줄
-        HbOff(fuelRowLabel); HbOff(fuelRowPct);
-        if (fuelFill != null && fuelFill.parent != null) fuelFill.parent.gameObject.SetActive(false);
-        var fuelRowBg = hud.transform.Find("FuelRowBg");
-        if (fuelRowBg != null) fuelRowBg.gameObject.SetActive(false);
-
-        // 인벤토리(화물 게이지 + 광물 칸): 늘 보이던 정보는 새 HUD가 맡는다. I 키로 여는 창으로는 남긴다.
-        // 왼쪽 아래는 새 화물 패널과 말풍선 자리라, 그 위(왼쪽 가운데)로 올린다.
-        if (invRoot != null)
-        {
-            invRoot.SetActive(false);
-            invRoot.GetComponent<RectTransform>().anchoredPosition = new Vector2(16f, 284f);
-        }
+        // 키트 HUD가 대신하는 옛 조각(정보 상자·목표·알림·연료 줄)은 BuildUI가 아예 만들지 않는다.
+        // 인벤토리(I 키 창)는 BuildUI가 닫힌 채로, 키트 화물 패널을 피한 자리에 만든다 (GameManager.UiBuild.cs)
 
         // 남기는 옛 UI 가운데 새 HUD와 겹치는 것은 위치만 옮긴다
         //  - 튜토리얼 카드: 위 중앙의 연료 막대(바닥 98) 아래로
@@ -80,9 +58,11 @@ public partial class GameManager
         new Color32(110, 190, 255, 255),  // 스캔: 하늘
     };
     static readonly Color RelicAccent = new Color32(176, 120, 255, 255);   // 유물: 보라
-    static readonly string[] RelicArtKey = { "foresight", "supply", "expansion" };   // Balance.RelicNames 순서
+    static readonly string[] RelicArtKey = { "foresight", "supply", "expansion", "aegis", "twinpath", "shortcut", "datacore", "overload" };   // 그림 파일이 없으면 HbChoice가 보라 그라데이션   // Balance.RelicNames 순서
     static readonly string[] ResearchArtKey = { "mining", "refining", "drilling", "cargo", "landing" };   // Balance.Perks 순서
     static readonly Color ResearchAccent = new Color32(110, 120, 255, 255);   // 연구: 남보라 (유물 보라와 구분)
+    // 연구 그림 (연구 창 줄 왼쪽 칸, 회차 보상 카드). 연구가 늘어 키가 없으면 null = 연구 색 칸
+    public static string HbResearchArt(int k) => k >= 0 && k < ResearchArtKey.Length ? "Art/UI/Cards/research_" + ResearchArtKey[k] + ".png" : null;
     string HbChoiceArt(string heading, ref HbChoiceCard card)
     {
         // 회차 보상: 유물 카드는 relic_<이름>.png + 보라 테두리, 연구 카드는 research_<이름>.png + 남보라 테두리
@@ -106,11 +86,6 @@ public partial class GameManager
         for (int i = 0; i < all.Length; i++)
             if (all[i].title == card.title) return "Art/UI/Cards/card_" + ForkArtKey[k] + "_" + (i + 1) + ".png";
         return null;
-    }
-
-    static void HbOff(Component c)
-    {
-        if (c != null) c.gameObject.SetActive(false);
     }
 
     // 세이브를 불러온 직후, 새 게임 직후, 다음 회차 출발 직후: HUD를 조용히 새로 그린다
@@ -143,12 +118,34 @@ public partial class GameManager
         }
         if (filled > 1) note = "세이브 " + filled + "칸 · 불러올 칸을 고릅니다";
         ClearUiSelection();   // 꺼 둔 옛 버튼이 선택된 채로 남지 않게
+        HbTitleMenu.Footnote = HbEndlessRecordRich();   // 무한 모드 최고 기록 두 줄 (기록이 없으면 줄이 없다)
         HomeboundUiBridge.ShowTitle(filled > 0, note,
             () => OpenSlotPicker(SlotMode.Continue),
             () => OpenSlotPicker(SlotMode.NewGame),
             OpenSettingsPanel,
             () => HbAchievements.Show(),   // 도전 과제 목록 (Achievements.cs). 닫으면 위 조건으로 타이틀 메뉴가 다시 뜬다
             QuitGame);
+    }
+
+    // 무한 모드 최고 기록 (두 줄, RunEnd.Records.cs EndlessRecordSummary, 메타 담당이 채운다). 기록이 없거나 읽다 실패하면 null = 표시 안 함.
+    // 타이틀(HbTitleMenu.Footnote)과 연구 창(Prestige.cs) 두 곳이 같은 글을 쓴다
+    internal string HbEndlessRecordLine()
+    {
+        string s;
+        try { s = EndlessRecordSummary(); }
+        catch (System.Exception e) { GameLog.Write("무한 모드 기록 읽기 실패: " + e.Message); return null; }
+        return string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+    }
+
+    // 기록 두 줄을 화면용으로: 1줄(기록) 금색, 2줄(목표 n/7 · 다음) 흐린 글자. 없으면 null
+    internal string HbEndlessRecordRich()
+    {
+        string s = HbEndlessRecordLine();
+        if (s == null) return null;
+        string[] parts = s.Split('\n');
+        string r = "<color=" + TcGold + ">" + parts[0].Trim() + "</color>";
+        for (int i = 1; i < parts.Length; i++) if (parts[i].Trim().Length > 0) r += "\n<color=" + TcDim + ">" + parts[i].Trim() + "</color>";
+        return r;
     }
 
     void HbTitleHide()
@@ -253,8 +250,21 @@ public partial class GameManager
 
     // 알림·노바 대사 층(HbHud 덧층)을 올릴 그리기 순서. 0이면 HUD 순서 그대로.
     //   강화 창(950) 위, 갈림길·오프라인 보상 카드 위. 일시정지·설정은 그대로 둔다(메뉴 위에 대사가 뜨지 않게)
+    //   연구 창(원본 캔버스, 순서 0)도 그 위로: 예전에는 HUD 순서(-10) 그대로라 연구 창을 연 동안 대사·알림이 창 밑에 깔려 보이지 않았다
     internal int HbOverlayLift => hbBuildShown ? 960
-                                : (HbChoice.IsVisible || HbIdle.IsVisible) && !paused && !HbSettings.IsVisible ? HbTheme.MenuSortingOrder + 18 : 0;
+                                : (HbChoice.IsVisible || HbIdle.IsVisible) && !paused && !HbSettings.IsVisible ? HbTheme.MenuSortingOrder + 18
+                                : HbResearchOnTop ? HbTheme.MenuSortingOrder + 18 : 0;
+
+    // 연구 창이 맨 위에 떠 있는가 (회차 기록·보상 카드·갈림길이 그 위에 있지 않다)
+    bool HbResearchOnTop => expeditionOpen && expeditionPanel != null && expeditionPanel.activeSelf && !paused && !HbSettings.IsVisible
+                            && !KitModalUp && !forkOpen && !HbChoice.IsVisible && !HbIdle.IsVisible;
+
+    // 가운데 창의 폭(화면 픽셀). 0이면 없음. 다리가 HbHud.SetCenterWindow로 넘겨, 노바 말풍선과 알림이 창 바깥에 뜨게 한다
+    //   강화 창: 세로 1080 기준 캔버스(matchWidthOrHeight 1)에서 BuildW → 화면 픽셀은 × Screen.height / 1080
+    //   연구 창: 원본 캔버스(키트와 같은 0.5 기준)에서 ExpW → × 캔버스 배율
+    internal float HbCenterWindowPx => hbBuildShown ? BuildW * Screen.height / 1080f
+                                     : HbResearchOnTop ? ExpW * (uiCanvas != null && uiCanvas.scaleFactor > 0.01f ? uiCanvas.scaleFactor : 1f)
+                                     : 0f;
 
     // 기지·탐사선 앞에서 상호작용 키가 지금 하는 일 (Tutorial.cs UpdateInteractPrompt가 정한다). 없으면 null.
     // 새 UI에서는 커서 옆 옛 안내 대신 키트의 아래 가운데 행동 안내로 띄운다 (HomeboundUiBridge.PushPrompts)
@@ -274,15 +284,8 @@ public partial class GameManager
     internal static string TcBad => ThemeHex(HbTheme.Danger);
     internal static string TcAccent => ThemeHex(HbTheme.Accent);
 
-    // 화면에 적는 광물·비용 숫자. 1,000 이상은 모두 K/M/B… 로 줄여, 같은 줄에 "2,390"과 "2.5M"이 섞이지 않게 한다.
-    // 1만 이상은 Balance.Format과 같은 글자, 1천~1만은 같은 규칙으로 "2.39K"
-    internal static string HbNum(double v)
-    {
-        v = System.Math.Round(v);
-        double a = System.Math.Abs(v);
-        if (a >= 1000 && a < 10000) return (v / 1000).ToString("0.##") + "K";
-        return Balance.Format(v);
-    }
+    // 화면에 적는 광물·비용 숫자: Balance.Format(= 키트 HbUI.Num)과 같은 함수다. 예전 이름을 쓰는 곳을 위해 남겨 둔다
+    internal static string HbNum(double v) => Balance.Format(v);
 
     // 알림 종류를 부르는 쪽이 정한다 (문구 낱말로 짐작하지 않는다). caption이 없으면 종류의 기본 제목(알림·확인·보상)
     void ShowFeedbackAs(string msg, HbToastKind kind, string caption = null)

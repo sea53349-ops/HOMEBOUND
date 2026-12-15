@@ -97,6 +97,7 @@ public partial class GameManager
         hbUpStamp = -1;                           // 강화 창
         HbBuildRebuild();                         // 전체 화면 강화 창 (HbUpgradeBuild.cs)
         RebuildTravelPanel();                     // 행성 이동 목록 (TravelPanel.cs)
+        HbResearchRebuild();                      // 연구 창 (Prestige.cs): 예전에는 처음 만든 글자 크기 그대로 남았다
         if (HbPause.IsVisible) hbPauseTableDirty = true;   // 일시정지 화면은 설정을 닫고 돌아올 때 다시 그린다 (HbInput.cs HbPauseTableRefresh)
         HomeboundUiBridge.OnThemeChanged();
     }
@@ -267,7 +268,7 @@ public partial class GameManager
                 if (extra != null) extra = "<color=" + TcGood + ">효과  " + extra + "</color>";
                 if (state.IsOverGoal(i))
                     extra = (extra != null ? extra + "  ·  " : "") + "<color=" + TcWarn + ">목표 초과: 비용 ×"
-                          + Balance.Format(System.Math.Pow(Balance.OverGoalCostMul, lvl - goal + 1)) + "</color>";
+                          + Balance.Ratio(System.Math.Pow(Balance.OverGoalCostMul, lvl - goal + 1)) + "</color>";
                 if (state.NeedsUpper(i))
                     extra = (extra != null ? extra + "  ·  " : "") + "<color=" + TcGold + ">" + Balance.OreName[state.UpperOre(i)] + " "
                           + Balance.UpperAmount + "개 추가 필요</color>";

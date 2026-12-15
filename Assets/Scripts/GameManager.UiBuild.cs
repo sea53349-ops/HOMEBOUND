@@ -32,27 +32,20 @@ public partial class GameManager
         Stretch(hud.GetComponent<RectTransform>());
         var H = hud.transform;
 
-        // 좌상단 HUD: 목표(가장 크게) → 화물 → 창고(흐리게) → 행성 이동
-        // 얇은 테두리 틀(16px). 글자는 틀 안쪽 여백 HudPad 안에만 놓는다.
-        const float HudX = 16f, HudW = 580f, HudH = 168f, HudPad = 20f;   // 내용에 맞춰 바닥 여백을 줄였다
+        // 왼쪽 위 정보 상자·목표 글자·연료 줄·위쪽 알림 글자는 만들지 않는다: 키트 HUD가 맡는다 (지우기 전 원문: 커밋 7360332)
+        // 인벤토리 창의 글자 기준선 (틀 안쪽 여백 HudPad)
+        const float HudX = 16f, HudW = 580f, HudPad = 20f;
         const float TX = HudX + HudPad, TW = HudW - HudPad * 2f;
-        hudBg = MakePanel(H, new Vector2(HudX, -16), new Vector2(HudW, HudH), new Vector2(0, 1));
-        hudBg.raycastTarget = false;
-        if (hudBg.sprite == null) hudBg.color = new Color(0.02f, 0.04f, 0.08f, 0.65f);
 
-        // 목표는 최대 3줄. 길면 글자를 줄여서 틀 밖으로 나가지 않게 한다.
-        stageText = MakeText(H, 22, TextAnchor.UpperLeft);
-        Place(stageText.rectTransform, new Vector2(TX, -30), new Vector2(TW, 74), new Vector2(0, 1));
-        stageText.lineSpacing = 1.05f;
-        FitText(stageText, 14);
-
-        // 인벤토리는 처음부터 보이고, I 키로 숨기고 다시 켠다. 아래 요소는 모두 invRoot 밑에 둔다
+        // 인벤토리: I 키로 여닫는 창 (Tutorial.cs). 처음에는 닫혀 있다. 아래 요소는 모두 invRoot 밑에 둔다.
+        // 왼쪽 아래는 키트 화물 패널과 말풍선 자리라 그 위(왼쪽 가운데)로 올려 둔다
         invRoot = new GameObject("Inventory", typeof(RectTransform));
         invRoot.transform.SetParent(H, false);
         var invRt = invRoot.GetComponent<RectTransform>();
         invRt.anchorMin = Vector2.zero;
         invRt.anchorMax = Vector2.one;
         invRt.offsetMin = invRt.offsetMax = Vector2.zero;
+        invRt.anchoredPosition = new Vector2(16f, 284f);
         var invH = invRoot.transform;
         // 왼쪽 아래 인벤토리: 화물 게이지 + 창고 광물. 지금 가진(창고에 1개 이상) 광물은 크게, 나머지는 작게 보인다
         const float InvX = 16f, InvW = 580f, InvH = 230f;
@@ -71,9 +64,7 @@ public partial class GameManager
         cargoText = MakeText(invH, 18, TextAnchor.MiddleLeft);
         Place(cargoText.rectTransform, new Vector2(TX, InvTop - 70f), new Vector2(TW, 30), new Vector2(0, 0));
         FitText(cargoText, 13);
-
-        warehouseText = MakeText(invH, 18, TextAnchor.UpperLeft);
-        warehouseText.gameObject.SetActive(false);   // 창고는 아래 인벤토리 칸으로 보여 준다
+        // 창고는 아래 인벤토리 칸으로 보여 준다 (예전 창고 글자는 만들지 않는다)
 
         const float OreIconSmall = 34f;
         float oreStep = TW / Balance.OreName.Length;
@@ -109,20 +100,7 @@ public partial class GameManager
             Place(oreWhText[k].rectTransform, new Vector2(x, oreRowY - 44f), new Vector2(oreStep - 6f, 22f), new Vector2(0, 0));
         }
 
-        invRoot.SetActive(true);   // 처음부터 왼쪽 아래에 보인다 (I 키로 숨기고 다시 켠다)
-
-        // 행성 이동 목록: 열린 행성은 밝게, 현재 행성은 강조, 잠긴 행성은 흐리게
-        travelText = MakeText(H, 18, TextAnchor.UpperLeft);
-        travelText.gameObject.SetActive(false);   // 이동 목록은 행성 칩으로 보여 준다 (PlayUI.cs)
-
-        BuildFuelGauge(H, TX, -110f, TW);
-        BuildFuelRowText(H, TX, -110f, TW);   // 연료 글자 (PlayUI.cs)   // 스토리: 지구로 돌아갈 연료 (Story.cs)
-
-        // 상단 중앙: 피드백 메시지 (잠깐만 뜬다). 배경 폭은 글자 길이에 맞춘다. 배경이 있으므로 글자 외곽선은 쓰지 않는다
-        feedbackBg = MakePanel(H, new Vector2(0, -16), new Vector2(400, 40), new Vector2(0.5f, 1));
-        feedbackText = MakeText(H, 19, TextAnchor.MiddleCenter);
-        Place(feedbackText.rectTransform, new Vector2(0, -16), new Vector2(900, 40), new Vector2(0.5f, 1));
-        AddSoftShadow(feedbackText);
+        invRoot.SetActive(false);   // I 키로 열 때만 보인다 (늘 보이는 화물·광물 정보는 키트 HUD가 맡는다)
 
         // 조준점: 코드로 그린 십자(가운데 점 + 짧은 네 갈래, 검은 테두리). 밝은 눈밭에서도 보인다.
         // 캘 수 있는 광물이 손 닿는 거리에 있으면 금색으로 바뀌며 살짝 커진다 (UpdateCrosshair)

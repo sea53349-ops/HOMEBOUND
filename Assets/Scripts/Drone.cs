@@ -9,8 +9,10 @@ using UnityEngine;
 // 출발·기지 도착·귀환 순간에 빛이 번쩍인다.
 // 재해 경고가 뜬 순간부터 끝날 때까지 드론이 뜨지 못한다 (경고를 보고 F 한 번으로 피해를 0으로 만들던 것을 막는다):
 // 화물이 쌓이면 경고 전에 미리 보내 두거나, 기지로 돌아가거나, 피해 가며 버텨야 한다. 이미 날고 있는 드론은 화물을 무사히 기지에 내리지만,
-// 재해(경고~진행) 중에 기지에 닿으면 그대로 기지에 머물다가 재해가 끝난 뒤 돌아온다. 머무는 동안 재사용 시계가 멈춘다:
+// 재해(경고~진행) 중에 기지에 닿으면 그대로 기지에 머물다가 재해가 끝난 뒤 돌아온다. 머무는 동안 재사용 시계가 멈추고,
+// 대기가 끝나면 머문 시간만큼 재사용 대기가 늘어난다(Balance.DroneShelterExtra, 상한 30초):
 // '경고 직전에 보낸다'는 화물을 지키는 대신 재해 뒤 한동안 드론을 못 쓰는 선택이 된다.
+// 기지에 머무는 중에 이륙하면 그 자리에서 대기를 끝낸다 (대가를 매기고 드론을 치운다).
 public partial class GameManager
 {
     GameObject droneTemplate;     // 드론 모델 (scout_drone.glb, 가장 긴 변 2.5m)
@@ -26,6 +28,7 @@ public partial class GameManager
     Vector3 droneBaseScale = Vector3.one;   // 모델 원래 배율 (템플릿이 2.5m에 맞춘 값)
     Vector3 droneLastPos;         // 지난 프레임 위치 (나는 방향으로 기울이는 데 쓴다)
     bool droneSheltered;          // 재해 중이라 기지 위에 머무는 중 (재해가 끝나면 돌아온다)
+    float droneShelterT;          // 이번에 기지에 머문 시간 (대기가 끝나면 이만큼 재사용 대기가 늘어난다)
 
     // 나는 동안의 이펙트 (드론의 자식. 드론이 작아지면 함께 작아진다)
     Transform droneFx;
@@ -40,8 +43,14 @@ public partial class GameManager
     void UpdateDrone(float dt)
     {
         if (paused || inTitle) return;
-        if (droneTimer > 0f && !droneSheltered) droneTimer -= dt;   // 재사용 대기시간은 다른 행성에 있거나 비행 중에도 줄어든다 (재해로 기지에 머무는 동안은 멈춘다)
-        if (traveling) return;
+        droneTimer = DroneTimerTick(droneTimer, droneSheltered, dt);   // 재사용 대기시간은 다른 행성에 있거나 비행 중에도 줄어든다 (재해로 기지에 머무는 동안은 멈춘다)
+        if (droneSheltered) droneShelterT += dt;
+        if (traveling)
+        {
+            // 기지에 머무는 중 이륙: 여기서 대기를 끝낸다 (예전에는 먼저 return해 대기가 풀리지 않고 비행 내내 시계가 멈췄다)
+            if (DroneShelterShouldEnd(droneSheltered, DroneGrounded, true)) CancelDrone();
+            return;
+        }
         bool active = state.HasDrone && mode == Mode.Planet && probe != null && state.IsBaseBuilt(planetIndex);
         if (!active)
         {
@@ -88,8 +97,13 @@ public partial class GameManager
         bool shelterNow = droneDelivered && droneT <= 1.0001f && DroneGrounded;
         if (shelterNow != droneSheltered)
         {
-            droneSheltered = shelterNow;
-            if (shelterNow) ShowFeedback("드론이 " + Balance.HazardNames[HazardKind] + " 동안 기지에 머뭅니다  ·  끝나면 돌아옵니다");
+            if (shelterNow)
+            {
+                droneSheltered = true;
+                droneShelterT = 0f;
+                ShowFeedback("드론이 " + Balance.HazardNames[HazardKind] + " 동안 기지에 머뭅니다  ·  머문 만큼 재사용이 늦어집니다");
+            }
+            else EndDroneShelter(true);   // 재해가 끝났다: 이어서 돌아온다
         }
         if (droneSheltered) droneT = 1f;
         else droneT += dt / Mathf.Max(1f, len / speed);
@@ -171,6 +185,26 @@ public partial class GameManager
                               : droneSheltered ? 4
                               : DroneGrounded && !droneBusy ? 3
                               : droneBusy || droneTimer > 0f ? 2 : 1;
+    // ---------- 기지 대기 규칙 (순수 함수: TestsHazard가 같은 함수를 부른다) ----------
+    // 재사용 시계: 기지 대기 중에는 멈춘다
+    public static float DroneTimerTick(float timer, bool sheltered, float dt) => timer > 0f && !sheltered ? timer - dt : timer;
+    // 대기를 끝낼 때: 재해가 끝났거나(경고·진행이 아님) 이륙·행성 이동 중
+    public static bool DroneShelterShouldEnd(bool sheltered, bool grounded, bool traveling) => sheltered && (!grounded || traveling);
+    // 대기가 끝난 뒤 재사용 대기: 남은 시간 + 머문 시간 × 배율 (상한 Balance.DroneShelterExtraMax)
+    public static float DroneTimerAfterShelter(float timer, float shelteredSec) => Mathf.Max(0f, timer) + Balance.DroneShelterExtra(shelteredSec);
+
+    // 기지 대기를 끝내고 대가를 매긴다 (재해 끝·이륙·행성 이동·드론 정리 모두 여기로)
+    void EndDroneShelter(bool announce)
+    {
+        if (!droneSheltered) return;
+        droneSheltered = false;
+        float extra = Balance.DroneShelterExtra(droneShelterT);
+        droneTimer = DroneTimerAfterShelter(droneTimer, droneShelterT);
+        droneShelterT = 0f;
+        if (announce && extra >= 1f)
+            ShowFeedback("드론 점검: 기지에 머문 만큼 재사용 +" + Mathf.CeilToInt(extra) + "초");
+    }
+
     internal float HbDroneLeft => Mathf.Max(0f, droneTimer);   // 남은 재사용 시간(초)
     internal float HbDroneCharge01 => 1f - Mathf.Clamp01(droneTimer / Mathf.Max(0.01f, state.DroneInterval));   // 0 막 출발 → 1 준비
 
@@ -431,9 +465,9 @@ public partial class GameManager
             state.DroneDeliver(droneLoad);
             state.Save();
         }
+        EndDroneShelter(false);   // 머물던 중이면 대가를 매긴다 (이륙·종료 때라 알림은 띄우지 않는다. HUD 드론 배지가 남은 초를 보여 준다)
         droneBusy = false;
         droneDelivered = false;
-        droneSheltered = false;
         droneLoad = null;
     }
 }

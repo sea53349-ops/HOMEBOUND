@@ -8,24 +8,53 @@ public partial class GameManager
 {
     AudioSource titleSource;
     Coroutine titleLoad, titleFade;
-    const float TitleMusicVolume = 0.35f;
+    // 타이틀 곡 크기. 이 소스에는 Sfx.Master(0.8)가 걸리지 않는다. 0.35일 때 실효 -26.5dB로 엔딩 곡(크레딧 -29.7dB, Master 포함)보다 3dB 컸다:
+    // 엔딩 곡이 줄어든 뒤 타이틀 곡이 더 크게 올라와 장면의 주인공이 뒤바뀌었다. 0.28 = -28.4dB (Docs/사운드_크기표.md)
+    const float TitleMusicVolume = 0.28f;
     const float TitleFadeTime = 0.8f;   // 게임 시작 때 음악이 줄어드는 시간 (뚝 끊기지 않게)
 
-    const float EndingMusicOutTime = 2.5f;   // 엔딩 곡(크레딧)이 타이틀로 넘어갈 때 줄어드는 시간 (곡의 숨 고르는 자리를 못 맞출 때)
-    // 엔딩 곡(ending.mp3)은 약 64.0~66.9초에 한 번 숨을 고른다 (다음 마디가 67초에 다시 커진다). 이 자리에 줄어듦이 끝나게 맞춘다.
-    // 곡을 바꾸면 이 값을 다시 잰다 (mp3 프레임의 global_gain 흐름으로 쟀다)
-    public static float EndingMusicBreathAt = 66.5f;
-    public static float EndingMusicMaxOut = 9f;       // 숨 고르는 자리까지 이보다 멀면 기본 시간으로 줄인다
+    // 엔딩 곡(크레딧)이 타이틀로 넘어갈 때 줄어드는 규칙. 감사 카드·크레딧을 건너뛰어 곡이 아무 데나 있을 수 있다:
+    //  1) 다음 숨 고르는 자리까지 EndingMusicMinOut~EndingMusicMaxOut초면 그 자리에서 소리가 다 줄어들게 맞춘다
+    //  2) 지금 이미 숨 고르는 골짜기 안이면(자리 앞 EndingMusicValley초 ~ 뒤 1초) 조용한 곳이라 EndingMusicQuickOut초에 줄인다
+    //  3) 둘 다 아니면 짧은 페이드 EndingMusicOutTime초 (곡 한가운데서 오래 끌지 않는다)
+    public static float EndingMusicOutTime = 2.5f;
+    public static float EndingMusicQuickOut = 1.5f;
+    public static float EndingMusicMinOut = 2f;       // 숨 자리까지 이보다 가까우면 다음 자리(또는 규칙 2·3)
+    public static float EndingMusicMaxOut = 9f;       // 숨 자리까지 이보다 멀면 기다리지 않는다
+    public static float EndingMusicValley = 3f;
+    // 엔딩 곡(ending.mp3, 187.4초)이 숨을 고르는 자리(초): 1초 이동 평균 크기가 가장 낮은 곳. 곡 평균 -19dB에서
+    //  28.75초 -31.7dB, 67.0초 -26.0dB(63.5~67.5 골짜기), 131.25초 -31.1dB, 159.25초 -26.3dB, 177.25초 -30.7dB.
+    // 다음 마디가 커지기 조금 전에 다 줄어들게 골짜기 바닥보다 약간 앞을 쓴다. 곡을 바꾸면 Tools/sound_levels.py로 다시 잰다
+    public static readonly float[] EndingMusicBreaths = { 28.5f, 66.5f, 131f, 159f, 177f };
     public static float TitleFadeInTime = 2.5f;       // 타이틀 곡이 커지는 시간 (장면 음악이 다 줄어든 뒤에 시작한다)
+
+    // 곡 위치 songT에서 끝나는 줄임 시간과 맞춘 숨 자리(-1 = 못 맞춤)
+    public static float EndingMusicOutFor(float songT, out float breath)
+    {
+        breath = -1f;
+        if (songT < 0f) return EndingMusicOutTime;
+        for (int i = 0; i < EndingMusicBreaths.Length; i++)
+        {
+            float b = EndingMusicBreaths[i];
+            if (songT > b - EndingMusicValley && songT < b + 1f) { breath = b; return EndingMusicQuickOut; }   // 골짜기 안
+            float d = b - songT;
+            if (d >= EndingMusicMinOut && d <= EndingMusicMaxOut) { breath = b; return d; }
+        }
+        return EndingMusicOutTime;
+    }
 
     void StartTitleMusic()
     {
         // 엔딩 곡·미지의 행성 소리가 남아 있으면 줄여서 끈다 (ReturnToTitle이 여기를 부른다).
-        // 엔딩 곡은 곡의 숨 고르는 자리(EndingMusicBreathAt)에서 끝나게 줄이는 시간을 맞춘다
+        // 엔딩 곡은 곡의 숨 고르는 자리(EndingMusicBreaths)에서 끝나게 줄이는 시간을 맞춘다 (위 규칙)
         float outTime = EndingMusicOutTime;
         float songT = Sfx.ScoreTime("ending");
-        if (songT >= 0f && songT < EndingMusicBreathAt && EndingMusicBreathAt - songT <= EndingMusicMaxOut)
-            outTime = Mathf.Max(EndingMusicOutTime, EndingMusicBreathAt - songT);
+        if (songT >= 0f)
+        {
+            outTime = EndingMusicOutFor(songT, out float breath);
+            GameLog.Write("엔딩 곡 → 타이틀: 곡 위치 " + songT.ToString("0.0") + "초, 줄임 " + outTime.ToString("0.0") + "초"
+                + (breath >= 0f ? " (숨 자리 " + breath.ToString("0.#") + "초)" : " (짧은 페이드)"));
+        }
         Sfx.StopScore(outTime);
         if (titleSource == null)
         {

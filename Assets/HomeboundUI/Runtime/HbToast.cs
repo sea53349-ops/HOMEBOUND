@@ -19,6 +19,9 @@ namespace HbUiKit
         public static int Max = 4;
 
         const float W = 440f, Gap = 10f;
+        /// <summary>가운데 창(강화·연구) 바깥에 알림을 둘 때 필요한 최소 폭. 이보다 좁으면 창이 닫힐 때까지 알림을 미룹니다.</summary>
+        const float DockMinW = 220f;
+        static float hostRoom = -2f;   // 알림 자리를 마지막으로 맞춘 HbHud.SideRoom (-1 보통 자리)
 
         sealed class Entry
         {
@@ -36,20 +39,27 @@ namespace HbUiKit
         public static float LastShownAt = -99f;
 
         // ShowAfterQuiet로 미뤄 둔 알림 (Tick이 때가 되면 띄운다)
-        sealed class Pending { public string caption, body; public HbToastKind kind; public System.Action onShow; public float due; }
+        sealed class Pending { public string caption, body; public HbToastKind kind; public Sprite icon; public System.Action onShow; public float due; }
         static readonly List<Pending> pending = new List<Pending>();
+
+        /// <summary>아직 띄우지 않고 기다리는 알림 수 (ShowAfterQuiet 대기, 가운데 창 때문에 미룬 알림).</summary>
+        public static int PendingCount { get { return pending.Count; } }
+
+        // 가운데 창이 떠 있고 바깥 자리가 모자라 알림을 미루는 중인가 (HbHud.SetCenterWindow)
+        static bool Held { get { float r = HbHud.SideRoom; return r >= 0f && r < DockMinW; } }
 
         /// <summary>방금(gap초 안에) 다른 알림이 떴으면 gap초 뒤에 띄웁니다 (한 프레임에 알림이 겹쳐 읽히지 않게). onShow는 실제로 띄울 때 부릅니다.</summary>
         public static void ShowAfterQuiet(string caption, string body, HbToastKind kind, float gap = 1.5f, System.Action onShow = null)
         {
             float now = Time.unscaledTime;
-            if (now - LastShownAt >= gap && pending.Count == 0)
+            if (!Held && now - LastShownAt >= gap && pending.Count == 0)
             {
                 Show(caption, body, kind);
                 if (onShow != null) onShow();
                 return;
             }
-            Ensure();
+            // 미룬 알림은 Tick이 띄운다. 여기서는 화면을 만들지 않는다 (HUD가 아직 없어도 줄을 세울 수 있게)
+            HbRuntime.AddTicker(Tick);
             float after = Mathf.Max(LastShownAt + gap, pending.Count > 0 ? pending[pending.Count - 1].due + gap : 0f);
             pending.Add(new Pending { caption = caption, body = body, kind = kind, onShow = onShow, due = after });
         }
@@ -61,14 +71,42 @@ namespace HbUiKit
             if (host != null && host.parent == layer) return;
             entries.Clear();
             host = HbUI.Rect("toasts", layer);
-            // 광물 패널 아래에서 시작. 광물 칸 밑에 잠깐 떠오르는 "+N"(HbHud.ShowDelta, 약 30px)이 알림 카드에 가리지 않게 그만큼 띄운다
-            HbUI.Place(host, HbUI.TR, HbUI.TR, new Vector2(-HbTheme.Margin, -HbTheme.Margin - 58f - 40f), new Vector2(W, 10f));
+            hostRoom = -2f;
+            PlaceHost();
             HbRuntime.AddTicker(Tick);
+        }
+
+        // 알림 자리: 보통은 광물 패널 아래(광물 칸 밑에 잠깐 떠오르는 "+N"(HbHud.ShowDelta, 약 30px)이 가리지 않게 그만큼 띄운다).
+        // 가운데 창(강화·연구)이 떠 있으면 창 오른쪽 바깥 맨 위. 자리가 바뀌면 그보다 넓게 만든 카드는 닫는다 (창의 머리글·테두리를 덮지 않게)
+        static void PlaceHost()
+        {
+            float room = HbHud.SideRoom;
+            if (host == null || Mathf.Abs(room - hostRoom) < 0.5f) return;
+            hostRoom = room;
+            bool dock = room >= DockMinW;
+            float w = dock ? Mathf.Min(W, room) : W;
+            HbUI.Place(host, HbUI.TR, HbUI.TR, new Vector2(-HbTheme.Margin, dock ? -HbTheme.Margin : -HbTheme.Margin - 58f - 40f), new Vector2(w, 10f));
+            for (int i = 0; i < entries.Count; i++)
+                if (entries[i].rt != null && entries[i].rt.sizeDelta.x > w + 0.5f) Close(entries[i]);
+        }
+
+        static float CardWidth()
+        {
+            float room = HbHud.SideRoom;
+            return room >= DockMinW ? Mathf.Min(W, room) : W;
         }
 
         public static void Show(string caption, string body, HbToastKind kind = HbToastKind.Info, Sprite icon = null)
         {
+            if (Held)
+            {
+                // 가운데 창 바깥 자리가 모자라다: 창이 닫힌 뒤에 띄운다 (창의 목록·설명 위에 알림을 덮지 않는다)
+                HbRuntime.AddTicker(Tick);
+                pending.Add(new Pending { caption = caption, body = body, kind = kind, icon = icon, due = 0f });
+                return;
+            }
             Ensure();
+            PlaceHost();
             LastShownAt = Time.unscaledTime;
             string key = caption + "\u0001" + body;
             // 같은 알림이 연달아 오면 새로 만들지 않고 시간을 늘립니다.
@@ -100,7 +138,8 @@ namespace HbUiKit
                 HbUI.Place(ic.rectTransform, HbUI.ML, HbUI.ML, new Vector2(22f, 0f), new Vector2(46f, 46f));
                 textX = 80f;
             }
-            float textW = W - textX - 18f;
+            float cw = CardWidth();
+            float textW = cw - textX - 18f;
 
             // 제목 한 단계 작게(SizeSmall), 본문은 24px(SizeBody). 긴 본문은 줄을 바꾸고 카드 높이를 글에 맞춘다
             float capH = Mathf.Ceil(HbTheme.SizeSmall * 1.25f);
@@ -115,7 +154,7 @@ namespace HbUiKit
             txt.rectTransform.sizeDelta = new Vector2(textW, bodyH);
 
             e.height = Mathf.Max(icon != null ? 70f : 0f, bodyY + bodyH + 12f);
-            HbUI.Place(e.rt, HbUI.TR, HbUI.TR, new Vector2(80f, 0f), new Vector2(W, e.height));
+            HbUI.Place(e.rt, HbUI.TR, HbUI.TR, new Vector2(80f, 0f), new Vector2(cw, e.height));
             e.group.alpha = 0f;
             e.y = 0f;
             entries.Insert(0, e);
@@ -132,9 +171,10 @@ namespace HbUiKit
             }
         }
 
-        /// <summary>떠 있는 알림을 모두 닫습니다.</summary>
+        /// <summary>떠 있는 알림을 모두 닫고, 기다리던 알림(ShowAfterQuiet 대기, 창 때문에 미룬 것)도 버립니다.</summary>
         public static void ClearAll()
         {
+            pending.Clear();   // 비우지 않으면 화면을 바꾼 뒤(새 회차·타이틀) 이전 판의 알림이 늦게 떴다
             if (host == null || !HbHud.IsBuilt || host.parent != HbHud.OverlayLayer) { entries.Clear(); return; }
             for (int i = 0; i < entries.Count; i++) Close(entries[i]);
         }
@@ -155,14 +195,16 @@ namespace HbUiKit
 
         static void Tick(float dt)
         {
-            if (host == null) return;
-            if (pending.Count > 0 && Time.unscaledTime >= pending[0].due)
+            // 기다리던 알림: 때가 됐고 가운데 창이 막고 있지 않으면 하나씩 (미뤄 둔 여러 개가 한 프레임에 겹쳐 뜨지 않게 0.3초 간격)
+            if (pending.Count > 0 && !Held && Time.unscaledTime >= pending[0].due && Time.unscaledTime - LastShownAt >= 0.3f)
             {
                 var p = pending[0];
                 pending.RemoveAt(0);
-                Show(p.caption, p.body, p.kind);
+                Show(p.caption, p.body, p.kind, p.icon);
                 if (p.onShow != null) p.onShow();
             }
+            if (host == null) return;
+            PlaceHost();
             float target = 0f;
             float lerp = 1f - Mathf.Exp(-dt * 14f);
             for (int i = 0; i < entries.Count; i++)
@@ -183,7 +225,9 @@ namespace HbUiKit
         internal static void ResetStatics()
         {
             entries.Clear();
+            pending.Clear();
             host = null;
+            hostRoom = -2f;
         }
     }
 }

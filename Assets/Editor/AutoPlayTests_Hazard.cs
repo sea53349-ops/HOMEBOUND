@@ -1,0 +1,57 @@
+using System;
+using UnityEngine;
+
+// 재해: 드론 대기, 기지 대기 대가 등 테스트. Tools/run_tests.ps1 → AutoPlayBuild.TestRules에서 부른다. 이 파일은 Hazard 분야 담당만 고친다.
+public static partial class AutoPlayBuild
+{
+    static bool TestsHazard()
+    {
+        bool ok = true;
+
+        // 1) 기지 대기 중 이륙: 대기가 풀려야 한다 (예전에는 traveling에서 먼저 return해 비행 내내 재사용 시계가 멈췄다)
+        ok &= Check("재해: 기지 대기 중 이륙하면 대기 해제", GameManager.DroneShelterShouldEnd(true, true, true));
+        ok &= Check("재해: 재해가 끝나면 대기 해제", GameManager.DroneShelterShouldEnd(true, false, false));
+        ok &= Check("재해: 재해 중 지상에서는 대기 유지", !GameManager.DroneShelterShouldEnd(true, true, false));
+        ok &= Check("재해: 대기 중이 아니면 해제할 것 없음", !GameManager.DroneShelterShouldEnd(false, false, true));
+        ok &= Check("재해: 대기 중에는 재사용 시계 멈춤", GameManager.DroneTimerTick(5f, true, 1f) == 5f);
+        ok &= Check("재해: 대기가 풀리면 시계가 다시 줄어듦", Mathf.Approximately(GameManager.DroneTimerTick(5f, false, 1f), 4f));
+
+        // 2) 기지 대기의 대가: 머문 시간만큼 재사용 대기가 늘어난다 (상한)
+        ok &= Check("재해: 대가 0초 머묾 = 0", Balance.DroneShelterExtra(0f) == 0f);
+        ok &= Check("재해: 대가 20초 머묾 = 20초 × 배율", Mathf.Approximately(Balance.DroneShelterExtra(20f), Mathf.Min(20f * Balance.DroneShelterCooldownMul, Balance.DroneShelterExtraMax)));
+        ok &= Check("재해: 대가 상한", Balance.DroneShelterExtra(1000f) == Balance.DroneShelterExtraMax);
+        ok &= Check("재해: 대기 뒤 재사용 = 남은 시간 + 대가", Mathf.Approximately(GameManager.DroneTimerAfterShelter(3f, 20f), 3f + Balance.DroneShelterExtra(20f)));
+        ok &= Check("재해: 남은 시간이 음수여도 대가만", Mathf.Approximately(GameManager.DroneTimerAfterShelter(-0.5f, 10f), Balance.DroneShelterExtra(10f)));
+        // 대가가 Lv2 재사용(가장 짧은 대기)보다 커야 '경고 직전에 보내면 공짜'가 아니다 (재해 한 번 = 경고 10초 + 진행 20초 이상)
+        float minShelter = Balance.HazardDuration[0];
+        ok &= Check("재해: 재해 한 번 머문 대가 > 가장 짧은 드론 재사용", Balance.DroneShelterExtra(minShelter) > Balance.DroneCooldowns[Balance.DroneCooldowns.Length - 1]);
+
+        // 3) 회차별 겹침 확률 표: 1회차 없음, 2회차 가끔, 3회차 자주. 연달아 안 겹치면 보장
+        int n = Balance.HazardRunIntervalMul.Length;
+        ok &= Check("재해: 겹침·보장·연쇄 표 길이 = 회차 칸 수", Balance.HazardRunOverlapChance.Length == n && Balance.HazardRunOverlapPity.Length == n
+                                                       && Balance.HazardRunChainChance.Length == n && Balance.HazardRunGapMul.Length == n && Balance.HazardRunDurationMul.Length == n);
+        ok &= Check("재해: 1회차는 겹침·연쇄 없음", Balance.HazardRunOverlapChance[0] == 0f && Balance.HazardRunChainChance[0] == 0f
+                                               && !Balance.HazardOverlapRoll(0, 99, 0f));
+        ok &= Check("재해: 2회차 겹침 > 0, 3회차가 더 잦음", Balance.HazardRunOverlapChance[1] > 0f && Balance.HazardRunOverlapChance[2] > Balance.HazardRunOverlapChance[1]);
+        ok &= Check("재해: 2회차부터 연쇄 원", Balance.HazardRunChainChance[1] > 0f && Balance.HazardChainDistMul > 1f);
+        ok &= Check("재해: 확률 안이면 겹침, 밖이면 보장 전까지 안 겹침", Balance.HazardOverlapRoll(2, 0, 0f) && !Balance.HazardOverlapRoll(2, 0, 0.99f));
+        ok &= Check("재해: 보장 횟수에 닿으면 반드시 겹침", Balance.HazardOverlapRoll(1, Balance.HazardRunOverlapPity[1], 0.99f)
+                                                    && Balance.HazardOverlapRoll(2, Balance.HazardRunOverlapPity[2], 0.99f));
+        ok &= Check("재해: 3회차 보장이 2회차보다 빠름", Balance.HazardRunOverlapPity[2] > 0 && Balance.HazardRunOverlapPity[2] < Balance.HazardRunOverlapPity[1]);
+        // 한 판에 체감되는가: 같은 난수로 재해 12번을 굴려 겹친 수를 센다 (3회차 3번 이상, 2회차 1번 이상)
+        var rng = new System.Random(1208);
+        int[] got = new int[n];
+        for (int run = 0; run < n; run++)
+        {
+            int since = 0;
+            for (int i = 0; i < 12; i++)
+            {
+                if (Balance.HazardOverlapRoll(run, since, (float)rng.NextDouble())) { got[run]++; since = 0; }
+                else since++;
+            }
+        }
+        ok &= Check("재해: 재해 12번에 겹침 수 (1회차 0 · 2회차 1+ · 3회차 3+): " + got[0] + " · " + got[1] + " · " + got[2],
+                    got[0] == 0 && got[1] >= 1 && got[2] >= 3);
+        return ok;
+    }
+}

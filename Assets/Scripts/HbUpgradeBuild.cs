@@ -632,7 +632,7 @@ public partial class GameManager
         string effect = state.EffectPreview(i);
         string next = "<color=" + TcGood + ">다음 레벨  Lv " + lvl + " → " + (lvl + 1) + (effect != null ? "  ·  " + effect : "") + "</color>";
         if (state.IsOverGoal(i))
-            next += "  <color=" + TcWarn + ">목표 초과: 비용 ×" + HbNum(System.Math.Pow(Balance.OverGoalCostMul, lvl - state.GoalLevel(i) + 1)) + "</color>";
+            next += "  <color=" + TcWarn + ">목표 초과: 비용 ×" + Balance.Ratio(System.Math.Pow(Balance.OverGoalCostMul, lvl - state.GoalLevel(i) + 1)) + "</color>";
 
         int ore = state.CostOre(i);
         string need = "<color=" + TcDim + ">필요  " + OreShort(ore) + " " + HbNum(state.Cost(i)) + " · 보유 " + HbNum(state.Data.warehouse[ore])

@@ -112,7 +112,7 @@ public partial class GameManager
         if (p >= 0 && p < landmarkTemplates.Length)
         {
             if (landmarkTemplates[p] == null) GameLog.Write("[맵] 랜드마크 모델 없음: landmark_" + PlanetKey[p] + "_1.glb");
-            else SpawnPoi(landmarkTemplates[p], heroA + LandmarkAngle[p], def.half * LandmarkRadius[p], 1f, LandmarkSize[p] * 0.4f, true, true, "랜드마크");
+            else SpawnPoi(landmarkTemplates[p], heroA + LandmarkAngle[p], def.half * LandmarkRadius[p], 1f, LandmarkSize[p] * 0.45f, true, true, "랜드마크");   // 비움 반경 = 모델 크기 45% (예전 40%)
         }
 
         // 기지 주변 잔돌: 기지 밖 빈 바닥에 작은 바위를 드문드문 흩는다 (충돌 없음)
@@ -209,10 +209,15 @@ public partial class GameManager
     }
 
     // 장애물·기지와 겹치지 않는 자리를 찾는다. 처음 자리(바깥으로 3m씩 6번)에서 못 찾으면 로그를 남기고
-    // 비움 반경을 줄이고(100% → 80% → 60%) 반경 배율(1 → 0.85 → 0.7)과 각도(±12°, ±25°)를 바꿔 다시 찾는다.
-    // must(행성 고유 랜드마크)면 그래도 없을 때 맵 전체 둘레를 15°마다 훑어 반드시 한 자리를 찾는다.
+    // 비움 반경을 줄이고(100% → 80%, 작은 소품만 60%까지) 반경 배율(1 → 0.85 → 0.7)과 각도(±12°, ±25°)를 바꿔 다시 찾는다.
+    // must(행성 고유 랜드마크)면 그래도 없을 때 맵 전체 둘레를 15°마다 훑는다: 비움 100% → 80%.
+    // 예전엔 60%까지 줄여 16m 모델 둘레 3.8m만 비워 다른 장애물과 겹칠 수 있었다. 60%는 맨 마지막 비상용(로그 남김)이다.
+    // must(랜드마크)는 어느 단계든 착륙 방향(0°) ±LandingAvoidDeg 안을 쓰지 않는다: 첫 시야와 착륙 연출 자리를 막지 않게.
     // lowest면 발밑에서 가장 낮은 땅에 맞춰 놓는다 (큰 랜드마크가 경사에서 떠 보이지 않게)
-    static readonly float[] PoiClearMul = { 1f, 0.8f, 0.6f };
+    static readonly float[] PoiClearMul = { 1f, 0.8f, 0.6f };        // 0.6은 작은 소품(잔해·탑, 비움 2m)만. must는 0.8에서 멈추고 둘레 훑기로 간다
+    static readonly float[] PoiSweepClearMul = { 1f, 0.8f, 0.6f };   // 둘레 훑기: 0.6은 앞의 둘이 다 실패할 때만
+    const float LandingAvoidDeg = 35f;
+    static bool NearLandingDir(float aDeg) => Mathf.Abs(Mathf.DeltaAngle(aDeg, 0f)) < LandingAvoidDeg;
     static readonly float[] PoiRadiusMul = { 1f, 0.85f, 0.7f };
     static readonly float[] PoiAngleOff = { 0f, 12f, -12f, 25f, -25f };
     GameObject SpawnPoi(GameObject t, float angleDeg, float radius, float scale, float clearR = 0f, bool lowest = false, bool must = false, string label = "소품")
@@ -227,6 +232,7 @@ public partial class GameManager
         int pass = 0;
         foreach (float cm in PoiClearMul)
         {
+            if (must && cm < 0.7f) break;
             foreach (float rm in PoiRadiusMul)
             {
                 foreach (float ao in PoiAngleOff)
@@ -239,6 +245,7 @@ public partial class GameManager
                         float a = (angleDeg + ao) * Mathf.Deg2Rad;
                         float x = Mathf.Cos(a) * r, z = Mathf.Sin(a) * r;
                         pos = new Vector3(x, SurfaceY(x, z), z);
+                        if (must && NearLandingDir(angleDeg + ao)) break;   // 랜드마크만 (잔해·탑은 예전 자리 그대로)
                         if (r - cr > minR && PoiAreaClear(pos, cr)) { found = true; useA = angleDeg + ao; useR = r; }
                     }
                     if (found) break;
@@ -250,17 +257,23 @@ public partial class GameManager
         }
         if (!found && must)
         {
-            // 마지막: 맵 전체 둘레를 훑는다 (비움 반경 60%)
-            float cr = clearR * 0.6f;
-            for (float r = Mathf.Max(minR + cr + 1f, radius * 0.5f); r <= maxR - cr * 0.5f && !found; r += 4f)
-                for (int s = 0; s < 24 && !found; s++)
-                {
-                    float aDeg = angleDeg + s * 15f;
-                    float a = aDeg * Mathf.Deg2Rad;
-                    float x = Mathf.Cos(a) * r, z = Mathf.Sin(a) * r;
-                    pos = new Vector3(x, SurfaceY(x, z), z);
-                    if (PoiAreaClear(pos, cr)) { found = true; useA = aDeg; useR = r; }
-                }
+            // 마지막: 맵 전체 둘레를 훑는다 (비움 반경 100% → 80% → 비상 60%, 착륙 방향 제외)
+            foreach (float cm in PoiSweepClearMul)
+            {
+                if (found) break;
+                float cr = clearR * cm;
+                if (cm < 0.7f) GameLog.Write("[맵] " + label + " 둘레 훑기 비움 80%로도 자리 없음 → 비상 60% (행성 " + pi + ", 장애물과 가까울 수 있음)");
+                for (float r = Mathf.Max(minR + cr + 1f, radius * 0.5f); r <= maxR - cr * 0.5f && !found; r += 4f)
+                    for (int s = 0; s < 24 && !found; s++)
+                    {
+                        float aDeg = angleDeg + s * 15f;
+                        if (NearLandingDir(aDeg)) continue;
+                        float a = aDeg * Mathf.Deg2Rad;
+                        float x = Mathf.Cos(a) * r, z = Mathf.Sin(a) * r;
+                        pos = new Vector3(x, SurfaceY(x, z), z);
+                        if (PoiAreaClear(pos, cr)) { found = true; useA = aDeg; useR = r; }
+                    }
+            }
         }
         if (!found)
         {

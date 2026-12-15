@@ -200,6 +200,7 @@ namespace HbUiKit
             }
             g.HbUpgradeSync();   // 강화 창: 기지에서 F로 연 동안만 띄우고, 탐사 화면이 아니면 내립니다
             if (HbHud.IsBuilt) HbHud.SetOverlayOnTop(g.HbOverlayLift);   // 강화 창·고르기 카드 위로 알림과 노바 대사를 올린다 (창 뒤에 가려 읽히지 않았다)
+            HbHud.SetCenterWindow(g.HbCenterWindowPx);   // 강화·연구 창이 떠 있으면 말풍선은 창 왼쪽 바깥, 알림은 오른쪽 바깥 (자리가 모자라면 닫힐 때까지 미룬다)
             FlushModals(g);      // 기다리던 창(오프라인 보상·갈림길 등)을 앞 창이 닫힌 뒤 하나씩
             if (!exploring)
             {

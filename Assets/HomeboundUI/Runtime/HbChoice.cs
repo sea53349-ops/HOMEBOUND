@@ -51,7 +51,12 @@ namespace HbUiKit
         public static int Count { get { return cards.Count; } }
 
         // 카드: 위쪽 그림(ArtH, 그림 4:3을 가운데 잘라 씀) + 꼬리표·제목 + 본문(340×230, 24px로 7줄). 그림을 넣으며 높이 400→556
-        const float CardW = 400f, ArtH = 186f, ArtInset = 8f, BodyY = ArtInset + ArtH + 114f, BodyH = 230f, CardH0 = BodyY + BodyH + 18f, Gap = 28f, MaxExtraH = 132f;
+        const float CardW = 400f, ArtInset = 8f, BodyH = 230f, Gap = 28f, MaxExtraH = 132f;
+        // 그림 칸 높이: 카드가 4장(회차 보상: 연구 2 + 유물 2, 폭 1684)이면 그림을 낮춰 세로를 아낀다. 21:9처럼 세로가 짧은 화면에서 묶음을 덜 줄여 본문 글자가 작아지지 않게
+        const float ArtH3 = 186f, ArtH4 = 150f;
+        static float ArtH = ArtH3;
+        static float BodyY { get { return ArtInset + ArtH + 114f; } }
+        static float CardH0 { get { return BodyY + BodyH + 18f; } }
         // 지금 카드 높이: 본문이 7줄을 넘는 카드가 있으면 모든 카드를 함께 늘린다 (회차 보상의 연구 카드는 지금·받으면 두 줄이 길다)
         static float CardH = CardH0;
         const float HoverTime = 0.12f, HoverScale = 1.04f, PressScale = 0.95f;
@@ -107,6 +112,7 @@ namespace HbUiKit
             var dim = HbUI.Img("dim", root, HbSprites.White, new Color(0f, 0.01f, 0.03f, 0.78f));
             HbUI.Fill(dim.rectTransform);
 
+            ArtH = items.Length >= 4 ? ArtH4 : ArtH3;
             CardH = CardH0;
             float extraH = 0f;
             var bodies = new List<Text>();
@@ -161,10 +167,12 @@ namespace HbUiKit
                 c.artShade = HbUI.Img("artShade", c.rt, HbSprites.GradV, HbUI.A(HbTheme.PanelFill, 0.9f));
                 HbUI.Place(c.artShade.rectTransform, HbUI.TC, HbUI.TC, new Vector2(0f, -ArtInset - ArtH * 0.55f), new Vector2(CardW - 2f * ArtInset, ArtH * 0.45f));
 
-                var key = HbUI.Label("num", c.rt, (i + 1).ToString(), HbTheme.SizeSmall, HbTheme.Text, TextAnchor.MiddleRight, true);
-                HbUI.Place(key.rectTransform, HbUI.TR, HbUI.TR, new Vector2(-24f, -18f), new Vector2(60f, 28f));
+                // 카드 번호(누를 숫자 키): 그림 위에 얹으면 그림의 밝은 부분과 겹쳐 읽히지 않았다. 그림 아래 꼬리표 줄 오른쪽에 키 모양으로 둔다
+                float kw;
+                var key = HbUI.KeyCap(c.rt, (i + 1).ToString(), 32f, out kw);   // 키 글자 18px (높이 × 0.56)
+                HbUI.Place(key, HbUI.TR, HbUI.TR, new Vector2(-30f, -(ArtInset + ArtH + 4f)), new Vector2(kw, 32f));
                 var tag = HbUI.Label("tag", c.rt, item.tag ?? "", HbTheme.SizeSmall, HbTheme.Gold, TextAnchor.MiddleLeft, true);
-                HbUI.Place(tag.rectTransform, HbUI.TL, HbUI.TL, new Vector2(30f, -(ArtInset + ArtH + 6f)), new Vector2(CardW - 60f, 28f));
+                HbUI.Place(tag.rectTransform, HbUI.TL, HbUI.TL, new Vector2(30f, -(ArtInset + ArtH + 6f)), new Vector2(CardW - 60f - kw - 8f, 28f));
                 c.title = HbUI.Label("title", c.rt, item.title ?? "", 34, HbTheme.Text, TextAnchor.MiddleLeft, true);
                 HbUI.Place(c.title.rectTransform, HbUI.TL, HbUI.TL, new Vector2(30f, -(ArtInset + ArtH + 34f)), new Vector2(CardW - 60f, 44f));
                 var rule = HbUI.Img("rule", c.rt, HbSprites.White, HbUI.A(HbTheme.Line, 0.6f));
@@ -172,7 +180,8 @@ namespace HbUiKit
                 var body = HbUI.Label("body", c.rt, item.body ?? "", HbTheme.SizeBody, HbTheme.TextDim, TextAnchor.UpperLeft);
                 body.horizontalOverflow = HorizontalWrapMode.Wrap;
                 body.verticalOverflow = VerticalWrapMode.Overflow;
-                body.lineSpacing = 1.25f;
+                // 줄 간격 1.08: 1.25에서는 줄바꿈으로 넘어간 꼬리("+100%")가 따로 떨어진 줄처럼 보였다. 문단 사이는 본문의 빈 줄이 띄운다
+                body.lineSpacing = 1.08f;
                 HbUI.Place(body.rectTransform, HbUI.TL, HbUI.TL, new Vector2(30f, -BodyY), new Vector2(CardW - 60f, BodyH));
                 // 7줄을 넘는 본문: 카드를 아래로 늘린다(최대 MaxExtraH). 그래도 넘치면 한 단계 작은 글자까지 줄인다
                 float over = body.preferredHeight - BodyH;

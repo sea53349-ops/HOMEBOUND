@@ -16,42 +16,45 @@ public partial class GameManager
     {
         // 0 암석 행성: 차가운 회청색 밤, 보라·파랑 성운, 하늘엔 푸른 얼음 행성
         //   큰 행성은 착륙 지점(+X)에서 기지(원점, -X 방향)를 볼 때 왼쪽 위에 걸리게 둔다: 첫 시야에 '다음 목적지'가 보인다
-//   네 행성 모두 큰 행성 중심 고도 20°(예전 22~30°: 화면 위에서 잘렸다). 작은 달은 큰 행성과 같은 만큼 내렸다
+//   네 행성 모두 큰 행성 중심 고도 15°, 각반경 0.12~0.14 rad(예전 20°·0.17~0.22: 꼭대기 약 33°가 오른쪽 위 광물 패널 뒤에 가렸다).
+//   근거(1920x1080, 세로 시야 70°): 위쪽 HUD 띠(목표·연료·광물 패널)는 화면 위 32~98px. 시선 수평일 때 화면 가운데 열에서 98px = 고도 29.8°,
+//   광물 패널 바깥 끝(방위 약 50°)에서는 원근 때문에 19.8°. 큰 행성 꼭대기를 23° 안팎으로 두면 첫 시야(시선 수평~4° 아래)에서 HUD 띠 밑에 들어온다.
+//   작은 달은 고도 22° 이하. 암석·크리스탈은 착륙 첫 시야(yaw 180)에서 오른쪽 20~22°에 오게 방위도 돌렸다 (예전 35~55°: 광물 패널 바로 밑)
         new SkyPreset {
             zenith = new Color(0.008f, 0.011f, 0.03f), horizon = new Color(0.17f, 0.17f, 0.21f), ground = new Color(0.05f, 0.05f, 0.06f), horizonHeight = 0.25f,
             nebA = new Color(0.32f, 0.16f, 0.55f), nebB = new Color(0.08f, 0.3f, 0.6f), nebula = 0.55f, nebulaScale = 2.0f,
             bandAxis = new Vector3(0.35f, 0.85f, 0.25f), band = 0.8f, starDensity = 1.0f, starBright = 1.5f,
             sun = new Color(1f, 0.88f, 0.72f), sunDir = new Vector3(0.5f, 0.18f, 0.85f),
-            planetDir = new Vector3(-0.767f, 0.342f, -0.543f), planetRadius = 0.22f,
+            planetDir = new Vector3(-0.362f, 0.259f, -0.896f), planetRadius = 0.14f,
             planetA = new Color(0.5f, 0.8f, 0.95f), planetB = new Color(0.16f, 0.36f, 0.5f), planetRim = new Color(0.45f, 0.95f, 1f),
-            moonDir = new Vector3(-0.557f, 0.549f, -0.624f), moonRadius = 0.035f, seed = 1.3f },
+            moonDir = new Vector3(-0.146f, 0.375f, -0.916f), moonRadius = 0.035f, seed = 1.3f },
         // 1 얼음 행성: 청록 극지 하늘, 오로라 빛 성운, 하늘엔 보라 크리스탈 행성
         new SkyPreset {
             zenith = new Color(0.006f, 0.02f, 0.05f), horizon = new Color(0.25f, 0.4f, 0.52f), ground = new Color(0.08f, 0.12f, 0.16f), horizonHeight = 0.3f,
             nebA = new Color(0.05f, 0.55f, 0.5f), nebB = new Color(0.15f, 0.3f, 0.75f), nebula = 0.7f, nebulaScale = 1.6f,
             bandAxis = new Vector3(-0.2f, 0.9f, 0.4f), band = 0.7f, starDensity = 1.1f, starBright = 1.6f,
             sun = new Color(0.85f, 0.95f, 1f), sunDir = new Vector3(-0.6f, 0.2f, 0.78f),
-            planetDir = new Vector3(0.612f, 0.342f, 0.713f), planetRadius = 0.17f,
+            planetDir = new Vector3(0.629f, 0.259f, 0.733f), planetRadius = 0.13f,
             planetA = new Color(0.65f, 0.4f, 0.9f), planetB = new Color(0.3f, 0.15f, 0.5f), planetRim = new Color(0.8f, 0.6f, 1f),
-            moonDir = new Vector3(0.361f, 0.566f, 0.742f), moonRadius = 0.03f, seed = 2.7f },
+            moonDir = new Vector3(0.406f, 0.375f, 0.834f), moonRadius = 0.03f, seed = 2.7f },
         // 2 크리스탈 행성: 자줏빛 하늘, 분홍·파랑 성운, 하늘엔 붉은 용암 행성
         new SkyPreset {
             zenith = new Color(0.02f, 0.008f, 0.05f), horizon = new Color(0.3f, 0.17f, 0.4f), ground = new Color(0.08f, 0.04f, 0.1f), horizonHeight = 0.28f,
             nebA = new Color(0.7f, 0.2f, 0.6f), nebB = new Color(0.2f, 0.25f, 0.8f), nebula = 0.8f, nebulaScale = 2.4f,
             bandAxis = new Vector3(0.6f, 0.7f, -0.3f), band = 0.9f, starDensity = 1.2f, starBright = 1.5f,
             sun = new Color(1f, 0.8f, 0.95f), sunDir = new Vector3(0.3f, 0.22f, -0.9f),
-            planetDir = new Vector3(-0.526f, 0.342f, -0.779f), planetRadius = 0.22f,
+            planetDir = new Vector3(-0.33f, 0.259f, -0.908f), planetRadius = 0.14f,
             planetA = new Color(0.95f, 0.45f, 0.25f), planetB = new Color(0.35f, 0.08f, 0.06f), planetRim = new Color(1f, 0.55f, 0.35f),
-            moonDir = new Vector3(-0.275f, 0.589f, -0.760f), moonRadius = 0.04f, seed = 4.1f },
+            moonDir = new Vector3(-0.095f, 0.375f, -0.922f), moonRadius = 0.04f, seed = 4.1f },
         // 3 용암 행성: 연기 낀 붉은 하늘, 주황·암적색 성운, 하늘엔 멀리 푸른 지구 (집)
         new SkyPreset {
             zenith = new Color(0.025f, 0.008f, 0.006f), horizon = new Color(0.42f, 0.15f, 0.06f), ground = new Color(0.1f, 0.03f, 0.02f), horizonHeight = 0.32f,
             nebA = new Color(0.75f, 0.28f, 0.08f), nebB = new Color(0.45f, 0.06f, 0.1f), nebula = 0.75f, nebulaScale = 1.8f,
             bandAxis = new Vector3(0.1f, 0.8f, 0.6f), band = 0.5f, starDensity = 0.8f, starBright = 1.3f,
             sun = new Color(1f, 0.6f, 0.35f), sunDir = new Vector3(-0.4f, 0.15f, -0.9f),
-            planetDir = new Vector3(0.596f, 0.342f, 0.726f), planetRadius = 0.12f,
+            planetDir = new Vector3(0.613f, 0.259f, 0.747f), planetRadius = 0.12f,
             planetA = new Color(0.25f, 0.55f, 0.95f), planetB = new Color(0.15f, 0.45f, 0.25f), planetRim = new Color(0.5f, 0.8f, 1f),
-            moonDir = new Vector3(0.749f, 0.398f, 0.529f), moonRadius = 0.025f, seed = 6.6f },
+            moonDir = new Vector3(0.775f, 0.317f, 0.547f), moonRadius = 0.025f, seed = 6.6f },
     };
 
     static Shader proceduralSkyShader;

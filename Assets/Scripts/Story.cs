@@ -11,11 +11,6 @@ using UnityEngine.UI;
 //  - 엔딩: 기지 옆 탐사선이 이륙하는 장면 + 노바의 마지막 대사 → 지구 귀환 비행 → 크레딧
 public partial class GameManager
 {
-    // ---------- 연료 게이지 ----------
-    Text fuelLabel, fuelPctText;
-    RectTransform fuelFill;
-    Image fuelFillImg;
-    float fuelShown = -1f;
 
     // 지금 연료 (%): 회차 목표 진행률. 귀환 조건을 모두 채워야 100%
     int FuelPercent() => EndingReady() ? 100 : Mathf.Min(99, Mathf.FloorToInt((float)(state.FuelProgress * 100.0)));
@@ -28,7 +23,7 @@ public partial class GameManager
             "연료 20%, 청색 결정 냉각재 덕분에 엔진이 덜 뜨거워요. 저도요.",
             "연료 30%… 아뇨, 남은 시간은 계산 안 할래요. 사기가 떨어져요.",
             "연료 40%, 금빛 광석이 촉매로 잘 먹혀요. 맛은 모르겠지만요.",
-            "절반 왔어요! 축하 파티는 지구에서 해요, 케이크는 제가 못 먹지만요.",
+            "절반 왔어요! 케이크는 제가 못 먹으니 축하 파티는 지구에서 해요.",
             "연료 60%, 이쯤 되면 제가 연료 얘기 그만할 것 같죠? 아니에요.",
             "연료 70%, 보라 결정 에너지 코어가 반짝여요. 저보다 예쁘진 않아요.",
             "연료 80%, 지구 좌표를 다시 계산해 봤어요. 다행히 아직 거기 있어요.",
@@ -53,7 +48,7 @@ public partial class GameManager
             "에너지 30%, 자연 현상은 아닌 것 같아요. 누가 보내는 거예요.",
             "에너지 40%, 신호 방향을 계산했어요. 이 성계 바깥, 지도에 없는 곳이에요.",
             "절반 왔어요. 그 좌표에 어떤 기록에도 없는 행성이 하나 있어요.",
-            "에너지 60%, 신호 안에 광물 좌표 같은 숫자가 섞여 있어요. 우리가 처음 받은 지도랑 비슷해요.",
+            "에너지 60%, 신호 안에 좌표 같은 숫자가 빽빽하게 섞여 있어요. 어디서 본 것 같은데, 기억이 잘 안 나요.",   // 지도라고 짚지 않는다 (반전은 엔딩 UnknownPlanet.cs에서)
             "에너지 70%, 그 행성 표면에서 빛이 깜박였어요. 저보다 밝아서 질투 나요.",
             "에너지 80%, 지구에 보고했어요. 에너지는 돌아오는 길에 배달하고, 먼저 확인하고 오래요.",
             "에너지 90%, 신호가 점점 약해져요. 서둘러요.",
@@ -95,7 +90,7 @@ public partial class GameManager
     {
         "",
         "지구 도착! …인데 환영 인사 대신 경보가 울려요." + NovaNext + "지구 에너지망이 바닥났대요. 그 성계 광물밖에 답이 없대요." + NovaNext + "네, 다시 가요.",
-        "에너지 배달 성공! 도시 절반에 불이 들어왔어요." + NovaNext + "그런데 겨울이 온대요. 한 번만 더 가요, 이번엔 진짜 마지막이에요.",
+        "에너지 배달 성공! 도시 절반에 불이 들어왔어요." + NovaNext + "그런데 겨울이 온대요. 이번이 진짜 마지막이니 한 번만 더 가요.",
     };
 
     // 이륙 대사 (회차별)
@@ -140,71 +135,14 @@ public partial class GameManager
         return go;
     }
 
-    void BuildFuelGauge(Transform H, float x, float y, float w)
-    {
-        // 연료 줄 뒤의 어두운 띠: 글자와 막대를 한 묶음으로 보이게 한다
-        var pill = new GameObject("FuelRowBg", typeof(RectTransform), typeof(Image));
-        pill.transform.SetParent(H, false);
-        var pillImg = pill.GetComponent<Image>();
-        pillImg.color = new Color(0.06f, 0.1f, 0.16f, 0.85f);
-        pillImg.raycastTarget = false;
-        Place(pill.GetComponent<RectTransform>(), new Vector2(x - 6f, y + 4f), new Vector2(w + 12f, 30f), new Vector2(0, 1));
 
-        fuelLabel = MakeText(H, 18, TextAnchor.MiddleLeft);
-        fuelLabel.text = "<color=#9fe8ff>연료</color>";
-        Place(fuelLabel.rectTransform, new Vector2(x, y), new Vector2(60, 26), new Vector2(0, 1));
 
-        var bg = new GameObject("FuelBar", typeof(RectTransform), typeof(Image));
-        bg.transform.SetParent(H, false);
-        var bgImg = bg.GetComponent<Image>();
-        bgImg.color = new Color(0.1f, 0.14f, 0.2f, 0.9f);
-        bgImg.raycastTarget = false;
-        Place(bg.GetComponent<RectTransform>(), new Vector2(x + 58f, y - 7f), new Vector2(w - 58f - 70f, 12), new Vector2(0, 1));
-
-        var fill = new GameObject("FuelFill", typeof(RectTransform), typeof(Image));
-        fill.transform.SetParent(bg.transform, false);
-        fuelFillImg = fill.GetComponent<Image>();
-        fuelFillImg.raycastTarget = false;
-        fuelFill = fill.GetComponent<RectTransform>();
-        fuelFill.anchorMin = Vector2.zero;
-        fuelFill.anchorMax = new Vector2(0f, 1f);
-        fuelFill.offsetMin = fuelFill.offsetMax = Vector2.zero;
-
-        fuelPctText = MakeText(H, 18, TextAnchor.MiddleRight);
-        Place(fuelPctText.rectTransform, new Vector2(x + w - 66f, y), new Vector2(66, 26), new Vector2(0, 1));
-        AddReadable(fuelLabel);
-        AddReadable(fuelPctText);
-    }
-
-    int fuelPctShown = -1, fuelRunShown = -1;
-    bool fuelFullShown;
-
-    void UpdateFuelGauge(float dt)
-    {
-        if (fuelFill == null) return;
-        float target = FuelPercent();
-        fuelShown = fuelShown < 0f ? target : Mathf.MoveTowards(fuelShown, target, 40f * dt);   // 오를 때 천천히 차오른다
-        fuelFill.anchorMax = new Vector2(fuelShown / 100f, 1f);
-        bool full = fuelShown >= 99.5f;
-        float pulse = full ? 0.75f + 0.25f * Mathf.Sin(Time.time * 4f) : 1f;
-        fuelFillImg.color = full ? new Color(1f, 0.84f, 0.4f) * pulse : new Color(0.35f, 0.85f, 1f);
-        // 글자는 숫자가 바뀔 때만 다시 만든다 (매 프레임 새 문자열을 만들지 않게)
-        int pct = Mathf.FloorToInt(fuelShown);
-        if (pct != fuelPctShown || full != fuelFullShown || state.Data.expedition != fuelRunShown)
-        {
-            fuelPctShown = pct;
-            fuelFullShown = full;
-            fuelRunShown = state.Data.expedition;
-            fuelPctText.text = (full ? "<color=#ffd76a>" : "") + pct + "%" + (full ? "</color>" : "");
-            fuelLabel.text = state.Data.expedition > 1 ? "<color=#9fe8ff>에너지</color>" : "<color=#9fe8ff>연료</color>";   // 2회차부터는 지구에 보낼 에너지
-        }
-    }
 
     // ---------- 노바 (탐사선 AI) 대화창 ----------
     // 0번(불시착 직후 첫 대사)은 엔딩의 복선이다. 엔딩에서 노바는 하모니 호의 광물 지도를
     // "우리가 처음 불시착했을 때 받은 그 데이터"라고 짚는다(UnknownPlanet.cs).
     // 그래서 추락 직전에 잡힌 신호(OpeningInner)가 '누가 보내 준 이 성계 광물 지도'였다고 여기서 알리고(3회차 60% 대사의
-    // "우리가 처음 받은 지도"가 이것이다), 귀환 목표(지구까지 갈 연료)도 함께 말한다. 바로 앞 대사가 "…살았네요"라서
+    // "어디서 본 것 같은" 숫자가 이것이다), 귀환 목표(지구까지 갈 연료)도 함께 말한다. 바로 앞 대사가 "…살았네요"라서
     // '살았다'는 말은 빼고 나쁜 소식부터 한다. 이 배열은 세이브의 novaSaid 번호와 맞물려 있어 글만 바꾸고 줄 수는 그대로 둔다
     static readonly string[] NovaLines =
     {
@@ -215,14 +153,15 @@ public partial class GameManager
         "여기까지 오니 기지가 꽤 멀게 느껴져요. 화물칸이 차면 돌아가는 길은 제가 화살표로 짚어 드릴게요.",   // 4: 1회차 안내 공백 메우기 (예전 '연료 40%' 자리)
         "와, 보라 성운 결정이 에너지 코어예요. 구경은 캐면서 하세요.",
         "크리스탈 행성 항로가 열려 있어요. 저 보라 빛, 여기서도 보이는 것 같지 않아요?",   // 6: 1회차 안내 공백 메우기 (예전 '연료 60%' 자리)
-        "용암 결정이 마지막 재료, 추진제예요. 발밑 조심하세요, 수리비 없어요.",
+        "용암 결정이 마지막 재료, 추진제예요. 수리비는 없으니 발밑 조심하세요.",
         "기지 네 곳 완성, 연료 80%예요. 남은 건 엔진 정비뿐이니 강화를 끝까지 올려 주세요.",
-        "화물칸이 가득 찼어요. 기지에 내려 주세요, 제가 들고 갈 순 없어요.",   // 드론이 있으면 HbNovaLine(HbInput.cs)이 드론도 말한다
-        "드론이 생겼어요. 저보다 성실한 동료라니, 조금 긴장돼요.",   // 쓰는 법은 큰 안내 카드가 알린다 (같은 말을 두 번 하지 않게)
+        "화물칸이 가득 찼어요. 제가 들고 갈 순 없으니 기지에 내려 주세요.",   // 드론이 있으면 HbNovaLine(HbInput.cs)이 드론도 말한다
+        "드론이 생겼어요. 저보다 성실한 동료라니, 조금 긴장돼요.",   // 드론 구매 큰 카드와 함께 (Tutorial.cs UpdateHopHint). 쓰는 법은 카드가 알린다
         "",   // (쓰지 않음: 예전 '연료 100%' 대사. 세이브의 novaSaid 번호를 지키려고 자리만 남긴다. 지금은 FuelLines가 맡는다)
         "다음 탐사 땐 연료 확인 좀 해 주세요. …그래도 재밌었어요.",
     };
     const int NovaFinalLine = 12;   // 엔딩 이륙 대사 (조건 검사 없이 직접 부른다)
+    const int NovaDroneLine = 10;   // 드론 구매 반응 (조건 검사 없이 드론 큰 카드와 함께 부른다)
 
     GameObject novaRoot;
     Text novaText;
@@ -252,7 +191,7 @@ public partial class GameManager
             case 7: return planetIndex == 3;                       // 용암 행성 첫 도착
             case 8: return false;
             case 9: return state.CargoTotal >= state.CargoCap;     // 화물칸 처음 가득 참
-            case 10: return false;                                 // 드론 해금은 큰 안내 카드가 알린다 (같은 말을 두 번 하지 않게)
+            case 10: return false;                                 // 드론 구매 반응은 큰 카드와 함께 직접 부른다 (Tutorial.cs UpdateHopHint)
             case 11: return false;
             default: return false;
         }
@@ -263,6 +202,7 @@ public partial class GameManager
     {
         if (novaCur != null || novaQueue.Count > 0) return;
         if (TutorialNovaWaiting) return;   // 튜토리얼 대사가 퍼센트 대사보다 먼저 나간다 (Tutorial.cs)
+        if (EvolveMomentHolding) return;   // 강화 순간의 차례(갈림길 반응 → 강화 대사 → 다음 행성)가 끝날 때까지 퍼센트 대사를 미룬다 (Reward.cs)
         if (CheckFuelLine()) return;
         var said = state.Data.novaSaid;
         if (said == null) return;
@@ -323,12 +263,16 @@ public partial class GameManager
     void NovaSayNow(string line, float hold = 2.6f) => NovaSayNowAs(null, line, hold);
 
     // 줄을 비우지 않고 다음 차례로 말한다: 말하는 중이 아니면 바로, 말하는 중이면 지금 대사 다음 (기다리던 대사는 그 뒤로 미룬다)
+    // 줄로 들어간 경우에도 hold를 지킨다: 맨 앞 조각을 기억해 두면, 그 조각이 화면에 오를 때 NovaFirstHoldTick이 머무는 시간을 hold로 바꾼다
+    // (UpdateNova는 줄에서 꺼낸 대사에 3.4초를 준다. 나눈 대사의 나머지 조각은 NovaSayNow와 같이 3.4초)
     void NovaSayFirst(string line, float hold = 2.6f)
     {
         if (novaCur == null && novaQueue.Count == 0) { NovaSayNow(line, hold); return; }
         var rest = novaQueue.ToArray();
         novaQueue.Clear();
         NovaEnqueue(line);
+        novaFirstRef = novaQueue.Count > 0 ? novaQueue.Peek() : null;
+        novaFirstHold = hold;
         foreach (var s in rest) novaQueue.Enqueue(s);
     }
 

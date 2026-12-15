@@ -42,7 +42,9 @@ public partial class GameManager
     public static float UnknownFinalChargeTop = 0.35f; // 정점 직전까지 빛 기둥이 차오르는 정도 (정점의 폭을 1로 볼 때)
     public static float UnknownFinalDuck = 0.35f, UnknownFinalDuckHold = 0.9f, UnknownFinalDuckRelease = 1.6f;   // 정점에서 앰비언스를 잠깐 낮춘다 (크기 배율, 유지, 회복 초)
     const float CreditsSkipHold = 1f;                                          // 크레딧 건너뛰기: 아무 키나 이만큼 누르고 있어야 한다
-    public static float CreditsEndSongAt = 47.5f, CreditsMinDur = 24f, CreditsMaxDur = 40f;   // 크레딧 길이 (위 CreditsRoll 설명)
+    public static float CreditsMinDur = 24f, CreditsMaxDur = 40f;   // 크레딧 길이 (곡을 못 맞출 때 CreditsMinDur)
+    public static float CreditsFitMinDur = 18f;   // 곡의 숨 자리에 맞출 때는 이만큼까지 줄일 수 있다 (노바 대사가 길어 곡이 많이 흘렀을 때)
+    public static float CreditsBreathLead = 19f;  // 크레딧이 끝나고 숨 자리까지: 감사 카드 두 장 13.9초 + 타이틀로 줄어드는 약 5초
     const float CreditsMusicUp = 3f;                                           // 크레딧이 시작되면 엔딩 곡이 이 시간에 걸쳐 제 크기로
 
     // 신호탑·잔해 위치 (무대 원점 기준, 착륙한 탐사선이 원점. 켜야 하는 탑 수 = 이 배열 길이)
@@ -170,6 +172,7 @@ public partial class GameManager
         if (fadeImage != null) fadeImage.color = Color.black;
         Sfx.StopScore(UnknownAmbFadeOut, "unknown_amb");
         unknownShakeLeft = 0f;
+        unknownFinalStartU = -1f;
         ClearUnknownStage();
         ClearNova();
         GameLog.Write("미지의 행성 무대 끝");
@@ -334,7 +337,8 @@ public partial class GameManager
                     // 소리(tower_final)는 차오르다 UnknownFinalPeak초에 정점이 온다: 빛 기둥은 그때까지 차오르고, 번쩍임·흔들림·덕킹은 정점에 맞춘다
                     tw.final = true;
                     tw.litT = -UnknownFinalPeak;
-                    Sfx.Play("tower_final", 1f);
+                    unknownFinalStartU = Time.unscaledTime;
+                    Sfx.Play("tower_final", 1f, 0f);   // 음높이 흔들림 0: 흔들면 정점 시각이 최대 5% 어긋난다
                     StartCoroutine(UnknownFinalPeakFx());
                     StartCoroutine(RevealUnknownWreckLater(UnknownFinalPeak + UnknownRevealDelay));
                 }
@@ -503,11 +507,22 @@ public partial class GameManager
     }
 
     float unknownShakeLeft;   // 마지막 탑 흔들림 남은 시간
+    float unknownFinalStartU = -1f;   // 마지막 탑 소리를 낸 실제 시각 (Time.unscaledTime, -1 = 아직)
+
+    // 마지막 탑 연출의 시계(초, 소리 시작 = 0): 나고 있는 tower_final의 재생 위치를 그대로 쓴다.
+    // 소리는 일시정지 중에도 계속 나므로(작아질 뿐) 게임 시간(deltaTime)으로 세면 어긋난다. 소리가 없으면(끝났거나 꺼짐) 실제 시간
+    float UnknownFinalClock()
+    {
+        if (unknownFinalStartU < 0f) return 0f;
+        float ct = Sfx.ClipTime("tower_final");
+        return ct >= 0f ? ct : Time.unscaledTime - unknownFinalStartU;
+    }
 
     // 마지막 탑 소리의 정점: 번쩍임(옛 UI 포함) + 흔들림 + 앰비언스 덕킹
     IEnumerator UnknownFinalPeakFx()
     {
-        for (float t = 0f; t < UnknownFinalPeak; t += Time.deltaTime) yield return null;
+        float guardU = Time.unscaledTime + UnknownFinalPeak + 2f;   // 시계가 멈춰도(소리 장치 문제) 무한히 기다리지 않게
+        while (unknownFinalStartU >= 0f && UnknownFinalClock() < UnknownFinalPeak && Time.unscaledTime < guardU) yield return null;
         if (unknownRoot == null) yield break;   // 무대가 이미 치워졌다
         Sfx.Duck(UnknownFinalDuck, UnknownFinalDuckHold, 0.12f, UnknownFinalDuckRelease);
         unknownShakeLeft = UnknownFinalShakeTime;
@@ -517,7 +532,8 @@ public partial class GameManager
 
     IEnumerator RevealUnknownWreckLater(float delay)
     {
-        for (float t = 0f; t < delay; t += Time.deltaTime) yield return null;
+        float guardU = Time.unscaledTime + delay + 2f;
+        while (unknownFinalStartU >= 0f && UnknownFinalClock() < delay && Time.unscaledTime < guardU) yield return null;
         if (unknownRoot != null) RevealUnknownWreck();   // 무대가 이미 치워졌으면 하지 않는다
     }
 
@@ -1078,7 +1094,8 @@ public partial class GameManager
             if (tw.beam == null) continue;
             if (tw.lit)
             {
-                tw.litT += dt;
+                if (tw.final && unknownFinalStartU >= 0f) tw.litT = UnknownFinalClock() - UnknownFinalPeak;   // 소리 시계를 따른다 (정점 = 0)
+                else tw.litT += dt;
                 float popT = tw.final ? UnknownFinalPopTime : 0.9f;
                 float pop;
                 if (tw.litT < 0f)
@@ -1258,10 +1275,19 @@ public partial class GameManager
         rt.pivot = new Vector2(0.5f, 1f);
         rt.sizeDelta = new Vector2(1400, 1500);
         GameLog.Write("크레딧 시작 (배경 " + slides.Count + "장)");
-        // 길이: 엔딩 곡 구조에 맞춘다. 크레딧(+감사 카드 두 장 약 14초)이 끝나 타이틀로 갈 때 곡이 숨 고르는 자리(약 64~67초, TitleMusic.cs)에
-        // 줄어들도록, 곡이 CreditsEndSongAt초에 닿을 때 크레딧을 마친다. 곡이 없거나 읽기 전이면 기본 24초
+        // 길이: 엔딩 곡 구조에 맞춘다. 크레딧(+감사 카드 두 장 약 14초)이 끝나 타이틀로 갈 때 곡이 숨 고르는 자리(TitleMusic.cs EndingMusicBreaths)에서
+        // 다 줄어들도록, 크레딧 길이가 CreditsFitMinDur~CreditsMaxDur에 드는 첫 숨 자리를 고른다. 못 고르면(곡이 없거나 읽기 전 포함) 기본 24초.
+        // 건너뛰면 TitleMusic.cs의 규칙(다음 숨 자리 또는 짧은 페이드)이 맡는다
         float songT = Sfx.ScoreTime("ending");
-        float Dur = songT >= 0f ? Mathf.Clamp(CreditsEndSongAt - songT, CreditsMinDur, CreditsMaxDur) : CreditsMinDur;
+        float Dur = CreditsMinDur, fitBreath = -1f;
+        if (songT >= 0f)
+            foreach (float b in EndingMusicBreaths)
+            {
+                float d = b - CreditsBreathLead - songT;
+                if (d >= CreditsFitMinDur && d <= CreditsMaxDur) { Dur = d; fitBreath = b; break; }
+            }
+        GameLog.Write("크레딧: 엔딩 곡 위치 " + (songT >= 0f ? songT.ToString("0.0") + "초" : "없음(곡 없음·읽는 중)") + ", 크레딧 " + Dur.ToString("0.0") + "초"
+            + (fitBreath >= 0f ? ", 맞춘 숨 자리 " + fitBreath.ToString("0.#") + "초" : ", 숨 자리 못 맞춤"));
         const float Travel = 1080f + 1100f, Cross = 1.4f;
         float seg = slides.Count > 0 ? (Dur - 1.5f) / slides.Count : Dur;   // 한 장이 머무는 시간 (마지막 1.5초는 다 함께 어두워진다)
         var canvasRt = (RectTransform)canvasGo.transform;
@@ -1318,7 +1344,7 @@ public partial class GameManager
             skipText.color = new Color(0.75f, 0.82f, 0.9f, 0.85f * showA);
             sbRt.sizeDelta = new Vector2(300f * Mathf.Clamp01(skipHeld / CreditsSkipHold), 3f);
             skipImg.enabled = skipHeld > 0f;
-            if (skipHeld >= CreditsSkipHold) { GameLog.Write("크레딧 건너뜀 (길게 누름)"); break; }
+            if (skipHeld >= CreditsSkipHold) { GameLog.Write("크레딧 건너뜀 (길게 누름, 엔딩 곡 위치 " + Sfx.ScoreTime("ending").ToString("0.0") + "초)"); break; }
             yield return null;
         }
         Destroy(canvasGo);

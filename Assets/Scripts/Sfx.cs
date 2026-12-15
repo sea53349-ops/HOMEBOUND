@@ -145,6 +145,21 @@ public static class Sfx
         catch (System.Exception e) { LogOnce(e); }
     }
 
+    // 지금 나고 있는 id 소리의 재생 위치(파일 기준 초). 나고 있지 않으면 -1.
+    // 연출을 소리의 정점에 맞출 때 쓴다 (마지막 신호탑): 게임 시간·실제 시간이 아니라 소리 자체의 시계를 따른다
+    public static float ClipTime(string id)
+    {
+        if (!Ready || pool == null || string.IsNullOrEmpty(id)) return -1f;
+        if (!cache.TryGetValue(id, out var clip) || clip == null) return -1f;
+        float best = -1f;
+        for (int i = 0; i < pool.Length; i++)
+        {
+            var s = pool[i];
+            if (s != null && s.clip == clip && s.isPlaying && s.time > best) best = s.time;
+        }
+        return best;
+    }
+
     // 음높이를 정해 재생한다 (새 UI 키트의 HbStage.PlayPitched가 부른다: 연달아 칠 때 반음씩 올라가는 소리).
     // 믹스 레벨(BaseVol)과 최소 간격(Gate)은 Play와 같고, 음높이 흔들림은 넣지 않는다 (부르는 쪽이 정한 음높이 그대로)
     public static void PlayPitched(string id, float pitch, float vol = 1f)
@@ -789,16 +804,19 @@ public static class Sfx
             case "takeoff": return 0.65f;
             case "land": return 0.65f;
             // 재해·엔딩 (VARCO 파일 12개를 활성 RMS로 다시 맞췄다, 2026-12-15: 일회성 -18dB, 경고 사이렌 -16dB, 눈보라 루프 -22dB,
-            // 점프 -23dB·착지 -24dB). 아래 값을 곱한 실효 크기: 채굴 타격 약 -16.4dB, 발걸음 약 -29dB 기준
+            // 점프 -23dB·착지 -24dB, 마지막 탑만 -15dB). 실효 크기 = 파일 활성 RMS + BaseVol + 부르는 쪽 배율(dB),
+            // 채굴 타격 약 -16.4dB, 발걸음 약 -29dB 기준. 표와 측정 방법: Docs/사운드_크기표.md (Tools/sound_levels.py)
             case "hazard_warn": return 1f;      // 실효 -16dB, 2.2초 이어지는 사이렌: 채굴 타격(-16.4)보다 또렷하게
-            case "hazard_start": return 0.8f;   // -20dB
+            case "hazard_start": return 0.8f;   // 파일 -18dB × 0.8 = -19.9dB. 부르는 쪽 배율은 1(기본값)이어야 -20dB가 된다 (0.6을 곱하면 -24.4dB)
             case "meteor_whistle": return 0.6f; // -22dB (가까울수록 크게: 부르는 쪽 0.12~0.5배)
             case "meteor_boom": return 0.85f;   // -19dB (거리 배율은 부르는 쪽)
             case "thunder": return 0.8f;
             case "erupt_roar": return 0.85f;
             case "blizzard_wind": return 0.6f;  // 루프 -22dB × 0.6 = -26.4dB: 바람이 깔리되 발걸음·대사를 덮지 않게
             case "tower_on": return 0.75f;      // -20.5dB
-            case "tower_final": return 0.95f;   // -18.4dB: 엔딩 클라이맥스 (정점에서 배경 소리를 덕킹한다, UnknownPlanet.cs)
+            case "tower_final": return 1f;      // 실효 -15dB: 엔딩 클라이맥스. 파일을 다시 다듬었다(2026-12-15, 원본 Backup_Assets/sfx_원본_2026-12-15):
+                                                // 몸통 -17.3dB는 그대로, 정점(2.6초) 100ms -7.4dB로 몸통보다 약 10dB 크게(전 3.4dB), 정점 직전 2.3초에 살짝 숨을 죽인다.
+                                                // 정점에서 배경 소리를 덕킹한다(UnknownPlanet.cs). 볼륨 상한(1)에 닿아 더 키우려면 파일을 키운다
             case "shatter_big": return 0.6f;    // -22.4dB: 깨짐 합성음(harvest) 위에 겹쳐 깔린다
             case "jump": return 0.5f;           // -29dB: 발걸음(-29dB)과 같은 크기
             case "jump_land": return 0.45f;     // -31dB: 점프보다 조금 작게

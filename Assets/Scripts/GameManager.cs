@@ -5,9 +5,9 @@ using GLTFast;
 using UnityEngine;
 using UnityEngine.UI;
 
-// v4: 미확인 행성 탐사 + 탐사기지 강화.
-// 기지 근처에서 행성으로 출발(1/2/3), 행성에서 스캔(E)과 채굴(Space)로 화물을 싣고 귀환(R).
-// 기지 근처에서 F로 화물을 제출하고, 제출한 자원으로 기지에서만 업그레이드한다.
+// GameManager 본체: 공용 필드, 부팅(Boot·Awake), 에셋 읽기, 매 프레임 흐름(Update), 카메라·조명, glb 읽기.
+// 기능별 나머지는 GameManager.*.cs(기지·채굴·스캔·행성·지형·하늘·UI 생성·HUD·메뉴·입력·엔딩)와 다른 partial 파일에 있다.
+// 어느 파일이 무엇을 맡는지는 Docs/hb-구조-지도.md를 본다.
 public partial class GameManager : MonoBehaviour
 {
     enum Mode { Base, Planet }
@@ -143,7 +143,7 @@ public partial class GameManager : MonoBehaviour
     float autoSaveTimer = 10f;
     int lastStage = -1;   // 단계 완료 알림용 (-1이면 아직 기록 전)
 
-    Text warehouseText, cargoText, stageText, signalText, feedbackText, hintText;
+    Text cargoText, signalText, hintText;   // 왼쪽 위 목표·위쪽 알림·창고 글자는 키트 HUD가 맡아 만들지 않는다 (지우기 전: 커밋 7360332)
     Image crosshair;                 // 화면 가운데 조준점 (코드로 그린 십자)
     float crossScale = 1f;
     bool crossTarget;                // 캘 수 있는 광물이 손 닿는 거리에 있다
@@ -157,9 +157,6 @@ public partial class GameManager : MonoBehaviour
     Text[] oreWhText;
     float[] oreCellX;
     float oreStepW;
-    Image hudBg, feedbackBg;
-    static readonly Color UpNormal = new Color(0.2f, 0.25f, 0.45f, 0.95f);
-    static readonly Color UpSelected = new Color(0.9f, 0.65f, 0.2f, 0.98f);
 
     // 화면 흐름: 타이틀 → 플레이 ↔ 일시정지(Esc)
     bool inTitle = true;
@@ -226,7 +223,7 @@ public partial class GameManager : MonoBehaviour
 
     // 행성별 조명: 해 색·세기·각도, 하늘/수평/바닥 환경광 (행성마다 공기가 다르게 느껴지도록)
     static readonly Color[] SunColor = { new Color(1f, 0.96f, 0.9f), new Color(0.85f, 0.93f, 1f), new Color(0.95f, 0.85f, 1f), new Color(1f, 0.72f, 0.5f) };
-    static readonly float[] SunIntensity = { 1.15f, 1.1f, 0.6f, 0.95f };   // 크리스탈 행성은 어둡게: 결정·광물의 빛과 번개가 돋보이게 (PlanetFx.cs)
+    static readonly float[] SunIntensity = { 1.15f, 0.95f, 0.6f, 0.95f };   // 크리스탈 행성은 어둡게: 결정·광물의 빛과 번개가 돋보이게 (PlanetFx.cs). 얼음 1.1→0.95: 화면 0.78 → 약 0.73 (환경_톤표 0.75 아래)
     static readonly Vector3[] SunEuler = { new Vector3(38, -40, 0), new Vector3(30, -60, 0), new Vector3(45, 20, 0), new Vector3(26, -20, 0) };
     static readonly Color[] AmbSky = { new Color(0.44f, 0.44f, 0.48f), new Color(0.42f, 0.52f, 0.68f), new Color(0.28f, 0.2f, 0.38f), new Color(0.38f, 0.22f, 0.2f) };
     static readonly Color[] AmbEquator = { new Color(0.32f, 0.31f, 0.32f), new Color(0.32f, 0.4f, 0.5f), new Color(0.2f, 0.15f, 0.27f), new Color(0.34f, 0.18f, 0.12f) };
@@ -322,7 +319,7 @@ public partial class GameManager : MonoBehaviour
         BuildUI();
         BuildMenus(uiCanvas.transform);   // 키트가 캔버스를 여러 개 만들므로 검색하지 않고 원본 캔버스를 직접 쓴다
         UiShotsBoot();   // 화면 검수용 캡처 (개발 빌드에서 -uishots 로 켰을 때만, UiShots.cs)
-        HbAfterBuildUi();   // 새 UI: 대체되는 옛 HUD 조각을 끄고 다리를 만든다 (HbBridgeAccess.cs)
+        HbAfterBuildUi();   // 키트 다리·메뉴를 만들고 남은 원본 UI 조각 자리를 맞춘다 (HbBridgeAccess.cs)
 
         _ = SafeLoadAssetsAsync();
     }
@@ -425,6 +422,7 @@ public partial class GameManager : MonoBehaviour
     {
         float dt = Time.deltaTime;
 
+        NovaFirstHoldTick();   // NovaSayFirst가 줄에 넣은 대사의 머무는 시간 (GameManager.Hud.cs)
         HbSlotGuardTick();   // 칸 선택 창을 연 마우스 누름이 칸 버튼까지 누르지 않게 (SaveSlots.cs)
         bool settingsUp = HbSettingsUp;   // 설정 창 (타이틀·일시정지에서 연다): 키트 설정 화면 (HbMenus.cs)
         if (inTitle)
@@ -488,7 +486,6 @@ public partial class GameManager : MonoBehaviour
         TryOfferFork();                // 강화 갈림길 (Forks.cs)
         CheckStoryTriggers();
         UpdateTutorial();   // 초반 튜토리얼 카드 (Tutorial.cs)
-        UpdateFuelGauge(dt);
 
         Look(dt);
         HandleTeleportInput();
