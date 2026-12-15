@@ -347,8 +347,10 @@ public partial class GameManager
             }
 
             UpdateUnknownFx();
+            UpdateUnknownArrow(allLit);   // 땅 위 금빛 화살표: 다음 신호탑(다 켰으면 하모니 호) 쪽 (UnknownArrow.cs)
             yield return null;
         }
+        UpdateUnknownArrow(true, true);   // 기록을 여는 동안은 숨긴다
 
         // 3) 기록 열기: 조작을 멈추고 잔해 둘레로 카메라가 옮겨 간다
         unknownPromptRoot.SetActive(false);
@@ -1166,6 +1168,7 @@ public partial class GameManager
     {
         if (unknownRoot != null) Destroy(unknownRoot.gameObject);
         unknownRoot = null;
+        unknownGroundArrow = null;   // 땅 위 안내 화살표 (unknownRoot와 함께 지워졌다)
         unknownMotes = null;
         unknownTowers.Clear();
         unknownBlockers.Clear();

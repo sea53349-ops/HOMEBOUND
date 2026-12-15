@@ -75,7 +75,7 @@ public partial class GameManager
         int ore = Mathf.Clamp(d.ore, 0, OreGlow.Length - 1);
         // 광물이 부서지는 빛: 광물 색, 반투명 (흰색이면 화면이 번쩍인다)
         Color pop = OreGlow[ore];
-        VfxPop(VfxShatterTex, d.pos + Vector3.up * 0.8f, new Vector2(1.8f, 1.8f), 0.45f, new Color(pop.r, pop.g, pop.b, 0.45f));
+        VfxPop(VfxShatterTex, d.pos + Vector3.up * 0.8f, new Vector2(1.8f, 1.8f), 0.55f, new Color(pop.r, pop.g, pop.b, 0.45f));
         Material rockMat = null;
         if (d.renderers != null)
             foreach (var r in d.renderers) if (r != null && r.sharedMaterial != null) { rockMat = r.sharedMaterial; break; }
@@ -214,10 +214,10 @@ public partial class GameManager
         main.loop = false;
         main.simulationSpace = ParticleSystemSimulationSpace.World;
         main.maxParticles = ShatterGlintCount * 4;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(0.35f, 0.8f);
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.5f, 0.85f);   // 제미나이 검수: 빛 조각이 작고 짧았다
         main.startSpeed = new ParticleSystem.MinMaxCurve(3f, 7.5f);
         main.gravityModifier = 0.9f;
-        main.startSize = new ParticleSystem.MinMaxCurve(0.025f, 0.06f);
+        main.startSize = new ParticleSystem.MinMaxCurve(0.04f, 0.09f);
         Color c = OreGlow[ore];
         main.startColor = new ParticleSystem.MinMaxGradient(new Color(c.r, c.g, c.b, 0.75f), Color.Lerp(c, Color.white, 0.2f) * new Color(1f, 1f, 1f, 0.6f));
 

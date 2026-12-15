@@ -51,6 +51,10 @@ public partial class GameManager
             yield return EndingShot("e4_harmony_far", far, b.center);
         }
         else GameLog.Write("하모니 호가 무대에 없습니다");
+        // 1인칭 시점 그대로 (발 앞의 금빛 안내 화살표와 주변 밀도 확인, UnknownArrow.cs)
+        yield return new WaitForEndOfFrame();
+        ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(uiShotDir, "e5_firstperson.png"));
+        yield return null;
         yield return new WaitForSeconds(0.5f);
         Application.Quit();
     }

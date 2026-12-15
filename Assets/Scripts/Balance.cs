@@ -153,18 +153,20 @@ public static class Balance
     public static readonly string[] ProbeTiers = { "Models/probe_stage1.glb", "Models/probe_ship.glb", "Models/probe_stage3.glb", "Models/probe_stage4.glb",
         "Models/probe_stage5.glb", "Models/probe_stage6.glb", "Models/probe_stage7.glb", "Models/probe_stage8.glb", "Models/probe_stage9.glb", "Models/probe_stage10.glb" };
 
-    // 회차별 기지/탐사선 강화 최대 레벨: 1회차 4, 2회차 8, 3회차부터 12 (강화 1번 = Lv 1. 강화 레벨과 기지는 회차가 바뀌어도 남는다)
-    public static readonly int[] EvolveCapByRun = { 4, 8, 12 };
-    public const int EvolveMaxLevel = 12;
-    // 강화 레벨(0~12) → 외형 모델 단계(0~9): Lv4 = 3단계, Lv8 = 6단계, Lv12 = 9단계
-    public static int EvolveTier(int lv) => Mathf.Clamp(lv * 3 / 4, 0, BaseTiers.Length - 1);
+    // 회차별 기지/탐사선 강화 최대 레벨: 1회차 3, 2회차 6, 3회차부터 9 (강화 1번 = Lv 1. 강화 레벨과 기지는 회차가 바뀌어도 남는다)
+    //   예전에는 회차마다 4번이었는데 외형은 3단계씩만 바뀌어 한 번은 모습이 그대로였다. 강화 1번 = 외형 1단계로 맞췄다
+    public static readonly int[] EvolveCapByRun = { 3, 6, 9 };
+    public const int EvolveMaxLevel = 9;
+    // 강화 레벨(0~9) → 외형 모델 단계(0~9)
+    public static int EvolveTier(int lv) => Mathf.Clamp(lv, 0, BaseTiers.Length - 1);
 
     // 회차별 일반 강화 최대 레벨: 강화 광물이 용암에 닿는 레벨까지.
     //   1회차 Lv8 (Lv7~8 용암), 2회차 Lv16 (Lv15~16 용암), 3회차 Lv20 (Lv20 용암), 그 뒤(무한 모드)는 4레벨마다 용암이라 회차마다 +4
     //   용암 다음 레벨에서 끊는다 (다시 파랑 광석으로 싸지면 한 회차 안에서 끝없이 오른다)
     public static int RunLevelCap(int run) => run <= 1 ? 8 : run == 2 ? 16 : 20 + 4 * (run - 3);
 
-    // 기지/탐사선 강화 보상: 강화할 때마다 셋 중 하나를 고른다 (영구, 회차가 바뀌어도 남는다)
+    // (예전) 기지/탐사선 강화 보상: 강화할 때마다 셋 중 하나를 고르던 영구 배율. 지금은 강화 갈림길로 바뀌어 새로 얻지 않는다.
+    //   예전 세이브에 남은 고른 횟수(SaveData.rewards)는 배율로 계속 쓴다 (GameState.RewardBonus)
     public struct RewardDef
     {
         public string name;
@@ -237,12 +239,13 @@ public static class Balance
     //   한 번 제출로 강화를 몰아 사는 폭주를 막는다.
     //   목표 배율은 회차 길이를, 비용 배율은 회차마다 강화를 꾸준히 사는지를 정한다. 강화 갈림길(회차마다 기지/탐사선 강화 1~3번째에
     //   고르는 화물·드론·채굴량·광역 채굴·제출·시추 배율)이 들어간 수입 기준으로 맞춘다.
+    //   영구 강화 보상(+15%·+25%… 곱으로 쌓이던 것)을 갈림길로 바꾸면서 2회차 이후 배율을 낮췄다 (140/1700/13600 → 60/450/3600).
     //   Tools/balance_sim.py forks 기준 (구매 순서 4가지 × 갈림길 AAA·BBB·ABA·BAB, 숙련 플레이 시간):
-    //   1회차 13~22분(중앙 17) 강화 51~76번 / 2회차 11~31분(중앙 16) 강화 43~74번 / 3회차 11~21분(중앙 16) 강화 18~60번
-    //   2회차의 긴 쪽(25분 이상)은 '기지 강화 먼저' 순서만 그렇다 (정제·채굴 팔을 뒤로 미룬다)
-    public static readonly double[] ExpeditionGoalMul = { 1, 140, 1700, 13600 };       // 단계 목표 광물량 배율 (1~4회차)
+    //   1회차 13~23분(중앙 19) 강화 42~76번 / 2회차 7~32분(중앙 17) 강화 45~74번 / 3회차 8~19분(중앙 12) 강화 17~58번, 합계 35~61분
+    //   2회차의 긴 쪽(25분 이상)은 '채굴 팔 먼저'·'기지 강화 먼저' 순서다 (정제·시추를 뒤로 미룬다)
+    public static readonly double[] ExpeditionGoalMul = { 1, 60, 450, 3600 };       // 단계 목표 광물량 배율 (1~4회차)
     // 강화 비용 배율 (1~4회차). 늦게 열리는 기술(광역 채굴)도 그 회차에 Lv0 값으로 바로 살 수 있다. 4회차(자유 탐사 첫 회차)는 3회차의 ×8
-    public static readonly double[] ExpeditionCostMul = { 1, 70, 1100, 8800 };
+    public static readonly double[] ExpeditionCostMul = { 1, 30, 300, 2400 };
     // 높은 레벨의 비용 곡선: HighLevelFrom 레벨부터는 레벨마다 (성장률 × HighLevelCostGrowth)로 오른다 (1회차는 최대 Lv8이라 그대로)
     public const int HighLevelFrom = 8;
     public const double HighLevelCostGrowth = 1.35;
@@ -321,19 +324,21 @@ public static class Balance
     public static bool IsRemoved(int i) => i == (int)Up.LavaCore;
     public const double DrillBase = 3;      // 시추 1회 기본량 (너무 작으면 강화해도 창고 숫자에 티가 안 난다)
     public const double DrillGrowth = 1.45;                           // 시추 설비(보너스): 3 × 1.45^(Lv-1) × 회차 목표 배율 (Lv8 위로는 DrillGrowthHigh)
-    // ---------- 강화 갈림길 (Forks.cs): 회차마다 기지/탐사선 강화 1·2·3번째에 하나씩 고른다 ----------
-    //   0 나르는 방식: 가 큰 화물칸(화물 한도 ×1.5) / 나 빠른 드론(드론 대기시간 ×0.5)
-    //   1 캐는 방식:   가 깊은 채굴(광물 하나의 채굴량 ×1.3) / 나 넓은 채굴(광역 채굴을 1회차부터 열고 범위 ×1.3)
-    //   2 버는 방식:   가 현장 정제(기지에서 직접 제출 ×1.6. 드론을 거치지 않는 대신 무인 기지보다 조금 크게) / 나 무인 기지(시추 설비·드론 운반 ×1.8)
+    // ---------- 강화 갈림길 (Forks.cs): 기지/탐사선 강화(회차의 1~3번째)마다, 1단계 달성 뒤, 첫 재해 뒤에 1번·2번 중 하나를 고른다 ----------
+    //   0 나르는 방식: 1 큰 화물칸(화물 한도 ×1.5) / 2 궤도 수송(행성을 떠날 때 자동 보관에도 정제 배율)
+    //   1 캐는 방식:   1 깊은 채굴(광물 하나의 채굴량 ×1.3) / 2 빠른 채굴(채굴 시간 ×0.7)
+    //   2 버는 방식:   1 현장 정제(기지에서 직접 제출 ×1.6) / 2 무인 기지(시추 설비·드론 운반 ×1.8)
+    //   드론·광역 채굴은 강화 목록에 있으므로 갈림길에서 키우지 않는다
     public const int ForkCount = 5, ForkHaul = 0, ForkDig = 1, ForkEarn = 2, ForkHazard = 3, ForkScan = 4;
-    public const double ForkCargoMul = 1.5, ForkDroneCooldownMul = 0.5, ForkDepositMul = 1.3, ForkAreaRadiusMul = 1.3, ForkSubmitMul = 1.6, ForkAutoMul = 1.8;
+    public const double ForkCargoMul = 1.5, ForkDepositMul = 1.3, ForkSubmitMul = 1.6, ForkAutoMul = 1.8;
+    public const float ForkFastMineMul = 0.7f;   // 갈림길 '빠른 채굴': 채굴 시간 ×0.7
     // 재해 대응 (회차의 첫 재해가 끝난 뒤에 고른다)
     //   가 '회피 반응': 낙하 경고 ×1.5 길게, 원 가장자리(반지름 2배 안)에서 피하면 화물 +5%, 눈보라 속 감속 절반
     //   나 '방호막': 맞아서 잃는 화물 절반, 안전 구역(기지·탐사선 주변) 2배
     public const float ForkDodgeWarnMul = 1.5f, ForkDodgeEdgeMul = 2f, ForkDodgeCooldown = 1.5f;
     public const double ForkDodgeGain = 0.05, ForkShieldLossMul = 0.5;
     public const float ForkShieldSafeMul = 2f;
-    // 스캔 방식 (기지/탐사선 강화 2번째)
+    // 스캔 방식 (이번 회차 1단계 달성 뒤)
     //   가 '집중 스캔': 스캔 대기시간 절반, 범위 ×0.8, 크리스탈 행성에서 광물이 2배 오래 보인다
     //   나 '넓은 스캔': 스캔 범위 ×1.5
     public const float ForkFocusCooldownMul = 0.5f, ForkFocusRadiusMul = 0.8f, ForkFocusCrystalMul = 2f, ForkWideRadiusMul = 1.5f;
@@ -417,8 +422,8 @@ public static class Balance
                          tierOre = new[] { G, G, V, V, V, L, L, L }, tierCost = new double[] { 60, 80, 40, 55, 70, 30, 40, 50 } , infinite = true },
         new UpgradeDef { name = "시추 설비", desc = "[기지] 광석을 자동으로 창고에 쌓는다 (강화할수록 빠르고 많이, 최대 Lv20)", maxLevel = 20, ore = G, hasPrereq = false,
                          tierOre = new[] { G, G, V, V, L, L, L, L }, tierCost = new double[] { 80, 100, 45, 55, 25, 30, 35, 40 } , costGrowth = 1.45 },   // 자동화는 보너스: 무한 대신 최대 Lv20. 1.6일 때 Lv5~8이 1회차 귀환 비용의 1/3(용암 1.2만 개)을 차지했다
-        // 최대 Lv12. 회차마다 올릴 수 있는 레벨이 다르다 (EvolveCapByRun: 4 → 8 → 12). 강화할 때마다 보상을 하나 고른다.
-        new UpgradeDef { name = "다음 기지/탐사선 강화", desc = "[기지·탐사선] 외형 다음 단계 + 다음 행성 해금 + 보상 선택", maxLevel = EvolveMaxLevel, ore = B, hasPrereq = false,
+        // 최대 Lv9. 회차마다 올릴 수 있는 레벨이 다르다 (EvolveCapByRun: 3 → 6 → 9). 강화할 때마다 갈림길을 하나 고른다 (Forks.cs).
+        new UpgradeDef { name = "다음 기지/탐사선 강화", desc = "[기지·탐사선] 외형 다음 단계 + 다음 행성 해금 + 갈림길 선택", maxLevel = EvolveMaxLevel, ore = B, hasPrereq = false,
                          tierOre = new[] { B, G, V, V, L, L, L, L, L, L, L, L }, tierCost = EvolveCosts },
         // 용암 코어: 1회차 목표 Lv8 (무한 강화). 용암 결정으로만 산다
         new UpgradeDef { name = "용암 코어",   desc = "[기지] 제출량 레벨마다 +20% (곱으로 쌓임)", maxLevel = 8, ore = L, hasPrereq = false,

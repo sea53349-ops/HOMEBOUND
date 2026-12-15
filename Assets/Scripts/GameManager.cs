@@ -50,6 +50,7 @@ public partial class GameManager : MonoBehaviour
         public float radius;
         public float age;
         public bool shrink;
+        public float dur = PingDuration;   // 지속 시간 (채굴 타격 고리는 짧게)
     }
     const float MineReach = 2.4f;
     const float EyeHeight = 1.0f;   // 눈높이: 땅에서 약 1.5m (너무 낮으면 화면 절반이 바닥이다)
@@ -1753,7 +1754,7 @@ public partial class GameManager : MonoBehaviour
         pingPool.Push(p);
     }
 
-    void SpawnPing(Vector3 center, float radius, bool shrink = false)
+    void SpawnPing(Vector3 center, float radius, bool shrink = false, float dur = PingDuration)
     {
         string ringPath = shrink ? "Art/VFX/fx_mine_ring_v2.png" : "Art/VFX/fx_scan_ring_v2.png";
         if (pingPool.Count > 0)
@@ -1765,6 +1766,7 @@ public partial class GameManager : MonoBehaviour
             reuse.radius = radius;
             reuse.age = 0f;
             reuse.shrink = shrink;
+            reuse.dur = dur;
             reuse.go.SetActive(true);   // 색·크기는 UpdatePings가 매 프레임 다시 쓰므로 이전 값을 지울 필요가 없다
             pings.Add(reuse);
             return;
@@ -1777,7 +1779,7 @@ public partial class GameManager : MonoBehaviour
         mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         mr.receiveShadows = false;
         pings.Add(new Ping { go = go, rend = mr, mpb = new MaterialPropertyBlock(),
-                             center = go.transform.position, radius = radius, shrink = shrink });
+                             center = go.transform.position, radius = radius, shrink = shrink, dur = dur });
     }
 
     void UpdatePings(float dt)
@@ -1787,7 +1789,7 @@ public partial class GameManager : MonoBehaviour
         {
             var p = pings[i];
             p.age += dt;
-            float t = Mathf.Clamp01(p.age / PingDuration);
+            float t = Mathf.Clamp01(p.age / p.dur);
             // 감속 곡선(ease-out cubic): 처음에 빠르게 퍼지고 끝에서 천천히 멈춘다
             float e = 1f - (1f - t) * (1f - t) * (1f - t);
             float r = p.shrink ? p.radius * Mathf.Sin(t * Mathf.PI) : p.radius * e;
@@ -1978,7 +1980,7 @@ public partial class GameManager : MonoBehaviour
             var target = TargetDeposit();
             if (target != null)
             {
-                SpawnPing(target.pos + Vector3.up * 0.5f, 1.2f, true);
+                SpawnPing(target.pos + Vector3.up * 0.5f, 0.6f, true, 0.25f);   // 제미나이 검수: 노란 고리가 넓게 퍼져 시선을 흩뜨렸다 (1.2m·0.9초 → 0.6m·0.25초)
                 SpawnHitLight(target.pos + Vector3.up * 0.5f);
                 SpawnSparks(target);
                 if (ToolPower > 1.4f) SpawnSparks(target);   // 좋은 도구는 불꽃도 한 번 더
@@ -3624,13 +3626,13 @@ public partial class GameManager : MonoBehaviour
                 // 일반 강화도 기지 위에서 짧게 반짝여 구매가 눈에 보이게 한다
                 EvolveBurst(14);
                 SpawnPing(BaseOrigin, BaseMaxR(planetIndex) * 0.8f);
-                VfxPop(VfxPillarTex, BaseOrigin, new Vector2(2.4f, 4.8f), 1.2f, Color.white, false, 1.5f);   // 강화 빛기둥
+                EvolvePillarFx();   // 강화 빛기둥 (VfxEvents.cs)
             }
             ShowFeedback(Balance.Upgrades[idx].name + " 강화! (Lv " + state.Level((Balance.Up)idx) + ")");
             // 진화 때는 팡파레만 울리고, 일반 강화 소리를 겹치지 않게 뺀다
             if (idx != (int)Balance.Up.BaseEvolve) Sfx.Play("upgrade");
             state.Save();
-            if (idx == (int)Balance.Up.BaseEvolve) OpenRewardPanel();   // 보상 셋 중 하나 고르기 (Reward.cs)
+            if (idx == (int)Balance.Up.BaseEvolve) TryOfferFork();   // 강화 보상 = 강화 갈림길 고르기 (Forks.cs)
         }
         else
         {

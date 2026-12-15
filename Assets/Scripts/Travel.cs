@@ -53,10 +53,11 @@ public partial class GameManager
         // 0.4초짜리 페이드가 한 프레임 만에 83% 건너뛰고 화면이 툭 튀어나온다
         for (float t = 0; t < time; t += Mathf.Min(Time.deltaTime, 0.05f))
         {
+            if (fadeImage == null) yield break;   // 게임을 끄는 중 (화면이 먼저 지워졌다)
             fadeImage.color = new Color(0, 0, 0, Mathf.Lerp(from, to, t / time));
             yield return null;
         }
-        fadeImage.color = new Color(0, 0, 0, to);
+        if (fadeImage != null) fadeImage.color = new Color(0, 0, 0, to);
     }
 
     // 비행 연출이 예외로 끊겨도 화면·상태가 검은 채로 남지 않게 정리한다
@@ -70,7 +71,7 @@ public partial class GameManager
         // 지구 귀환 비행은 빼야 한다: 귀환하면 창고는 비워지고 화물칸만 다음 회차로 이어지므로, 여기서 내리면 화물이 사라진다
         if (!endingFlight && state.CargoTotal > 0)
         {
-            bool refineLost = state.RefineMultiplier > 1.0001;
+            bool refineLost = state.RefineMultiplier > 1.0001 && !state.ForkIs(Balance.ForkHaul, 2);   // 갈림길 '궤도 수송'은 정제가 붙는다
             double got = state.BankCargoRaw();
             state.Save();
             ShowFeedback("출발 전 화물 자동 보관 +" + Balance.Format(got) + (refineLost ? " (정제 없음. 기지에서 " + KeyWith(KeyInteract, "F", "로", "로") + " 내면 정제 적용)" : " (창고)"));

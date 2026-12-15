@@ -30,7 +30,7 @@ public class SaveData
     public double starDataTotal;                                     // 지금까지 받은 항성 데이터 합계
     public int[] perks = new int[Balance.Perks.Length];              // 영구 연구 레벨 (초기화되지 않는다)
     public int[] rewards = new int[Balance.Rewards.Length];          // 기지/탐사선 강화 보상으로 고른 횟수 (영구)
-    public int rewardPending;                                        // 아직 고르지 않은 보상 수
+    public int rewardPending;                                        // (예전) 아직 고르지 않은 보상 수. 이제 늘지 않고, 불러올 때 0으로 비운다
     public int fuelLine;                                             // 이번 회차에 노바가 말한 연료 10% 단계 (0~10)
     public int[] runStartLevels;                                     // 이번 회차를 시작할 때의 강화 레벨 (2회차부터 연료 게이지 계산용)
     public bool finalSeen;                                           // 3회차 엔딩(미지의 행성 → 지구 귀환 → 크레딧)을 끝까지 봤는지
@@ -140,9 +140,8 @@ public class GameState
     // 드론 해금 여부 (보라 광석으로 1레벨 강화하면 해금된다)
     public bool HasDrone => Level(Balance.Up.Drone) >= 1;
 
-    // 드론 재사용 대기시간: 레벨별 표 (Lv1 30초, Lv2 10초). 갈림길 '빠른 드론'이면 절반
-    public float DroneInterval => Balance.DroneCooldowns[Mathf.Clamp(Level(Balance.Up.Drone) - 1, 0, Balance.DroneCooldowns.Length - 1)]
-        * (ForkIs(Balance.ForkHaul, 2) ? (float)Balance.ForkDroneCooldownMul : 1f);
+    // 드론 재사용 대기시간: 레벨별 표 (Lv1 30초, Lv2 10초)
+    public float DroneInterval => Balance.DroneCooldowns[Mathf.Clamp(Level(Balance.Up.Drone) - 1, 0, Balance.DroneCooldowns.Length - 1)];
 
     // 드론이 나른 광석을 기지 창고에 넣는다 (정제 배율 적용. 갈림길 '무인 기지'면 더 늘어난다)
     public void DroneDeliver(double[] load)
@@ -167,13 +166,15 @@ public class GameState
             return Math.Max(0, Level(Balance.Up.BaseEvolve) - start);
         }
     }
-    // 갈림길이 열리는 때: 기지/탐사선 강화 1번째 나르는 방식 → 2번째 스캔 방식 → 3번째 캐는 방식 → 4번째 버는 방식,
-    //   재해 대응은 이번 회차의 첫 재해를 끝까지 겪은 뒤 (회차마다 기지/탐사선 강화는 4번까지라 강화로는 넷만 열 수 있다)
-    static readonly int[] ForkOrder = { Balance.ForkHaul, Balance.ForkScan, Balance.ForkDig, Balance.ForkEarn };
+    // 갈림길이 열리는 때: 기지/탐사선 강화 1번째 나르는 방식 → 2번째 캐는 방식 → 3번째 버는 방식 (회차마다 강화는 3번),
+    //   스캔 방식은 이번 회차 1단계를 달성한 뒤, 재해 대응은 이번 회차의 첫 재해를 끝까지 겪은 뒤
+    static readonly int[] ForkEvolveOrder = { Balance.ForkHaul, Balance.ForkDig, Balance.ForkEarn };
+    static readonly int[] ForkOrder = { Balance.ForkHaul, Balance.ForkScan, Balance.ForkDig, Balance.ForkEarn, Balance.ForkHazard };
     public bool ForkUnlocked(int k)
     {
         if (k == Balance.ForkHazard) return Data.runHazards > 0;
-        int at = Array.IndexOf(ForkOrder, k);
+        if (k == Balance.ForkScan) return CurrentStage >= 1;
+        int at = Array.IndexOf(ForkEvolveOrder, k);
         return at >= 0 && EvolvesThisRun > at;
     }
     public int ForksChosen
@@ -186,7 +187,6 @@ public class GameState
         get
         {
             foreach (int k in ForkOrder) if (Fork(k) == 0 && ForkUnlocked(k)) return k;
-            if (Fork(Balance.ForkHazard) == 0 && ForkUnlocked(Balance.ForkHazard)) return Balance.ForkHazard;
             return -1;
         }
     }
@@ -458,8 +458,7 @@ public class GameState
     }
 
     // 이 회차에 열려 있는지 (광역 채굴처럼 특정 회차부터 열리는 강화)
-    public bool IsOpenInRun(int i) => !Balance.IsRemoved(i) && (Balance.Upgrades[i].minExpedition <= Data.expedition
-        || (i == (int)Balance.Up.Signal && ForkIs(Balance.ForkDig, 2)));   // 갈림길 '넓은 채굴'은 광역 채굴을 일찍 연다
+    public bool IsOpenInRun(int i) => !Balance.IsRemoved(i) && Balance.Upgrades[i].minExpedition <= Data.expedition;
 
     public bool IsUnlocked(int i)
     {
@@ -472,7 +471,7 @@ public class GameState
     // 최대 레벨: 무한 업그레이드는 최대가 없다
     //   무한 강화도 회차마다 최대가 있다 (Balance.RunLevelCap: 강화 광물이 용암에 닿는 레벨까지)
     public bool IsMaxed(int i) => Data.levels[i] >= MaxLevelNow(i);
-    // 이번 회차에 올릴 수 있는 최대 레벨: 기지/탐사선 강화는 4 → 8 → 12, 나머지는 Lv8 → 16 → 20 → +4 (자기 최대 레벨을 넘지 않는다)
+    // 이번 회차에 올릴 수 있는 최대 레벨: 기지/탐사선 강화는 3 → 6 → 9, 나머지는 Lv8 → 16 → 20 → +4 (자기 최대 레벨을 넘지 않는다)
     public int MaxLevelNow(int i)
     {
         if (i == (int)Balance.Up.BaseEvolve) return EvolveCap;
@@ -596,7 +595,7 @@ public class GameState
         Data.warehouse[CostOre(i)] -= Cost(i);
         if (NeedsUpper(i)) Data.warehouse[UpperOre(i)] -= Balance.UpperAmount;
         Data.levels[i]++;
-        if (i == (int)Balance.Up.BaseEvolve) Data.rewardPending++;   // 강화할 때마다 보상을 하나 고른다
+        // 기지/탐사선 강화의 보상은 강화 갈림길이다 (ForkDue가 이번 회차 강화 수를 보고 연다). 예전의 영구 보상 고르기는 없앴다
         return true;
     }
 
@@ -660,7 +659,7 @@ public class GameState
     // 광역 채굴(R): 일정 시간 동안 범위 안의 광물을 한꺼번에 캔다. 스캔은 E
     // 광역 채굴은 Signal 칸의 강화로 연다 (Lv1부터 사용). 레벨마다 범위 +1m, 지속 +1초
     public bool HasAreaBuff => IsUnlocked((int)Balance.Up.Signal) && Level(Balance.Up.Signal) >= 1;
-    public float AreaRadius => (4f + 1f * Mathf.Min(Level(Balance.Up.Signal), 20)) * (ForkIs(Balance.ForkDig, 2) ? (float)Balance.ForkAreaRadiusMul : 1f);              // Lv1 5m → Lv20 24m
+    public float AreaRadius => 4f + 1f * Mathf.Min(Level(Balance.Up.Signal), 20);              // Lv1 5m → Lv20 24m
     public float AreaDuration => 5f + 0.75f * Mathf.Min(Level(Balance.Up.Signal), 20);         // Lv1 5.8초 → Lv20 20초
     public float AreaCooldown => 30f;                                                           // 재사용 대기시간 (지속 시간 포함)
     public float ScanRadius => (8f + 4f * Level(Balance.Up.DeepScanner))
@@ -682,6 +681,7 @@ public class GameState
             float t = Mathf.Max(0.25f, 1.6f - 0.17f * Mathf.Min(ml, 8));
             t *= Mathf.Pow(0.93f, Mathf.Max(0, ml - 8));
             t *= Mathf.Pow(0.9f, Data.rewards[Balance.RewardMineSpeed]);   // 보상: 채굴 속도
+            if (ForkIs(Balance.ForkDig, 2)) t *= Balance.ForkFastMineMul;   // 갈림길 '빠른 채굴'
             return Mathf.Max(0.03f, t);
         }
     }
@@ -852,8 +852,10 @@ public class GameState
         double total = 0;
         for (int k = 0; k < Data.cargo.Length; k++)
         {
-            Data.warehouse[k] += Data.cargo[k];
-            total += Data.cargo[k];
+            // 갈림길 '궤도 수송': 떠날 때 실은 화물에도 정제 배율이 붙는다
+            double v = ForkIs(Balance.ForkHaul, 2) ? Math.Floor(Data.cargo[k] * RefineMultiplier) : Data.cargo[k];
+            Data.warehouse[k] += v;
+            total += v;
             Data.cargo[k] = 0;
         }
         return total;
@@ -920,6 +922,12 @@ public class GameState
         Data.rewards = FixLength(Data.rewards, Balance.Rewards.Length);
         Data.hazardSeen = FixLength(Data.hazardSeen, Balance.HazardNames.Length);
         Data.forks = FixLength(Data.forks, Balance.ForkCount);
+        Data.rewardPending = 0;   // 예전 세이브에 밀려 있던 보상 고르기는 버린다 (이미 고른 보상 배율은 남는다)
+        // 예전 세이브(회차마다 강화 4번, 최대 Lv12)의 기지/탐사선 강화 레벨을 새 최대(회차마다 3번)로 줄인다
+        int evoIdx = (int)Balance.Up.BaseEvolve;
+        if (Data.levels[evoIdx] > EvolveCap) Data.levels[evoIdx] = EvolveCap;
+        if (Data.runStartLevels != null && evoIdx < Data.runStartLevels.Length && Data.runStartLevels[evoIdx] > Data.levels[evoIdx])
+            Data.runStartLevels[evoIdx] = Data.levels[evoIdx];
         Data.runRewards = FixLength(Data.runRewards, Balance.Perks.Length);
         if (Data.expedition < 1) Data.expedition = 1;
         // 캔 매장지 기록은 그대로 불러온다. 다시 자라는 시간은 GameManager.ResetRunSession이 불러온 시점부터 새로 잰다.

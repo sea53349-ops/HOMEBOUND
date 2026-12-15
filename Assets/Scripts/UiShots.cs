@@ -27,10 +27,11 @@ public partial class GameManager
         Directory.CreateDirectory(GameState.SaveDirOverride);
         bool tools = Array.IndexOf(Environment.GetCommandLineArgs(), "-toolshots") >= 0;   // 채굴 도구만 찍는다
         bool ending = EndingShotsRequested();   // 엔딩 무대의 하모니 호만 찍는다 (EndingShots.cs)
-        uiShotDir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "Screenshots", tools ? "tools" : ending ? "ending" : "ui"));
+        bool fx = FxClipRequested();   // 이펙트 짧은 영상 프레임 (FxClip.cs)
+        uiShotDir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "Screenshots", tools ? "tools" : ending ? "ending" : fx ? "fxclip" : "ui"));
         Directory.CreateDirectory(uiShotDir);
         foreach (var f in Directory.GetFiles(uiShotDir, "*.png")) File.Delete(f);
-        StartCoroutine(tools ? ToolShotsRun() : ending ? EndingShotsRun() : UiShotsRun());
+        StartCoroutine(tools ? ToolShotsRun() : ending ? EndingShotsRun() : fx ? FxClipRun() : UiShotsRun());
     }
 
     IEnumerator Shot(string name, float settle = 0.6f)
@@ -168,13 +169,6 @@ public partial class GameManager
         yield return Shot("22_upgrade_panel", 1.2f);
         OpenUpgradePanel(false);
 
-        // 보상 고르기
-        d.rewardPending = 1;
-        OpenRewardPanel();
-        yield return Shot("23_reward_panel", 1.2f);
-        ChooseRewardForShots();
-        yield return new WaitForSeconds(0.5f);
-
         // 강화 갈림길 카드 (Forks.cs)
         d.forks = new int[Balance.ForkCount];
         if (state.EvolvesThisRun < 1) d.levels[(int)Balance.Up.BaseEvolve]++;
@@ -237,13 +231,6 @@ public partial class GameManager
         GameLog.Write("화면 캡처 끝");
         yield return new WaitForSeconds(0.5f);
         Application.Quit();
-    }
-
-    void ChooseRewardForShots()
-    {
-        if (!rewardOpen || rewardOpts == null) return;
-        rewardOpenFrame = -1;
-        PickReward(0);
     }
 
     // 뒤 단계에서 추가한 화면(키트 일시정지·설정·조작 키 바꾸기·강화 창)을 찍는 자리. 새 UI일 때만 찍는다

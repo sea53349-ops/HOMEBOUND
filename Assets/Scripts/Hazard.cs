@@ -31,6 +31,7 @@ public partial class GameManager
     {
         public GameObject go;
         public MeshRenderer ring;
+        public MeshRenderer fill;   // 안쪽에서 차오르는 원 (떨어지기까지 남은 시간)
         public MaterialPropertyBlock mpb;
         public LineRenderer line;
         public Vector3 pos;
@@ -326,6 +327,15 @@ public partial class GameManager
             s.ring.sharedMaterial = VfxAdditiveMat(VfxHazardTex, PingMat("Art/VFX/fx_mine_ring_v2.png"));   // 경고 홀로그램 링 (없으면 예전 고리)
             s.ring.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             s.ring.receiveShadows = false;
+            var fillGo = new GameObject("Fill");
+            fillGo.transform.SetParent(s.go.transform, false);
+            fillGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            fillGo.transform.localPosition = Vector3.up * 0.02f;
+            fillGo.AddComponent<MeshFilter>().sharedMesh = QuadMesh();
+            s.fill = fillGo.AddComponent<MeshRenderer>();
+            s.fill.sharedMaterial = s.ring.sharedMaterial;
+            s.fill.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            s.fill.receiveShadows = false;
             var lineGo = new GameObject("Line");
             lineGo.transform.SetParent(s.go.transform, false);
             s.line = lineGo.AddComponent<LineRenderer>();
@@ -368,10 +378,14 @@ public partial class GameManager
             if (!s.done)
             {
                 // 경고 단계: 원이 깜빡이며 점점 밝아진다
+                // (제미나이 검수: 고리가 가늘고 어두워 지형에 묻히고, 떨어질 때까지의 긴장감이 약했다)
+                //   밝기 1.2 → 2.8, 안쪽 원이 0.2 → 1.0으로 차오르고, 마지막 0.3초는 12Hz로 빠르게 점멸
                 float k = Mathf.Clamp01(s.age / s.warn);
-                float blink = 0.55f + 0.45f * Mathf.Sin(s.age * (6f + 14f * k));
-                float bright = (0.9f + 1.6f * k) * blink;
+                float left = s.warn - s.age;
+                float blink = left < 0.3f ? (Mathf.Repeat(s.age * 12f, 1f) < 0.5f ? 1f : 0.35f) : 0.7f + 0.3f * Mathf.Sin(s.age * (6f + 10f * k));
+                float bright = (1.2f + 1.6f * k * k) * blink;
                 SetStrikeRing(s, s.radius * (s.erupt ? 0.5f + 0.5f * k : 1f), hot * bright, 1f);
+                SetStrikeFill(s, s.radius * (0.2f + 0.8f * k * k), hot * (0.8f + 1.2f * k), 0.35f + 0.4f * k);
 
                 // 유성: 실제 바위에 불덩이를 입힌 운석이 하늘에서 떨어져 경고 원이 끝나는 순간 닿는다 (HazardFx.cs)
                 if (!s.erupt && !s.meteorSent && s.age >= s.warn - MeteorFallTime)
@@ -392,6 +406,7 @@ public partial class GameManager
             // 잔상: 원이 퍼지며 사라지고, 분출은 불기둥이 솟았다 꺼진다 (용암 분수 그림이 없을 때만 예전 선 기둥)
             float t = Mathf.Clamp01(s.age / HazardAfterglow);
             SetStrikeRing(s, s.radius * (1f + 0.5f * t), hot * 2.2f, 1f - t);
+            SetStrikeFill(s, 0f, hot, 0f);
             if (s.erupt && VfxAdditiveMat(FxLavaFountainTex, null) == null)
             {
                 s.line.enabled = true;
@@ -405,6 +420,20 @@ public partial class GameManager
             else s.line.enabled = false;
             if (t >= 1f) RetireStrike(i);
         }
+    }
+
+    MaterialPropertyBlock strikeFillMpb;   // 처음 쓸 때 만든다 (MonoBehaviour 필드 초기화에서 만들면 유니티가 막는다)
+    void SetStrikeFill(HazardStrike s, float r, Color c, float alpha)
+    {
+        if (s.fill == null) return;
+        s.fill.enabled = alpha > 0.001f && r > 0.01f;
+        if (!s.fill.enabled) return;
+        s.fill.transform.localScale = new Vector3(2f * r, 2f * r, 1f);
+        if (strikeFillMpb == null) strikeFillMpb = new MaterialPropertyBlock();
+        var tint = new Color(c.r, c.g, c.b, alpha);
+        strikeFillMpb.SetColor("_TintColor", tint);
+        strikeFillMpb.SetColor("_Color", tint);
+        s.fill.SetPropertyBlock(strikeFillMpb);
     }
 
     void SetStrikeRing(HazardStrike s, float r, Color c, float alpha)
@@ -464,9 +493,10 @@ public partial class GameManager
     {
         shakeT = Mathf.Max(shakeT, strong ? 0.22f : 0.16f);   // 1인칭 카메라 흔들림 (UpdateCamera)
         if (!UseNewUi) return;
-        HbUiKit.HbScreenFx.Shake(strong ? 0.16f : 0.11f, strong ? 0.35f : 0.25f);
-        HbUiKit.HbScreenFx.Vignette(strong ? 0.55f : 0.45f, 0.05f, HazardHitRed);
-        HbUiKit.HbTween.Delay(0.15f, () => HbUiKit.HbScreenFx.Vignette(0f, 0.6f, HazardHitRed));
+        // (제미나이 검수: 피격 테두리·흔들림이 거의 느껴지지 않았다 → 테두리 0.65까지, 0.4초에 빠지고, 흔들림 0.25초·진폭 0.18)
+        HbUiKit.HbScreenFx.Shake(strong ? 0.18f : 0.13f, 0.25f);
+        HbUiKit.HbScreenFx.Vignette(strong ? 0.65f : 0.5f, 0.05f, HazardHitRed);
+        HbUiKit.HbTween.Delay(0.12f, () => HbUiKit.HbScreenFx.Vignette(0f, 0.4f, HazardHitRed));
         HbUiKit.HbScreenFx.Flash(HazardHitRed, 0.15f, strong ? 0.07f : 0.05f);   // 아주 옅게: 가운데 시야는 그대로
     }
 }

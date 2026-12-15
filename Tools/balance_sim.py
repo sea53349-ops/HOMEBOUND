@@ -17,8 +17,8 @@
 import math, sys, json, statistics
 
 P = dict(
-    goal_mul=[1, 140, 1700, 13600],   # Balance.ExpeditionGoalMul
-    cost_mul=[1, 70, 1100, 8800],     # Balance.ExpeditionCostMul
+    goal_mul=[1, 60, 450, 3600],      # Balance.ExpeditionGoalMul
+    cost_mul=[1, 30, 300, 2400],      # Balance.ExpeditionCostMul
     stage=[200, 1200, 3000, 600],     # Balance.Stages[].oreAmount
     hard=[1.0, 1.8, 2.8, 4.0],
     base_yield=lambda run: 3.0 * run,
@@ -34,7 +34,6 @@ P = dict(
     runs=3,
     forks='ABA',        # 갈림길 기본 선택 (섞기)
     area_per=0.6,       # 광역 채굴이 있을 때 매장지 하나의 시간 배율 (대략)
-    area_fork=0.85,     # 갈림길 2B(범위 ×1.3)로 시간 배율에 더 곱한다 (대략: 범위 넓이 ×1.69 중 일부만 시간에 효과)
     up={},              # 강화 표 덮어쓰기: {"Refine": [tierCost0, growth, runCostMul]} (runCostMul은 null 가능)
 )
 ORDERS = {
@@ -61,7 +60,7 @@ UP = {
  'Cargo':   ([B,B,G,G,V,V,L,L], 30, 1.5, 12, True, 0, None),
  'Refine':  ([G,G,V,V,V,L,L,L], 60, 1.55, 8, True, 0, None),
  'Drill':   ([G,G,V,V,L,L,L,L], 80, 1.45, 20, False, 0, None),
- 'Evolve':  ([B,G,V,V,L,L,L,L], 100, 1.3, 12, False, 0, None),
+ 'Evolve':  ([B,G,V,V,L,L,L,L], 100, 1.3, 9, False, 0, None),
  'Collect': ([B,B,G,G,V,V,L,L], 40, 1.55, 8, True, 0, None),
  'Drone':   ([V,L], 80, 1.3, 2, False, 0, None),
 }
@@ -69,7 +68,7 @@ for k, v in P['up'].items():
     t = list(UP[k]); t[1] = v[0]; t[2] = v[1]
     if len(v) > 2: t[6] = v[2]
     UP[k] = tuple(t)
-EVO_CAP = [4, 8, 12]
+EVO_CAP = [3, 6, 9]   # Balance.EvolveCapByRun
 
 def run_cap(run): return 8 if run <= 1 else 16 if run == 2 else 20 + 4 * (run - 3)
 def tier_ore(t, lv):
@@ -89,7 +88,6 @@ def max_now(s, k):
     return cap if inf else min(mx, cap)
 
 def is_open(s, k):
-    if k == 'Signal' and fork(s, 1) == 'B': return True   # 갈림길 2B: 광역 채굴을 1·2회차에도 연다
     return UP[k][5] <= s.run
 
 def cost_curve(g, lv):
@@ -161,9 +159,10 @@ def buy_all(s, t):
                 s.wh[o] -= c; s.lv[k] += 1; bought = True; s.buys += 1
                 s.buy_t.append(t); s.buy_k.append(k); s.run_buys[k] = s.run_buys.get(k, 0) + 1
                 if k == 'Evolve':
-                    s.rewards[[0, 1, 0, 2, 0, 5][s.lv[k] % 6]] += 1
+                    # 강화 보상(영구) 대신 갈림길: 회차 1번째 나르는 방식, 2번째 캐는 방식, 3번째 버는 방식 (스캔·재해 갈림길은 생산 배율 없음)
                     n = s.run_buys[k] - 1
-                    if n < 3 and n < len(FORKS): s.fork[n] = FORKS[n]
+                    slot = {0: 0, 1: 1, 2: 2}.get(n)
+                    if slot is not None and slot < len(FORKS): s.fork[slot] = FORKS[slot]
         if not bought and convert(s): bought = True
 
 def convert(s):
@@ -227,9 +226,9 @@ def simulate_run(s, limit=4 * 3600):
         n = max(1, math.ceil(cap / y))
         if ore == need_p:   # 단계 광물은 목표를 채우면 거기서 멈춘다
             n = max(1, min(n, math.ceil(max(1, stage_goal(s, st) - s.mined[ore]) / y)))
-        per = mine_time(s, ore) + 11.0 / speed(s) + 0.6
+        per = mine_time(s, ore) * (0.7 if fork(s, 1) == 'B' else 1.0) + 11.0 / speed(s) + 0.6   # 갈림길 '빠른 채굴'
         if s.lv['Signal'] >= 1 and is_open(s, 'Signal'):   # 광역 채굴 (대략)
-            per *= P['area_per'] * (P['area_fork'] if fork(s, 1) == 'B' else 1.0)
+            per *= P['area_per']
         dt = n * per
         amt = n * y
         s.mined[ore] += amt
@@ -240,7 +239,7 @@ def simulate_run(s, limit=4 * 3600):
         g_walk = 1.6 if fork(s, 2) == 'A' else 1.0
         use_drone = False
         if s.lv['Drone'] >= 1:
-            cd = (30 if s.lv['Drone'] == 1 else 10) * (0.5 if fork(s, 0) == 'B' else 1.0)
+            cd = 30 if s.lv['Drone'] == 1 else 10
             wait = max(0, drone_ready - (t + dt)) + 1
             g_drone = 1.8 if fork(s, 2) == 'B' else 1.0
             use_drone = g_drone / (dt + wait) >= g_walk / (dt + walk)

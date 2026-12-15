@@ -211,14 +211,11 @@ public static class AutoPlayBuild
 
         // 다음 기지/탐사선 강화: 다음 행성 해금 + 보상 1개
         g.Data.warehouse[g.CostOre(evolve)] = g.Cost(evolve);
-        ok &= Check("강화 Lv1: 얼음 행성 해금 + 보상 대기 1", g.Buy(evolve) && g.IsPlanetUnlocked(1) && !g.IsPlanetUnlocked(2) && g.Data.rewardPending == 1);
-        var opts = g.RewardOptions();
-        ok &= Check("보상 후보: 서로 다른 3개, 삭제된 보상 없음", opts.Length == 3 && opts[0] != opts[1] && opts[1] != opts[2] && opts[0] != opts[2]
-                                                              && System.Array.IndexOf(opts, Balance.RewardRemovedSpeed) < 0
-                                                              && System.Array.IndexOf(opts, Balance.RewardStarData) < 0);   // 항성 데이터 보상도 삭제됨
-        int pickedBefore = g.Data.rewards[opts[0]];
-        g.ChooseReward(opts[0]);
-        ok &= Check("보상: 고른 보상 횟수 +1, 대기 0", g.Data.rewards[opts[0]] == pickedBefore + 1 && g.Data.rewardPending == 0);
+        g.Data.forks = new int[Balance.ForkCount];
+        ok &= Check("강화 Lv1: 얼음 행성 해금 + 보상 고르기 없음", g.Buy(evolve) && g.IsPlanetUnlocked(1) && !g.IsPlanetUnlocked(2) && g.Data.rewardPending == 0);
+        ok &= Check("강화 1번째: 갈림길 '나르는 방식'이 열린다", g.ForkDue == Balance.ForkHaul);
+        g.ChooseFork(Balance.ForkHaul, 1);
+        ok &= Check("갈림길 고른 뒤: 강화 2번째 전에는 다음 갈림길 없음", g.ForkDue < 0 && g.ForksChosen == 1);
 
         // 스캐너: 최대 레벨에서 대기시간이 정확히 최소에 닿는다 (그 위 레벨은 효과가 없으므로 없어야 한다)
         g.Data.levels[scanner] = Balance.Upgrades[scanner].maxLevel;
@@ -232,7 +229,7 @@ public static class AutoPlayBuild
 
         // 회차별 강화 최대: 강화 광물이 용암에 닿는 레벨까지 (1회차 Lv8)
         int collect = (int)Balance.Up.Collect;
-        ok &= Check("강화 최대: 1회차 Lv8 (무한 강화 포함)", g.MaxLevelNow(collect) == 8 && g.MaxLevelNow(scanner) == 8 && g.EvolveCap == 4);
+        ok &= Check("강화 최대: 1회차 Lv8 (무한 강화 포함)", g.MaxLevelNow(collect) == 8 && g.MaxLevelNow(scanner) == 8 && g.EvolveCap == 3);
         g.Data.levels[collect] = 8;
         ok &= Check("강화 최대: Lv8이면 더 못 삼", g.IsMaxed(collect) && !g.CanBuy(collect));
         g.Data.levels[collect] = 0;

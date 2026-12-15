@@ -354,8 +354,13 @@ public partial class GameManager
             m.scorch.localScale = new Vector3(5f, 5f, 1f);
         }
         // 충돌 폭발: 섬광 판 + 튀는 파편 + 불티
-        VfxPop(VfxAdditiveMat(FxImpactBlastTex, null) != null ? FxImpactBlastTex : VfxShatterTex,
-               m.to + Vector3.up * 1.4f, new Vector2(7.5f, 7.5f), 0.75f, new Color(1f, 0.8f, 0.6f, 1f));
+        // (제미나이 검수: 가산 혼합이 겹쳐 가운데가 하얗게 날아가고 0.3초 만에 뚝 끊겼다 → 밝기를 낮추고 붉게 식으며 0.9초 남긴다)
+        string blast = VfxAdditiveMat(FxImpactBlastTex, null) != null ? FxImpactBlastTex : VfxShatterTex;
+        Vector3 bp = m.to + Vector3.up * 1.4f;
+        VfxPopEx(blast, bp, new Vector2(4.5f, 4.5f), new Vector2(12f, 12f), 0.9f,
+                 new Color(1f, 0.95f, 0.77f, 0.62f), new Color(0.54f, 0.11f, 0f, 0.5f), 0.15f, 2.5f, 0.6f);
+        VfxPopEx(blast, bp, new Vector2(2.5f, 2.5f), new Vector2(5.5f, 5.5f), 0.35f,
+                 new Color(1f, 0.85f, 0.55f, 0.55f), new Color(1f, 0.42f, 0.1f, 0.4f), 0f, 1.5f);   // 짧은 섬광 심
         EmitBurst(hazardDebris, m.to + Vector3.up * 0.3f, 45, 0.8f, new Vector2(4f, 11f), new Vector2(3f, 9f));
         EmitBurst(hazardEmbers, m.to + Vector3.up * 0.3f, 30, 1.2f, new Vector2(1f, 5f), new Vector2(1f, 4f));
     }
