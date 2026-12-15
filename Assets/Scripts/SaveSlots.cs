@@ -144,8 +144,8 @@ public partial class GameManager
                 MigrateStoryFlags();   // 스토리 이전 세이브: 이미 지난 대사는 건너뛴다
                 StartGame();
                 HbGameLoaded();   // 새 UI: 불러온 값으로 HUD를 조용히 새로 그린다 ("+N" 표시·연료 축하가 잘못 뜨지 않게)
-                // 오프라인 보상을 먼저 받고, 보상 창을 연 채로 껐다면 그다음에 다시 고르게 한다 (갈림길은 그 뒤에 Update가 띄운다)
-                if (!OfferOfflineReward(away) && state.Data.rewardPending > 0) OpenRewardPanel();
+                // 못 끝낸 회차 끝 화면 → 오프라인 보상 → (보상 창) 순서로 하나씩 띄운다. 갈림길은 그 뒤에 Update가 띄운다 (Idle.cs)
+                ResumeAfterLoad(away);
                 break;
 
             case SlotMode.Save:

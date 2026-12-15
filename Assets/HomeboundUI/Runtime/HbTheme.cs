@@ -36,7 +36,9 @@ namespace HbUiKit
         // ── 글자 크기 (3단계 + 보조) ─────────────────────────
         // SizeTitle~SizeTiny 는 설정의 "글자 크기"(SetFontScale)에 따라 바뀌는 값입니다. 화면을 만들 때마다 지금 값을 읽습니다.
         public const int SizeDisplay = 60;   // 배너 제목 (이미 충분히 커서 글자 크기 설정을 따르지 않습니다)
-        const int BaseTitle = 28, BaseHeading = 24, BaseBody = 21, BaseSmall = 18, BaseTiny = 15;
+        // 본문은 24px 아래로 내리지 않는다(1920x1080 기준). 보조 설명·캡션은 위계를 위해 한 단계씩만 작게 둔다.
+        // (예전 21/18/15는 '크게'(1.2배)에서 25/22/18이 되던 값이라, 그 크기에서 이미 자리가 맞춰져 있다)
+        const int BaseTitle = 30, BaseHeading = 26, BaseBody = 24, BaseSmall = 22, BaseTiny = 18;
         public static int SizeTitle = BaseTitle;       // 패널 제목
         public static int SizeHeading = BaseHeading;   // 숫자, 강조 값
         public static int SizeBody = BaseBody;         // 본문

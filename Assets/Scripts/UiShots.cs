@@ -182,6 +182,7 @@ public partial class GameManager
         yield return Shot("25b_fork_hazard", 0.8f);
         if (HbChoice.IsVisible) HbChoice.Confirm();
         yield return new WaitForSeconds(0.4f);
+        UiShotsSettleForks();   // 남은 갈림길을 미리 골라, 뒤의 캡처(레벨을 올리는 장면)에서 갈림길 창이 화면을 가리지 않게 한다
 
         // 오프라인 보상 (Idle.cs)
         if (d.levels[(int)Balance.Up.Drill] < 1) d.levels[(int)Balance.Up.Drill] = 1;
@@ -208,6 +209,7 @@ public partial class GameManager
 
         // 다른 행성 모델 확인 (줄인 모델이 흐려 보이는지): 강화 레벨을 올려 2·3·4번 행성으로
         d.levels[(int)Balance.Up.BaseEvolve] = 3;
+        UiShotsSettleForks();
         for (int p = 1; p < Balance.Planets.Length; p++)
         {
             state.AddCargo(Balance.Planets[p].ore, Balance.BaseBuildCost);
@@ -227,6 +229,7 @@ public partial class GameManager
         yield return Shot("51_travel_arrived", 0.4f);
 
         yield return UiShotsExtra();
+        yield return UiShotsAspects();
 
         GameLog.Write("화면 캡처 끝");
         yield return new WaitForSeconds(0.5f);
@@ -276,9 +279,11 @@ public partial class GameManager
         yield return Shot("66_kit_upgrade_locked_row", 0.6f);
 
         // 무한 강화가 목표를 넘은 상태, 큰 비용 표기, 이번 회차 상한에 닿은 기지/탐사선 강화
-        d.levels[(int)Balance.Up.Mining] = state.GoalLevel((int)Balance.Up.Mining) + 1;
+        // (예전에는 목표 +1을 넣어 "Lv 9 / 8"처럼 실제 게임에서 나올 수 없는 값을 찍었다. 이번 회차 최대에 맞춘다)
+        d.levels[(int)Balance.Up.Mining] = state.MaxLevelNow((int)Balance.Up.Mining);
         d.levels[(int)Balance.Up.Cargo] = 5;
         d.levels[(int)Balance.Up.BaseEvolve] = state.EvolveCap;
+        UiShotsSettleForks();
         d.warehouse[3] = 2500000;
         HbUpgradePanel.MoveSelection(1);
         HbUpgradePanel.MoveSelection(1);
@@ -484,6 +489,58 @@ public partial class GameManager
             }
         }
         GameLog.Write("글자 검사 [" + shot + "] 끝: 의심 " + found + "건 (글자 배수 " + HbTheme.FontScale + ", 화면 " + Screen.width + "x" + Screen.height + ")");
+    }
+
+    // 캡처용: 지금 고를 수 있는 갈림길을 모두 1번으로 골라 둔다 (떠 있던 갈림길 창도 닫는다)
+    void UiShotsSettleForks()
+    {
+        if (HbChoice.IsVisible) HbChoice.Confirm();
+        for (int guard = 0; guard < 10; guard++)
+        {
+            int k = state.ForkDue;
+            if (k < 0) break;
+            state.ChooseFork(k, 1);
+        }
+    }
+
+    // 16:9가 아닌 화면비(16:10, 21:9): 탐사 HUD, 큰 안내 카드, 강화 창, 일시정지. 끝나면 처음 해상도로 되돌린다.
+    // 창 모드로 바꾸므로 모니터보다 큰 해상도는 운영체제가 줄일 수 있다 (로그에 실제 크기를 적는다)
+    IEnumerator UiShotsAspects()
+    {
+        if (!UseNewUi) yield break;
+        int w0 = Screen.width, h0 = Screen.height;
+        FullScreenMode m0 = Screen.fullScreenMode;
+        var sizes = new[] { new Vector2Int(1920, 1200), new Vector2Int(2560, 1080) };
+        string[] tags = { "1610", "219" };
+        HbUiShotsCloseOverlays();
+        UiShotsSettleForks();
+        for (int a = 0; a < sizes.Length; a++)
+        {
+            Screen.SetResolution(sizes[a].x, sizes[a].y, FullScreenMode.Windowed);
+            yield return new WaitForSeconds(1.0f);
+            GameLog.Write("화면 캡처 화면비 " + tags[a] + ": 실제 " + Screen.width + "x" + Screen.height);
+            probe.position = new Vector3(LandingX, SurfaceY(LandingX, 0f) + 0.5f, 0f);
+            HbGameLoaded();
+            yield return Shot("9" + a + "0_r" + tags[a] + "_hud", 2.0f);
+            HbFontAudit("9" + a + "0_r" + tags[a] + "_hud");
+
+            ShowBigNoticeKit("다른 행성으로 가려면", "탐사선 앞에서 " + KeyLabel(KeyInteract, "F") + ", 그다음 1 2 3 4",
+                "열린 행성을 고르면 바로 이동합니다. 다른 행성에 남은 연료를 모으러 가세요", 0, 4f);
+            yield return Shot("9" + a + "1_r" + tags[a] + "_notice", 1.2f);
+            HbFontAudit("9" + a + "1_r" + tags[a] + "_notice");
+            ClearBigNotices();
+
+            OpenUpgradePanel(true);
+            yield return Shot("9" + a + "2_r" + tags[a] + "_upgrade", 1.2f);
+            HbFontAudit("9" + a + "2_r" + tags[a] + "_upgrade");
+            OpenUpgradePanel(false);
+
+            if (!paused) PauseGame();
+            yield return Shot("9" + a + "3_r" + tags[a] + "_pause", 1.0f);
+            HbUiShotsCloseOverlays();
+        }
+        Screen.SetResolution(w0, h0, m0);
+        yield return new WaitForSeconds(0.5f);
     }
 
     // 카메라가 한 지점을 보게 한다 (캡처용)

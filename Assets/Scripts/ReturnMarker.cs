@@ -1,8 +1,8 @@
 using UnityEngine;
 
-// 귀환 표시: 탐사기지에서 멀리 떨어지면, 캐릭터 앞 땅 위에 기지 방향을 가리키는 화살표 3개를 평면 판으로 그린다.
+// 귀환 표시: 탐사기지에서 멀리 떨어지면, 캐릭터 앞 땅 위에 기지 방향을 가리키는 화살표 1개를 평면 판으로 그린다.
 // 화살표는 Flow로 만든 금빛 화살표 이미지(Art/VFX/fx_arrow_v3.png)를 땅에 눕힌 사각형에 붙인 것이다.
-// 기지 쪽으로 갈수록 빛이 차례로 켜지는 흐름이 있고, 색이 은은하게 맥동한다.
+// 색이 은은하게 맥동한다. 화물칸이 가득 차면 거리와 상관없이 진하게, 더 크고 빠르게 맥동해 '돌아갈 때'를 알린다.
 // 기지에서 멀수록 진해지고(ReturnMarkerShowDist ~ ReturnMarkerFullDist), 가까우면 완전히 사라진다.
 public partial class GameManager
 {
@@ -20,6 +20,7 @@ public partial class GameManager
     MaterialPropertyBlock[] returnMpb;        // 화살표마다 색(알파)만 바꾼다 (재질은 공유, 매 프레임 할당 없음)
     Material returnMat;                       // 화살표 재질 (Sprites/Default, 공유)
     float returnWidth;                        // 화살표 폭 (m), 이미지 가로:세로 비율로 계산
+    bool cargoFullArrow;                      // 화물칸이 가득 차서 화살표를 강조하는 중
 
     void UpdateReturnMarker()
     {
@@ -32,6 +33,9 @@ public partial class GameManager
             toBase.y = 0f;
             // 기지에서 멀수록 진해지고, 가까울수록 부드럽게 사라진다 (SmoothStep이라 끝에서 튀지 않는다)
             fade = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(ReturnMarkerShowDist, ReturnMarkerFullDist, toBase.magnitude));
+            // 화물이 가득 찼으면 기지 가까이(ShowDist 안쪽)가 아니면 늘 진하게 보인다
+            cargoFullArrow = state.CargoTotal >= state.CargoCap;
+            if (cargoFullArrow && toBase.magnitude > ReturnMarkerShowDist * 0.6f) fade = 1f;
             show = fade > 0.01f;   // 거의 0이면 화살표를 끈다
         }
 
@@ -52,7 +56,10 @@ public partial class GameManager
 
         float t = Time.time;
         // 기존 맥동 (0.5 ~ 1.0)
-        float pulse = 0.75f + 0.25f * Mathf.Sin(t * 3f);
+        float pulse = cargoFullArrow ? 0.85f + 0.15f * Mathf.Sin(t * 7f) : 0.75f + 0.25f * Mathf.Sin(t * 3f);
+        // 가득 참: 화살표를 1.35배로 키우고 따뜻한 주황빛을 섞는다 (평소는 원래 크기·흰색 곱하기 = 그림의 금색 그대로)
+        float big = cargoFullArrow ? 1.35f + 0.08f * Mathf.Sin(t * 7f) : 1f;
+        Color tint = cargoFullArrow ? new Color(1f, 0.78f, 0.45f) : Color.white;
         for (int i = 0; i < ReturnArrowCount; i++)
         {
             Vector3 center = probe.position + dir * (ReturnMarkerStart + i * ReturnMarkerGap);
@@ -62,14 +69,15 @@ public partial class GameManager
             float y = Mathf.Max(SurfaceY(back.x, back.z), Mathf.Max(SurfaceY(center.x, center.z), SurfaceY(front.x, front.z))) + ReturnMarkerLift;
             returnTr[i].position = new Vector3(center.x, y, center.z);
             returnTr[i].rotation = rot;
+            returnTr[i].localScale = new Vector3(ReturnMarkerLength * big, returnWidth * big, 1f);
 
             // 기지 쪽으로 빛이 차례로 흐른다: 파동의 위상을 화살표 순서만큼 늦춘다 (0.45 ~ 1.0)
             float wave = 0.5f + 0.5f * Mathf.Sin(t * 3f - i * 1.1f);
             float seq = 0.45f + 0.55f * wave;
-            float a = pulse * fade * seq;
+            float a = cargoFullArrow ? pulse * fade : pulse * fade * seq;
 
             var mpb = returnMpb[i];
-            mpb.SetColor("_Color", new Color(1f, 1f, 1f, a));
+            mpb.SetColor("_Color", new Color(tint.r, tint.g, tint.b, a));
             returnRend[i].SetPropertyBlock(mpb);
         }
     }

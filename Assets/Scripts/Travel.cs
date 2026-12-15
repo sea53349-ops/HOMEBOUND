@@ -96,6 +96,7 @@ public partial class GameManager
         finished = true;
 
         // 정리: 어떤 경로로 끝나도 이 행동을 보장한다
+        TravelLiftCleanup();   // 이륙 장면 도중 끊겼다면 탐사선 자리·화염을 되돌린다
         if (travelRoot != null) Destroy(travelRoot.gameObject);   // 예외로 끊겼을 때 남은 임시 장면을 치운다
         travelRoot = null;
         ReleaseTravelMats();
@@ -129,7 +130,13 @@ public partial class GameManager
         VfxPop(VfxSteamTex, probe.position, new Vector2(5f, 5f), 1.8f, new Color(1f, 1f, 1f, 0.75f), false, 2.5f);   // 이륙 증기
         Sfx.StopAmbience();
 
-        yield return Fade(fadeImage.color.a, 1f, 0.35f);   // 이미 검은 화면(엔딩의 두 번째 비행)이면 한 프레임 밝아지지 않게 지금 값에서 시작
+        // 일반 행성 이동: 세워 둔 탐사선이 화염을 뿜으며 떠오르는 짧은 장면 (처음 가는 행성이면 조금 길게).
+        // 엔딩 비행(이미 LiftoffSequence로 이륙했다)과 검은 화면에서 시작하는 비행은 건너뛴다. 끝 무렵 검게 닫힌다
+        if (planetOverride == null && !endingFlight && parkedProbe != null && fadeImage.color.a < 0.5f)
+            yield return TravelLiftoff(HbFirstVisitPeek(p) ? TravelLiftFirst : TravelLiftRepeat);
+        else
+            yield return Fade(fadeImage.color.a, 1f, 0.35f);   // 이미 검은 화면(엔딩의 두 번째 비행)이면 한 프레임 밝아지지 않게 지금 값에서 시작
+        TravelLiftCleanup();
         Sfx.TravelLoop(true);
         hud.SetActive(false);
 
@@ -223,13 +230,12 @@ public partial class GameManager
         // 별 줄기: 카메라 쪽으로 빠르게 지나가며 속도감을 준다
         // Flow로 만든 별똥 줄기 텍스처(머리는 밝고 꼬리는 흐려짐)를 공유 재질로 재사용한다 (없으면 LineMat 단색)
         var streakMat = StarStreakMat;
-        var streaks = new List<LineRenderer>();
+        var streaks = TakeStreaks(root, TravelStreakCount);   // 지난 비행의 줄기를 다시 쓴다 (비행마다 160개를 새로 만들고 지우지 않게)
         var rng = new System.Random(p * 31 + 7);
-        for (int i = 0; i < 160; i++)
+        for (int i = 0; i < streaks.Count; i++)
         {
-            var lgo = new GameObject("Streak");
-            lgo.transform.SetParent(root, false);
-            var lr = lgo.AddComponent<LineRenderer>();
+            var lr = streaks[i];
+            var lgo = lr.gameObject;
             lr.sharedMaterial = streakMat;
             lr.useWorldSpace = false;
             lr.positionCount = 2;
@@ -240,7 +246,6 @@ public partial class GameManager
             lr.endColor = new Color(c.r, c.g, c.b, 0.9f);
             lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             lgo.transform.localPosition = RandomStreakPos(rng, (float)rng.NextDouble() * 400f);
-            streaks.Add(lr);
         }
 
         travelLabel.text = label ?? (Balance.Planets[p].name + "으로 비행 중...");
@@ -311,6 +316,8 @@ public partial class GameManager
         if (arriveHold > 0f)
         {
             if (!string.IsNullOrEmpty(arriveLine)) NovaSayNow(arriveLine, 4.5f);
+            // 마지막 엔딩(3회차 첫 완료)의 지구 도착: 엔딩 곡을 작게 시작한다. 크레딧이 시작되면 제 크기로 커진다 (UnknownPlanet.cs CreditsRoll)
+            if (endingFlight && state.IsFinalExpedition && !state.Data.finalSeen) Sfx.PlayScore("ending", EndingMusicArriveLevel, EndingMusicArriveFade, false);
             Vector3 camFrom = cam.transform.position - TravelOrigin;
             Vector3 lookFrom = new Vector3(0f, 0.3f, 12f);
             Vector3 planetFrom = planet.localPosition, scaleFrom = planet.localScale;
@@ -360,6 +367,7 @@ public partial class GameManager
         yield return Fade(0f, 1f, 0.35f);
         travelLabel.gameObject.SetActive(false);
         ReleaseTravelMats();
+        KeepStreaks(streaks);   // 줄기는 장면과 함께 지우지 않고 다음 비행에 다시 쓴다
         Destroy(root.gameObject);
         travelRoot = null;
         RenderSettings.fog = oldFog;
@@ -381,6 +389,109 @@ public partial class GameManager
         }
         traveling = false;
     }
+
+    // ---------- 일반 이동의 짧은 이륙 장면 ----------
+    // 조정 값: 길이(초)는 이 두 숫자만 바꾸면 된다. 마지막 TravelLiftFadeTime초 동안 화면이 검게 닫힌다
+    public static float EndingMusicArriveLevel = 0.6f;   // 지구 도착 때 엔딩 곡 크기 (크레딧에서 1)
+    public static float EndingMusicArriveFade = 4f;
+    public static float TravelLiftRepeat = 1.0f;    // 이미 가 본 행성으로 갈 때
+    public static float TravelLiftFirst = 1.45f;    // 이번에 켠 뒤 처음 가는 행성 (조금 더 길게 보여 준다)
+    public static float TravelLiftFadeTime = 0.35f;
+    public static float TravelLiftHeight = 9f;      // 장면 끝까지 떠오르는 높이 (m)
+    public static float TravelLiftShake = 0.04f;    // 점화 떨림 (화면 흔들림 설정을 따른다)
+
+    EnginePlume travelLiftPlume;
+    Transform travelLiftProbe;
+    Vector3 travelLiftFrom;
+
+    IEnumerator TravelLiftoff(float time)
+    {
+        var pt = parkedProbe.transform;
+        travelLiftProbe = pt;
+        travelLiftFrom = pt.position;
+        Bounds b = RendererBounds(parkedProbe);
+        float size = Mathf.Max(2f, Mathf.Max(b.size.x, Mathf.Max(b.size.y, b.size.z)));
+        Vector3 nozzleOff = new Vector3(b.center.x, b.min.y + 0.15f, b.center.z) - travelLiftFrom;
+        travelLiftPlume = MakeLiftPlume(pt.parent, size);   // Story.cs (엔딩 이륙과 같은 화염)
+        Vector3 camPos = cam.transform.position;
+        Quaternion camRot0 = cam.transform.rotation;
+        float fadeFrom = fadeImage.color.a;
+        time = Mathf.Max(0.4f, time);
+        for (float t = 0f; t < time; t += Mathf.Min(Time.deltaTime, 0.05f))
+        {
+            float k = t / time;
+            float ign = Mathf.Clamp01(t / 0.25f);
+            float rise = TravelLiftHeight * k * k;   // 천천히 떠서 점점 빨라진다
+            pt.position = travelLiftFrom + Vector3.up * rise;
+            if (travelLiftPlume != null)
+            {
+                travelLiftPlume.transform.position = pt.position + nozzleOff;
+                travelLiftPlume.power = Mathf.Lerp(0.15f, 1f, ign);
+            }
+            // 카메라는 제자리에서 떠오르는 탐사선을 올려다본다 (점화 순간에만 살짝 떨린다)
+            Vector3 look = b.center + Vector3.up * rise - camPos;
+            Quaternion want = look.sqrMagnitude > 0.01f ? Quaternion.LookRotation(look) : camRot0;
+            cam.transform.rotation = Quaternion.Slerp(camRot0, want, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / 0.5f)));
+            cam.transform.position = camPos + Random.insideUnitSphere * TravelLiftShake * (1f - k) * HbShakeMul;
+            float fadeStart = time - TravelLiftFadeTime;
+            if (t >= fadeStart) fadeImage.color = new Color(0f, 0f, 0f, Mathf.Lerp(fadeFrom, 1f, (t - fadeStart) / TravelLiftFadeTime));
+            yield return null;
+        }
+        fadeImage.color = Color.black;
+        cam.transform.position = camPos;
+    }
+
+    // 이륙 장면이 끝났거나 끊겼을 때: 화염을 지우고 탐사선을 제자리로 (행성을 다시 만들기 전에 끊기면 떠 있는 채로 남지 않게)
+    void TravelLiftCleanup()
+    {
+        if (travelLiftPlume != null) Destroy(travelLiftPlume.gameObject);
+        travelLiftPlume = null;
+        if (travelLiftProbe != null) travelLiftProbe.position = travelLiftFrom;
+        travelLiftProbe = null;
+    }
+
+    // ---------- 별 줄기 재사용 ----------
+    const int TravelStreakCount = 160;
+    readonly List<LineRenderer> streakPool = new List<LineRenderer>();
+
+    List<LineRenderer> TakeStreaks(Transform parent, int count)
+    {
+        var list = new List<LineRenderer>(count);
+        for (int i = streakPool.Count - 1; i >= 0 && list.Count < count; i--)
+        {
+            var lr = streakPool[i];
+            streakPool.RemoveAt(i);
+            if (lr == null) continue;   // 장면 전환 등으로 이미 지워졌다
+            lr.transform.SetParent(parent, false);
+            lr.gameObject.SetActive(true);
+            list.Add(lr);
+        }
+        while (list.Count < count)
+        {
+            var lgo = new GameObject("Streak");
+            lgo.transform.SetParent(parent, false);
+            list.Add(lgo.AddComponent<LineRenderer>());
+        }
+        return list;
+    }
+
+    // 비행 장면을 지우기 전에 줄기를 떼어 숨겨 둔다
+    void KeepStreaks(List<LineRenderer> list)
+    {
+        if (streakHolder == null)
+        {
+            streakHolder = new GameObject("StreakPool").transform;
+            streakHolder.gameObject.SetActive(false);
+        }
+        foreach (var lr in list)
+        {
+            if (lr == null) continue;
+            lr.transform.SetParent(streakHolder, false);
+            streakPool.Add(lr);
+        }
+        list.Clear();
+    }
+    Transform streakHolder;
 
     void ReleaseTravelMats()
     {

@@ -442,7 +442,7 @@ public partial class GameManager
         b.go.transform.position = at;
         b.go.SetActive(true);
         BuildCrackMesh(b.crackMesh, at, radius);
-        b.crack.localScale = new Vector3(0.55f, 1f, 0.55f);
+        b.crack.localScale = new Vector3(0.9f, 1f, 0.9f);
         b.crackMr.enabled = false;
         b.column.gameObject.SetActive(false);
         b.halo.gameObject.SetActive(false);
@@ -451,10 +451,11 @@ public partial class GameManager
         return b;
     }
 
-    // 경고 동안 매 프레임 (HazardFx.EruptWarnEmbers): 균열이 달아오른다. k = 0 → 1
-    void LavaBurstWarn(Vector3 at, float k)
+    // 경고 동안 매 프레임 (HazardFx.EruptWarnEmbers): 균열이 달아오른다. k = 0 → 1.
+    // radius는 실제 판정 반경 (회차 변주로 Balance.EruptRadius보다 클 수 있다)
+    void LavaBurstWarn(Vector3 at, float k, float radius)
     {
-        var b = FindLavaBurst(at) ?? NewLavaBurst(at, Balance.EruptRadius);
+        var b = FindLavaBurst(at) ?? NewLavaBurst(at, radius);
         if (b == null) return;
         b.warnK = k;
         b.lastFeed = Time.frameCount;
@@ -519,7 +520,7 @@ public partial class GameManager
             if (Time.frameCount - b.lastFeed > 3) { b.phase = 2; b.age = 0f; b.crackHeat = b.warnK * 0.8f; return false; }
             float k = b.warnK;
             float pulse = 0.65f + 0.35f * Mathf.Sin(b.age * (5f + 12f * k));
-            float s = 0.55f + 0.45f * k;
+            float s = 0.9f + 0.1f * k;   // 균열은 처음부터 거의 판정 크기 (작게 시작하면 원이 좁아 보여 안쪽만 피했다)
             b.crack.localScale = new Vector3(s, 1f, s);
             SetCrackGlow(b, k * k * 1.3f * pulse + 0.08f * k);
             // 다 달아오를 무렵 열기 연기가 가늘게 오른다

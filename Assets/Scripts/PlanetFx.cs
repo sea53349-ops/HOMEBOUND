@@ -2,6 +2,8 @@ using System.Collections.Generic;
 using UnityEngine;
 
 // 행성별 하늘·지형 특수효과 (코드로 만든다. 그림 파일 없음)
+//  - 암석 행성(0): 멀리(50~150m) 낮게 깔린 먼지 바람 띠가 한 방향으로 흐르고, 하늘에 가끔 먼 유성이 하나씩 긋는다.
+//    먼지는 안개를 받는 재질이라 먼 곳에서만 은은하다 (가까운 광물·길잡이를 가리지 않게 50m 안에는 만들지 않는다)
 //  - 얼음 행성(1): 하늘에 천천히 물결치는 오로라 커튼 세 장 (Resources/Shaders/Aurora.shader)
 //  - 크리스탈 행성(2): 장면을 어둡게 하고(GameManager의 SunIntensity·Amb* 값) 반딧불이 같은 큰 빛 덩어리들이
 //    결정 무리 둘레와 플레이어 주변을 천천히 떠다닌다 (CrystalWisps.cs). 결정 장식 자체 발광은 약하게만 남겼다.
@@ -38,6 +40,11 @@ public partial class GameManager
     static Material skyFxAdd, skyFxAlpha, boltMat;
     static Mesh auroraMesh;
     ParticleSystem eruptEmbers, eruptSmoke;
+    ParticleSystem rockDust;
+    LineRenderer meteorLine;
+    float rockDustAcc, meteorTimer;
+    static readonly Vector3 RockWind = new Vector3(0.83f, 0f, -0.55f);   // 먼지 바람 방향 (수평)
+    public static Vector2 MeteorInterval = new Vector2(5f, 12f);         // 먼 유성 간격(초)
 
     // ---------- 만들기 / 지우기 ----------
 
@@ -52,6 +59,7 @@ public partial class GameManager
         ResetCrystalWisps();
         for (int i = 0; i < ventLights.Length; i++) ventLights[i] = null;
         eruptEmbers = null; eruptSmoke = null;
+        rockDust = null; meteorLine = null;
         skyFlash = null; skyFlashLevel = 0f;
         if (planetRoot == null) { decorSpawned.Clear(); return; }
         planetFxRoot = new GameObject("PlanetFx").transform;
@@ -59,6 +67,10 @@ public partial class GameManager
 
         switch (p)
         {
+            case 0:
+                SpawnRockDust();
+                meteorTimer = Random.Range(1.5f, 4f);   // 첫 유성은 착륙 직후 금방 (첫인상)
+                break;
             case 1: SpawnAurora(); break;
             case 2:
                 SetupCrystalDecorGlow();
@@ -77,11 +89,21 @@ public partial class GameManager
     void UpdatePlanetFx()
     {
         ApplyBlizzardCamSway();   // 눈보라의 약한 카메라 흔들림: UpdateCamera가 시선을 정한 뒤에 얹는다 (HazardFx.cs)
+        SyncSkySun();             // 하늘에 그린 해를 실제 태양광 방향에 맞춘다 (SkyProcedural.cs)
         if (planetFxRoot == null || probe == null) return;
         Vector3 pp = probe.position;
         float dt = Time.deltaTime;
         switch (planetFxIndex)
         {
+            case 0:
+                UpdateRockDust(pp, dt);
+                meteorTimer -= dt;
+                if (meteorTimer <= 0f)
+                {
+                    meteorTimer = Random.Range(MeteorInterval.x, MeteorInterval.y);
+                    StartCoroutine(MeteorRun(pp));
+                }
+                break;
             case 1:
                 // 오로라는 하늘에 붙어 있다: 플레이어를 따라 수평으로만 움직인다 (가까워지지 않게)
                 planetFxRoot.position = new Vector3(pp.x, 0f, pp.z);
@@ -128,6 +150,111 @@ public partial class GameManager
         m.SetFloat("_DstBlend", (float)(additive ? UnityEngine.Rendering.BlendMode.One : UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha));
         if (additive) skyFxAdd = m; else skyFxAlpha = m;
         return m;
+    }
+
+    // ---------- 0. 암석 행성: 먼지 바람 띠 + 먼 유성 ----------
+
+    void SpawnRockDust()
+    {
+        var mat = AmbientMat(false);   // 안개를 받는 알파 입자: 멀수록 하늘색에 녹는다
+        if (mat == null) return;
+        var go = new GameObject("RockDust");
+        go.SetActive(false);
+        go.transform.SetParent(planetFxRoot, false);
+        var ps = go.AddComponent<ParticleSystem>();
+        var m = ps.main;
+        m.loop = true; m.playOnAwake = false; m.maxParticles = 220;
+        m.simulationSpace = ParticleSystemSimulationSpace.World;
+        m.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+        var em = ps.emission; em.enabled = false;   // 코드가 플레이어 둘레 고리에 직접 뿌린다 (UpdateRockDust)
+        var col = ps.colorOverLifetime; col.enabled = true;
+        var g = new Gradient();
+        g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                  new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.25f), new GradientAlphaKey(0.8f, 0.7f), new GradientAlphaKey(0f, 1f) });
+        col.color = g;
+        var sz = ps.sizeOverLifetime; sz.enabled = true;
+        sz.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 0.7f), new Keyframe(1f, 1.4f)));
+        var pr = go.GetComponent<ParticleSystemRenderer>();
+        pr.renderMode = ParticleSystemRenderMode.Stretch;   // 바람 방향으로 길게 늘어진 띠
+        pr.velocityScale = 0.9f;
+        pr.lengthScale = 2.2f;
+        pr.sharedMaterial = mat;
+        pr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        pr.receiveShadows = false;
+        pr.maxParticleSize = 0.6f;
+        go.SetActive(true);
+        ps.Play();
+        rockDust = ps;
+        rockDustAcc = 0f;
+        // 처음부터 띠가 떠 있게 미리 뿌려 둔다
+        if (probe != null) for (int i = 0; i < 40; i++) EmitRockDust(probe.position, Random.Range(0f, 0.8f));
+    }
+
+    void UpdateRockDust(Vector3 pp, float dt)
+    {
+        if (rockDust == null) return;
+        rockDustAcc += dt * 9f * GfxScale(0.3f, 0.6f);   // 초당 9개 (품질 낮음 30%, 보통 60%)
+        while (rockDustAcc >= 1f) { rockDustAcc -= 1f; EmitRockDust(pp, 0f); }
+    }
+
+    void EmitRockDust(Vector3 pp, float age01)
+    {
+        float a = Random.Range(0f, Mathf.PI * 2f);
+        float r = Random.Range(50f, 150f);   // 50m 안쪽은 비운다: 광물·빛 기둥·화살표를 가리지 않게
+        float x = pp.x + Mathf.Cos(a) * r, z = pp.z + Mathf.Sin(a) * r;
+        float life = Random.Range(8f, 12f) * (1f - age01);   // 미리 뿌린 입자는 남은 수명만큼만 산다 (처음 화면에 띠가 고르게)
+        var ep = new ParticleSystem.EmitParams
+        {
+            position = new Vector3(x, SurfaceY(x, z) + Random.Range(0.8f, 6f), z),
+            velocity = RockWind * Random.Range(7f, 13f) + Vector3.up * Random.Range(-0.2f, 0.3f),
+            startSize = Random.Range(9f, 22f),
+            startLifetime = Mathf.Max(1.5f, life),
+            startColor = new Color(0.62f, 0.66f, 0.74f, Random.Range(0.1f, 0.2f)),
+        };
+        rockDust.Emit(ep, 1);
+    }
+
+    // 먼 하늘에 유성 하나가 0.6~1초 동안 비스듬히 긋고 사라진다. 선 하나를 다시 쓴다 (안개 없는 SkyFx 재질)
+    System.Collections.IEnumerator MeteorRun(Vector3 around)
+    {
+        if (planetFxRoot == null) yield break;
+        if (meteorLine == null)
+        {
+            var mat = SkyFxMat(true);
+            if (mat == null) yield break;
+            var go = new GameObject("Meteor");
+            go.transform.SetParent(planetFxRoot, false);
+            meteorLine = go.AddComponent<LineRenderer>();
+            meteorLine.sharedMaterial = mat;
+            meteorLine.useWorldSpace = true;
+            meteorLine.positionCount = 2;
+            meteorLine.textureMode = LineTextureMode.Stretch;
+            meteorLine.widthCurve = new AnimationCurve(new Keyframe(0f, 0.15f), new Keyframe(1f, 1f));   // 꼬리는 가늘고 머리는 굵게
+            meteorLine.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            meteorLine.receiveShadows = false;
+        }
+        var line = meteorLine;
+        float yaw = Random.Range(0f, Mathf.PI * 2f);
+        var outDir = new Vector3(Mathf.Cos(yaw), 0f, Mathf.Sin(yaw));
+        var side = Vector3.Cross(outDir, Vector3.up);
+        Vector3 start = around + outDir * Random.Range(380f, 560f) + Vector3.up * Random.Range(170f, 280f) + side * Random.Range(-150f, 150f);
+        Vector3 dir = (side * (Random.value < 0.5f ? -1f : 1f) + Vector3.down * Random.Range(0.35f, 0.7f)).normalized;
+        float speed = Random.Range(260f, 380f), dur = Random.Range(0.6f, 1f), tail = Random.Range(45f, 80f);
+        line.widthMultiplier = Random.Range(1.6f, 2.6f);
+        line.enabled = true;
+        for (float t = 0f; t < dur; t += Time.deltaTime)
+        {
+            if (line == null) yield break;
+            float k = t / dur;
+            Vector3 head = start + dir * speed * t;
+            line.SetPosition(0, head - dir * tail * Mathf.Clamp01(k * 3f));
+            line.SetPosition(1, head);
+            float al = Mathf.Clamp01(k * 6f) * (1f - k * k);
+            line.startColor = new Color(0.7f, 0.85f, 1f, 0f);
+            line.endColor = new Color(1f, 0.95f, 0.85f, al);
+            yield return null;
+        }
+        if (line != null) line.enabled = false;
     }
 
     // ---------- 1. 오로라 (얼음 행성) ----------

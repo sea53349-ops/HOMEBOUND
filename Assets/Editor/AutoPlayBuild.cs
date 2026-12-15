@@ -10,7 +10,8 @@ using UnityEngine;
 //   개발 빌드(기본): Unity.exe -batchmode -quit -projectPath ... -executeMethod AutoPlayBuild.Build -buildTarget Win64 -logFile ...
 //   출시 빌드(요청 시에만): -executeMethod AutoPlayBuild.BuildRelease
 //   세이브 호환 테스트: -executeMethod AutoPlayBuild.TestLegacySave
-//   게임 규칙 테스트: -executeMethod AutoPlayBuild.TestRules (Tools\run_tests.ps1이 둘 다 돌린다)
+//   게임 규칙 테스트: -executeMethod AutoPlayBuild.TestRules
+//   불러오기 경로 테스트: -executeMethod AutoPlayBuild.TestLoadPaths (Tools\run_tests.ps1이 셋 다 돌린다)
 // 씬은 런타임에 만들어지므로 빈 씬 하나만 넣는다.
 public static class AutoPlayBuild
 {
@@ -167,8 +168,159 @@ public static class AutoPlayBuild
         ok &= Check("scanned 길이", d.scanned.Length == Balance.TotalDeposits);
         ok &= Check("endingSeen 기본 false", d.endingSeen == false);
 
+        // saveVersion이 없는 옛 세이브를 실제 불러오기(GameState.Load)로 읽으면 현재 버전으로 올라가고 새 필드는 기본값이다.
+        // 임시 폴더(GameState.SaveDirOverride)에만 쓴다
+        string prevDir = GameState.SaveDirOverride;
+        int prevSlot = GameState.Slot;
+        string dir = Path.Combine(Path.GetTempPath(), "hb_legacytest_" + System.Diagnostics.Process.GetCurrentProcess().Id + "_" + DateTime.Now.Ticks);
+        try
+        {
+            Directory.CreateDirectory(dir);
+            GameState.SaveDirOverride = dir;
+            File.WriteAllText(GameState.SlotPath(1), "{\"warehouse\":[5,6,7,8],\"expedition\":2}");
+            var lg = new GameState();
+            lg.LoadSlot(1);
+            ok &= Check("옛 세이브 불러오기: saveVersion = 현재(" + SaveData.CurrentVersion + ")", lg.Data.saveVersion == SaveData.CurrentVersion);
+            ok &= Check("옛 세이브 불러오기: 회차 끝 화면 없음", lg.Data.runEndStep == 0);
+            ok &= Check("옛 세이브 불러오기: 연구 칸 " + Balance.Perks.Length + "개", lg.Data.perks.Length == Balance.Perks.Length && Balance.Perks.Length == 5);
+            ok &= Check("옛 세이브 불러오기: 창고 값 보존", lg.Data.warehouse[0] == 5 && lg.Data.expedition == 2);
+        }
+        catch (Exception e)
+        {
+            ok &= Check("옛 세이브 불러오기 중 예외: " + e.Message, false);
+        }
+        finally
+        {
+            GameState.FlushSaves();
+            GameState.SaveDirOverride = prevDir;
+            GameState.Slot = prevSlot;
+            try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { }
+        }
+
         Debug.Log("[AutoPlayBuild] 구 세이브 호환 테스트: " + (ok ? "통과" : "실패"));
         if (!ok) EditorApplication.Exit(1);
+    }
+
+    // 불러오기 경로 테스트: 임시 폴더(GameState.SaveDirOverride)에 세이브를 써 놓고 GameState.LoadSlot으로 읽는다.
+    // 실제 세이브 폴더는 건드리지 않는다. 확인: .bak 복구, 둘 다 깨진 JSON(.corrupt 보관 후 새로 시작),
+    // 옛 매장지 길이(680/780 → RemapDeposits), 기지/탐사선 강화 상한 축소와 일반 강화 최대 맞추기.
+    // 실행: -executeMethod AutoPlayBuild.TestLoadPaths (실패하면 exit=1)
+    [MenuItem("HOMEBOUND/Run Load Path Tests")]
+    public static void TestLoadPaths()
+    {
+        bool ok = true;
+        string prevDir = GameState.SaveDirOverride;
+        int prevSlot = GameState.Slot;
+        string dir = Path.Combine(Path.GetTempPath(), "hb_loadtest_" + System.Diagnostics.Process.GetCurrentProcess().Id + "_" + DateTime.Now.Ticks);
+        try
+        {
+            Directory.CreateDirectory(dir);
+            GameState.SaveDirOverride = dir;
+            GameState.Slot = 1;
+            string path = GameState.SlotPath(1);
+            int evolve = (int)Balance.Up.BaseEvolve;
+
+            // 1) 본 파일이 깨지면 직전 저장본(.bak)으로 복구한다. 저장은 실제 저장 경로(Save → 백그라운드 쓰기 → .bak 교체)를 쓴다
+            var w = new GameState();
+            w.ResetData();
+            w.Data.warehouse[0] = 111;
+            w.Save();
+            GameState.FlushSaves();
+            w.Data.warehouse[0] = 222;
+            w.Save();
+            GameState.FlushSaves();
+            ok &= Check(".bak: 두 번 저장하면 직전 저장본이 생김", File.Exists(path) && File.Exists(path + ".bak"));
+            File.WriteAllText(path, "{\"warehouse\":[1,2");   // 쓰다 만 JSON
+            ok &= Check(".bak: 본 파일이 깨져도 칸에 세이브가 있다고 봄", GameState.SlotHasData(1));
+            var b = new GameState();
+            b.LoadSlot(1);
+            ok &= Check(".bak: 본 파일이 깨지면 직전 저장본(111)으로 복구", b.Data.warehouse[0] == 111);
+
+            // 2) 본 파일과 .bak이 모두 깨지면 본 파일을 .corrupt로 남기고 새로 시작한다
+            const string broken = "this is not json {";
+            File.WriteAllText(path, broken);
+            File.WriteAllText(path + ".bak", "{\"levels\":[");
+            var c = new GameState();
+            c.LoadSlot(1);
+            ok &= Check("깨진 JSON: .corrupt로 보관", File.Exists(path + ".corrupt") && File.ReadAllText(path + ".corrupt") == broken);
+            ok &= Check("깨진 JSON: 새 세이브로 시작 (창고 0, 1회차, 표 길이 정상)", c.Data.warehouse[0] == 0 && c.Data.expedition == 1
+                        && c.Data.levels.Length == Balance.Upgrades.Length && c.Data.harvested.Length == Balance.TotalDeposits);
+
+            // 3) 옛 매장지 길이: 행성마다 기록을 새 번호로 옮겨 담는다 (GameState.OldDepositLayouts와 같은 표)
+            ok &= CheckDepositRemap(path, new[] { 120, 160, 200, 200 });   // 처음 판 (합 680)
+            ok &= CheckDepositRemap(path, new[] { 220, 160, 200, 200 });   // 암석 행성만 늘린 판 (합 780)
+
+            // 4) 강화 상한 축소: 예전 세이브(회차마다 강화 4번, 최대 Lv12)의 기지/탐사선 강화를 이번 회차 최대로 줄인다
+            var old = new GameState();
+            old.ResetData();
+            old.Data.expedition = 1;
+            old.Data.levels[evolve] = 12;
+            old.Data.runStartLevels = (int[])old.Data.levels.Clone();
+            int fixedIdx = -1;
+            for (int i = 0; i < Balance.Upgrades.Length; i++)
+                if (i != evolve && !Balance.Upgrades[i].infinite) { fixedIdx = i; break; }
+            if (fixedIdx >= 0) old.Data.levels[fixedIdx] = Balance.Upgrades[fixedIdx].maxLevel + 5;
+            File.WriteAllText(path, JsonUtility.ToJson(old.Data));
+            var cap = new GameState();
+            cap.LoadSlot(1);
+            int capNow = Balance.EvolveCapAt(1);
+            ok &= Check("상한 축소: 기지/탐사선 강화 Lv12 → 1회차 최대 Lv" + capNow, cap.Data.levels[evolve] == capNow && cap.EvolveCap == capNow);
+            ok &= Check("상한 축소: 회차 시작 레벨도 함께 줄임", cap.Data.runStartLevels != null && cap.Data.runStartLevels[evolve] <= cap.Data.levels[evolve]);
+            if (fixedIdx >= 0)
+                ok &= Check("상한 축소: 일반 강화(" + Balance.Upgrades[fixedIdx].name + ")는 최대 레벨로", cap.Data.levels[fixedIdx] == Balance.Upgrades[fixedIdx].maxLevel);
+            else
+                Debug.Log("[AutoPlayBuild] 참고: 무한이 아닌 일반 강화가 없어 최대 레벨 맞추기는 확인하지 않음");
+        }
+        catch (Exception e)
+        {
+            ok &= Check("불러오기 경로 테스트 중 예외: " + e.Message, false);
+        }
+        finally
+        {
+            GameState.FlushSaves();
+            GameState.SaveDirOverride = prevDir;
+            GameState.Slot = prevSlot;
+            try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { }   // 이 테스트가 만든 임시 폴더만 지운다
+        }
+
+        Debug.Log("[AutoPlayBuild] 불러오기 경로 테스트: " + (ok ? "통과" : "실패"));
+        if (!ok && Application.isBatchMode) EditorApplication.Exit(1);
+    }
+
+    // 옛 매장지 배치(행성별 개수 layout)로 저장한 기록이 새 번호(Balance.DepositOffset)로 옮겨지는지
+    static bool CheckDepositRemap(string path, int[] layout)
+    {
+        int sum = 0;
+        foreach (var n in layout) sum += n;
+        bool ok = Check("옛 매장지 길이 " + sum + "는 지금 길이와 다름 (같으면 옮길 일이 없어 이 확인은 뜻이 없다)", sum != Balance.TotalDeposits);
+        var d = new GameState();
+        d.ResetData();
+        d.Data.harvested = new bool[sum];
+        d.Data.scanned = new bool[sum];
+        int oldOff = 0, marks = 0;
+        for (int p = 0; p < layout.Length && p < Balance.Planets.Length; p++)
+        {
+            d.Data.harvested[oldOff] = true;                       // 행성마다 첫 매장지
+            d.Data.scanned[oldOff + layout[p] - 1] = true;         // 행성마다 마지막 매장지
+            marks++;
+            oldOff += layout[p];
+        }
+        File.WriteAllText(path, JsonUtility.ToJson(d.Data));
+        var l = new GameState();
+        l.LoadSlot(1);
+        ok &= Check("옛 매장지 " + sum + ": 길이가 지금 매장지 수로", l.Data.harvested.Length == Balance.TotalDeposits && l.Data.scanned.Length == Balance.TotalDeposits);
+        int hv = 0, sc = 0;
+        foreach (var x in l.Data.harvested) if (x) hv++;
+        foreach (var x in l.Data.scanned) if (x) sc++;
+        bool placed = true;
+        for (int p = 0; p < layout.Length && p < Balance.Planets.Length; p++)
+        {
+            placed &= l.Data.harvested[Balance.DepositOffset(p)];
+            int last = layout[p] - 1;
+            if (last < Balance.Planets[p].deposits) placed &= l.Data.scanned[Balance.DepositOffset(p) + last];
+        }
+        ok &= Check("옛 매장지 " + sum + ": 행성마다 첫·마지막 기록이 새 번호로 옮겨짐", placed && hv == marks && sc <= marks);
+        return ok;
     }
 
     // 게임 규칙 테스트: Unity 오브젝트 없이 GameState만으로 핵심 규칙을 확인한다 (세이브 파일은 건드리지 않는다).
@@ -288,6 +440,36 @@ public static class AutoPlayBuild
         ok &= Check("표: 재해 표 길이 = 행성 수", Balance.HazardNames.Length == nHaz && Balance.HazardTips.Length == nHaz
                                                && Balance.HazardWarnLines.Length == nHaz && Balance.HazardDuration.Length == nHaz);
 
+        // 재해 회차 변주·안내 표 (재해 담당 요청)
+        ok &= Check("재해 회차표 길이", Balance.HazardRunIntervalMul.Length == Balance.HazardRunRadiusMul.Length && Balance.HazardRunRadiusMul.Length == Balance.HazardRunRareDeposits.Length);
+        ok &= Check("재해 회차 인덱스", Balance.HazardRunIndex(1) == 0 && Balance.HazardRunIndex(2) == 1 && Balance.HazardRunIndex(9) == Balance.HazardRunIntervalMul.Length - 1);
+        ok &= Check("재해 안내 표 길이", Balance.HazardAvoid.Length == nHaz && Balance.HazardEffects.Length == nHaz);
+        ok &= Check("번개 손실 < 유성 손실", Balance.BoltCargoLoss < Balance.MeteorCargoLoss);
+        ok &= Check("회피 가장자리 > 1", Balance.ForkDodgeEdgeMul > 1f);
+
+        // 세이브 버전·회차 끝 화면·갈림길 세 번째 카드·자동 전송·정밀 착륙 (메타 담당 요청)
+        var m = new GameState();
+        m.ResetData();
+        ok &= Check("버전: 새 게임", m.Data.saveVersion == SaveData.CurrentVersion);
+        ok &= Check("갈림길: 1회차 3번 불가", !TryFork(m, Balance.ForkHaul, 3));
+        m.Data.forks[Balance.ForkHaul] = 1; m.Data.runSeconds = 90; m.Data.harmonyRunMask = 5;
+        m.CompleteExpedition();
+        ok &= Check("회차 끝: 미뤄 둔 화면", m.Data.runEndStep == 1 && m.Data.runEndRun == 1 && m.Data.runEndSeconds == 90 && m.Data.runEndForks[Balance.ForkHaul] == 1);
+        ok &= Check("회차 끝: 조각 마스크 비움", m.Data.harmonyRunMask == 0);
+        ok &= Check("갈림길: 2회차 3번 가능", TryFork(m, Balance.ForkHaul, 3));
+        m.Data.forks[Balance.ForkHaul] = 3;   // 자동 전송은 '나르는 방식' 3번을 골랐을 때만 (GameState.AddCargo)
+        m.Data.levels[(int)Balance.Up.Cargo] = 0;
+        double mcap = m.CargoCap;
+        m.AddCargo(0, mcap);
+        ok &= Check("자동 전송: 가득 차면 일부(ForkAutoSendShare)가 창고로", m.CargoTotal < mcap && m.Data.warehouse[0] >= Math.Floor(mcap * Balance.ForkAutoSendShare));
+        m.Data.forks[Balance.ForkHaul] = 0;
+        ok &= Check("오프라인 보상 꺼짐", !Balance.OfflineRewardEnabled && m.OfflineSeconds == 0);
+        ok &= Check("정밀 착륙: 기본 0곳", m.LandingReveal == 0);
+        m.Data.perks[Balance.PerkLanding] = 5;
+        ok &= Check("정밀 착륙: 최대 10곳, 더 못 삼", m.LandingReveal == 10 && !m.CanBuyPerk(Balance.PerkLanding));
+        var j = JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(m.Data));
+        ok &= Check("세이브: 회차 끝 필드 왕복", j.runEndStep == 1 && j.runEndForks.Length == Balance.ForkCount);
+
         // 표 길이가 서로 맞는지 (하나만 고치면 실행 중에 범위 오류가 난다)
         ok &= Check("표: 광물 수 = 행성 수 = 광물 모델 수", Balance.OreName.Length == Balance.Planets.Length && Balance.OreModel.Length == Balance.OreName.Length);
         ok &= Check("표: 기지·탐사선 단계 수가 같음", Balance.BaseTiers.Length == Balance.ProbeTiers.Length);
@@ -297,6 +479,15 @@ public static class AutoPlayBuild
 
         Debug.Log("[AutoPlayBuild] 게임 규칙 테스트: " + (ok ? "통과" : "실패"));
         if (!ok && Application.isBatchMode) EditorApplication.Exit(1);
+    }
+
+    // 갈림길을 골라 보고 그대로 들어갔는지 본 뒤 되돌린다
+    static bool TryFork(GameState g, int k, int c)
+    {
+        g.ChooseFork(k, c);
+        bool r = g.Fork(k) == c;
+        g.Data.forks[k] = 0;
+        return r;
     }
 
     static bool Check(string what, bool pass)

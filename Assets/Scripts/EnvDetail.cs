@@ -23,9 +23,9 @@ public partial class GameManager
     static readonly float[] GrainStrength = { 1f, 0.32f, 0.85f, 0.6f };
 
     // 넓은 얼룩의 두 색 (1 = 원래 색). A: 어두운 쪽, B: 밝은 쪽
-    //  암석: 그늘진 암반 / 흙먼지,  얼음: 푸른 맨얼음 / 눈,  크리스탈: 회보라 / 보라 기운,  용암: 식은 현무암 / 달궈진 땅
-    static readonly Color[] MacroA = { new Color(0.74f, 0.73f, 0.72f), new Color(0.84f, 0.92f, 1.06f), new Color(0.86f, 0.84f, 0.95f), new Color(0.66f, 0.62f, 0.62f) };
-    static readonly Color[] MacroB = { new Color(1.14f, 1.11f, 1.06f), new Color(1.08f, 1.08f, 1.08f), new Color(1.08f, 0.95f, 1.16f), new Color(1.10f, 0.98f, 0.90f) };
+    //  암석: 푸른 그늘의 암반 / 흙먼지 (키아트처럼 대비를 크게: 0.6~1.2),  얼음: 푸른 맨얼음 / 눈,  크리스탈: 회보라 / 보라 기운,  용암: 식은 현무암 / 달궈진 땅
+    static readonly Color[] MacroA = { new Color(0.6f, 0.63f, 0.68f), new Color(0.84f, 0.92f, 1.06f), new Color(0.86f, 0.84f, 0.95f), new Color(0.66f, 0.62f, 0.62f) };
+    static readonly Color[] MacroB = { new Color(1.2f, 1.17f, 1.12f), new Color(1.08f, 1.08f, 1.08f), new Color(1.08f, 0.95f, 1.16f), new Color(1.10f, 0.98f, 0.90f) };
 
     static Shader GroundShader()
     {
@@ -117,6 +117,7 @@ public partial class GameManager
             main = null;   // 싹·얼음판은 단색 (반짝이는 표면)
             // 크리스탈 행성의 싹은 흰 수정빛: 보라색으로 하면 보라 광물(OreGlow[2])과 헷갈린다
             if (p == 2) { col = new Color(0.7f, 0.74f, 0.88f); glow = new Color(0.07f, 0.1f, 0.17f); gloss = 0.8f; }
+            else if (p == 0) { col = new Color(0.36f, 0.72f, 0.74f); glow = new Color(0.03f, 0.2f, 0.22f); gloss = 0.7f; }   // 청록 수정 싹 (광물 빛보다 훨씬 약하게)
             else { col = new Color(0.82f, 0.93f, 1f); glow = new Color(0.07f, 0.13f, 0.19f); gloss = 0.55f; }   // 깨진 얼음판 (매끈하면 어두운 하늘을 비춰 회색으로 보였다)
         }
         else if (kind == 2) { col = new Color(0.25f, 0.2f, 0.2f); glow = new Color(1f, 0.38f, 0.08f); gloss = 0.2f; }
@@ -169,7 +170,8 @@ public partial class GameManager
         float baseClear2 = baseClear * baseClear;
 
         var batches = new Dictionary<long, ScatterBatch>();
-        int target = Mathf.RoundToInt(Mathf.PI * half * half * ScatterDensity[p]);
+        // 그래픽 품질 낮음 40%, 보통 70% (Settings.cs GfxScale)
+        int target = Mathf.RoundToInt(Mathf.PI * half * half * ScatterDensity[p] * GfxScale(0.4f, 0.7f));
         int placed = 0;
         var grid = BuildObstacleGrid(half);
         for (int tries = 0; tries < target * 4 && placed < target; tries++)
@@ -189,6 +191,7 @@ public partial class GameManager
             double roll = rng.NextDouble();
             if (p == 1 && roll < 0.2) { kind = 1; plate = true; }   // 깨진 얼음판 (가는 얼음 싹은 나뭇가지처럼 보였다)
             else if (p == 2 && roll < 0.22) kind = 1;   // 흰 수정 싹
+            else if (p == 0 && roll < 0.03) kind = 1;   // 청록 수정 싹 (키아트 톤). 작고 어둡게: 청색 광물과 헷갈리지 않게
             else if (p == 3 && roll < 0.07) kind = 2;   // 불씨 돌
 
             if (kind == 1 && !plate)
@@ -201,7 +204,7 @@ public partial class GameManager
                     float ang = yaw0 + k * 360f / count + (float)(rng.NextDouble() * 40.0 - 20.0);
                     float off = 0.06f + (float)rng.NextDouble() * 0.12f;
                     float sx = x + Mathf.Cos(ang * Mathf.Deg2Rad) * off, sz = z + Mathf.Sin(ang * Mathf.Deg2Rad) * off;
-                    float h = 0.2f + (float)rng.NextDouble() * 0.35f;
+                    float h = (p == 0 ? 0.1f : 0.2f) + (float)rng.NextDouble() * (p == 0 ? 0.16f : 0.35f);
                     float w = h * (0.22f + (float)rng.NextDouble() * 0.12f);
                     float tilt = 12f + (float)rng.NextDouble() * 26f;
                     var rot = Quaternion.Euler(0f, -ang, 0f) * Quaternion.Euler(0f, 0f, -tilt);   // 바깥쪽으로 기운다
@@ -590,6 +593,7 @@ public partial class GameManager
     void AddAmbient(Transform root, string name, bool additive, int count, float life, Vector2 size,
         Color c0, Color c1, Vector3 box, Vector3 boxPos, Vector3 vel, Vector3 velRand, float noise, bool twinkle, string tex = null)
     {
+        count = Mathf.Max(1, Mathf.RoundToInt(count * GfxScale(0.35f, 0.65f)));   // 그래픽 품질 낮음 35%, 보통 65%
         int max = Mathf.CeilToInt(count * 1.15f);
         float rate = count / (life * 0.85f);
         var go = new GameObject(name);

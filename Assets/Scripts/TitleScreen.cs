@@ -19,11 +19,11 @@ public partial class GameManager
 
     static readonly string[] LoadingTips =
     {
-        "E 스캔으로 숨어 있는 광물을 찾아요. 크리스탈 행성에서는 찾은 광물이 잠깐만 보여요.",
+        "E 스캔으로 숨은 광물을 찾아요. 찾은 광물은 계속 보이지만, 크리스탈 행성에선 잠깐만 보여요. 다시 자란 매장지는 다시 스캔해요.",
         "'광역 채굴'을 강화하면 R로 주변 광물을 한꺼번에 캘 수 있어요.",
         "화물칸이 차면 기지로 돌아가 F로 제출해요. 드론이 있으면 밖에서도 돼요.",
         "강화 창은 방향키나 마우스 휠로 고르고, Enter나 클릭으로 강화해요.",
-        "강화는 10레벨마다 효과가 두 배로 뛰어요.",
+        "화물칸·정제·채집·시추 강화는 10레벨마다 효과가 두 배로 뛰어요.",   // GameState.Milestone을 곱하는 네 가지
         "항성 데이터는 다음 탐사 전체를 강하게 해요. 많이 캘수록 많이 받아요.",
         "탐사를 거듭할수록 광물이 단단하고 커져요. 채굴 팔을 미리 올려 두세요.",
         "기지·탐사선을 강화할 때마다 이번 탐사의 갈림길을 하나 골라요.",
@@ -151,7 +151,8 @@ public partial class GameManager
         var band = new GameObject("LoadingBand", typeof(RectTransform), typeof(Image));
         band.transform.SetParent(loadingPanel.transform, false);
         var bandImg = band.GetComponent<Image>();
-        bandImg.color = new Color(0.0f, 0.01f, 0.03f, 0.72f);
+        var pf = HbUiKit.HbTheme.PanelFill;
+        bandImg.color = new Color(pf.r, pf.g, pf.b, 0.8f);   // 키트 패널 바탕색
         bandImg.raycastTarget = false;
         var brt = bandImg.rectTransform;
         brt.anchorMin = new Vector2(0, 0); brt.anchorMax = new Vector2(1, 0); brt.pivot = new Vector2(0.5f, 0);
@@ -177,17 +178,23 @@ public partial class GameManager
             ii.sprite = icon; ii.preserveAspect = true; ii.raycastTarget = false;
             Place(ii.rectTransform, new Vector2(60, 78), new Vector2(60, 60), new Vector2(0f, 0f));
         }
-        loadingTip = MakeText(loadingPanel.transform, 20, TextAnchor.MiddleLeft);
+        // 본문 24px, 두 줄까지 (긴 팁은 줄바꿈). 노바 아이콘(가운데 높이 108)과 가운데를 맞춘다
+        loadingTip = MakeText(loadingPanel.transform, HbUiKit.HbTheme.Px(24), TextAnchor.MiddleLeft);
+        loadingTip.font = UiFont;   // 본문 글꼴 (MakeText는 24px부터 제목 글꼴을 고른다)
+        loadingTip.supportRichText = true;
+        loadingTip.horizontalOverflow = HorizontalWrapMode.Wrap;
+        loadingTip.verticalOverflow = VerticalWrapMode.Overflow;
+        loadingTip.color = HbUiKit.HbTheme.Text;
         AddReadable(loadingTip);
-        Place(loadingTip.rectTransform, new Vector2(136, 80), new Vector2(1300, 56), new Vector2(0f, 0f));
+        Place(loadingTip.rectTransform, new Vector2(136, 72), new Vector2(1300, 72), new Vector2(0f, 0f));
         loadingTipIdx = Random.Range(0, LoadingTips.Length);
-        loadingTip.text = "<color=#5fe6ff><b>NOVA</b></color>  " + HbLoadingTip(loadingTipIdx);   // 새 UI: 바꾼 키 이름으로 (HbInput.cs)
+        loadingTip.text = LoadingTipLine(loadingTipIdx);   // 새 UI: 바꾼 키 이름으로 (HbInput.cs)
 
         // 진행 바: 화면 폭 전체의 얇은 선
         var track = new GameObject("LoadingTrack", typeof(RectTransform), typeof(Image));
         track.transform.SetParent(loadingPanel.transform, false);
         var ti = track.GetComponent<Image>();
-        ti.color = new Color(1f, 1f, 1f, 0.12f);
+        ti.color = HbUiKit.HbTheme.BarBack;
         ti.raycastTarget = false;
         var trt = ti.rectTransform;
         trt.anchorMin = new Vector2(0, 0); trt.anchorMax = new Vector2(1, 0); trt.pivot = new Vector2(0.5f, 0);
@@ -195,17 +202,21 @@ public partial class GameManager
         var fill = new GameObject("LoadingFill", typeof(RectTransform), typeof(Image));
         fill.transform.SetParent(track.transform, false);
         loadingBar = fill.GetComponent<Image>();
-        loadingBar.color = new Color(0.37f, 0.95f, 1f, 0.95f);
+        loadingBar.color = HbUiKit.HbTheme.Accent;
         loadingBar.raycastTarget = false;
         var frt = loadingBar.rectTransform;
         frt.anchorMin = Vector2.zero; frt.anchorMax = new Vector2(0f, 1f); frt.offsetMin = Vector2.zero; frt.offsetMax = Vector2.zero;
 
         // 퍼센트: 칸 높이가 글자 줄 높이보다 낮으면 글자가 통째로 안 보인다
-        loadingPct = MakeText(loadingPanel.transform, 22, TextAnchor.MiddleRight);
+        loadingPct = MakeText(loadingPanel.transform, HbUiKit.HbTheme.Px(24), TextAnchor.MiddleRight);
+        loadingPct.color = HbUiKit.HbTheme.TextDim;
         AddReadable(loadingPct);
         Place(loadingPct.rectTransform, new Vector2(-46, 22), new Vector2(110, 42), new Vector2(1f, 0f));
         loadingPanel.transform.SetAsLastSibling();
     }
+
+    // 로딩 팁 한 줄: 말하는 이(NOVA, 키트 강조색) + 팁
+    string LoadingTipLine(int i) => "<color=" + TcAccent + "><b>NOVA</b></color>  " + HbLoadingTip(i);
 
     // 매 프레임 (UpdateTitle에서 부른다)
     void UpdateLoadingAndTitleArt()
@@ -230,7 +241,7 @@ public partial class GameManager
         {
             loadingTipT = 0f;
             loadingTipIdx = (loadingTipIdx + 1) % LoadingTips.Length;
-            loadingTip.text = "<color=#5fe6ff><b>NOVA</b></color>  " + HbLoadingTip(loadingTipIdx);
+            loadingTip.text = LoadingTipLine(loadingTipIdx);
         }
 
         // 다 읽었으면 0.5초 머문 뒤 0.6초 동안 사라진다

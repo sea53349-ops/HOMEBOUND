@@ -53,7 +53,7 @@ namespace HbUiKit
         /// <summary>배경 그림을 아주 느리게 확대합니다(초당 비율). 0 이면 멈춘 그림.</summary>
         public static float BackdropZoomPerSecond = 0.004f;
 
-        const float PanelW = 660f, RowH = 62f, CountTime = 0.7f;
+        const float PanelW = 660f, RowH = 62f, CountTime = 0.7f, WideRowW = 1600f;
 
         sealed class Row
         {
@@ -146,7 +146,9 @@ namespace HbUiKit
                 var mark = HbUI.Img("mark", r.rt, HbSprites.IconDiamond, HbUI.A(HbTheme.Accent, 0.9f));
                 HbUI.Place(mark.rectTransform, HbUI.ML, HbUI.MC, new Vector2(12f, 0f), new Vector2(18f, 18f));
                 var label = HbUI.Label("label", r.rt, stats[i].label, HbTheme.SizeTitle - 2, HbTheme.TextDim);
-                HbUI.Place(label.rectTransform, HbUI.ML, HbUI.ML, new Vector2(38f, 0f), new Vector2(PanelW * 0.55f, 36f));
+                // 값이 없는 글자 줄(기록 보관함의 긴 문장)은 이름 칸을 한 줄 전체로 넓힌다
+                bool wide = r.count < 0 && string.IsNullOrEmpty(stats[i].value);
+                HbUI.Place(label.rectTransform, HbUI.ML, HbUI.ML, new Vector2(38f, 0f), new Vector2(wide ? WideRowW : PanelW * 0.55f, 36f));
                 r.value = HbUI.Label("value", r.rt, r.count >= 0 ? ValueText(0L, r.suffix) : (stats[i].value ?? ""),
                     HbTheme.SizeTitle + 4, HbTheme.Text, TextAnchor.MiddleRight, true);
                 HbUI.Place(r.value.rectTransform, HbUI.MR, HbUI.MR, new Vector2(-6f, 0f), new Vector2(PanelW * 0.5f, 40f));

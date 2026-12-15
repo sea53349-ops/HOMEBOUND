@@ -26,6 +26,13 @@ public partial class GameManager
     public static float HbOpenBlackTime = 0.5f;      // 충돌 뒤 화면이 검게 닫히는 시간
     public static float HbOpenWakeShake = 0.12f;     // 불시착 뒤 화면이 열릴 때의 여진
 
+    // 채굴 타격 연출 배율: 다리(HomeboundUiBridge)의 기본값(MineShake·MineSquash·MineSparks)에 도구 세기(ToolPower)와 함께 곱한다.
+    // 기본값은 덮어쓰지 않는다 (타격마다 잠깐 바꿔 부르고 곧바로 되돌린다). 낡은 곡괭이(ToolPower 1) = 예전 값 0.06 / 1.1 / 7
+    public static float HbMineShakeMul = 1.2f;       // 흔들림 (기본 0.05 × 1.2 = 0.06)
+    public static float HbMineSquashMul = 1.1f;      // 찌그러짐
+    public static float HbMineSquashMax = 1.5f;
+    public static float HbMineSparkMul = 1.4f;       // 화면 불꽃 수 (기본 5 × 1.4 = 7)
+
     const float HbSwingPeriod = 0.5f;                // 곡괭이가 한 번 내리치는 간격 (UpdatePickaxe와 같은 값)
 
     // ---------- 채굴 ----------
@@ -53,11 +60,25 @@ public partial class GameManager
         Transform ore = t.revealT < 0f ? t.t : null;   // 솟아오르는 중인 광물은 크기를 건드리지 않는다
         if (ore != null) { hbSquashDep = t; hbSquashUntil = Time.unscaledTime + 0.14f; }
         // 좋은 도구일수록 흔들림·찌그러짐·불꽃이 세다 (낡은 곡괭이 = 기본값)
+        HbMineHitScaled(ore, t.pos + Vector3.up * 0.5f, HbOreColor(t.ore), hit, total);
+    }
+
+    // 다리의 타격 연출을 도구 세기만큼 키워 부른다. 다리의 기본값은 부른 뒤 그대로 되돌린다
+    void HbMineHitScaled(Transform ore, Vector3 pos, Color color, int hit, int total)
+    {
         float pw = ToolPower;
-        HomeboundUiBridge.MineShake = 0.06f * pw;
-        HomeboundUiBridge.MineSquash = Mathf.Min(1.5f, 1.1f * pw);
-        HomeboundUiBridge.MineSparks = Mathf.RoundToInt(7 * pw);
-        HomeboundUiBridge.OnMineHit(ore, t.pos + Vector3.up * 0.5f, HbOreColor(t.ore), hit, total);
+        float shake0 = HomeboundUiBridge.MineShake, squash0 = HomeboundUiBridge.MineSquash;
+        int sparks0 = HomeboundUiBridge.MineSparks;
+        HomeboundUiBridge.MineShake = shake0 * HbMineShakeMul * pw;
+        HomeboundUiBridge.MineSquash = Mathf.Min(HbMineSquashMax, squash0 * HbMineSquashMul * pw);
+        HomeboundUiBridge.MineSparks = Mathf.RoundToInt(sparks0 * HbMineSparkMul * pw);
+        try { HomeboundUiBridge.OnMineHit(ore, pos, color, hit, total); }
+        finally
+        {
+            HomeboundUiBridge.MineShake = shake0;
+            HomeboundUiBridge.MineSquash = squash0;
+            HomeboundUiBridge.MineSparks = sparks0;
+        }
     }
 
     static Color HbOreColor(int ore) => OreGlow[Mathf.Clamp(ore, 0, OreGlow.Length - 1)];
@@ -73,7 +94,7 @@ public partial class GameManager
         if (direct)
         {
             int total = HbMineHitsTotal(d);
-            HomeboundUiBridge.OnMineHit(null, d.pos, HbOreColor(d.ore), total, total);   // 마지막 타격 = 광물이 깨지는 순간
+            HbMineHitScaled(null, d.pos, HbOreColor(d.ore), total, total);   // 마지막 타격 = 광물이 깨지는 순간
         }
         HomeboundUiBridge.OnOreMined(d.ore, amount, d.pos + Vector3.up * 0.5f, HbOreColor(d.ore), direct);
         return !HomeboundUiBridge.HarvestToast;
@@ -177,6 +198,13 @@ public partial class GameManager
     }
 
     bool[] hbVisited;   // 이번에 게임을 켠 뒤로 내려 본 행성 (세이브에는 남기지 않는다)
+
+    // 표시하지 않고 묻기만 한다 (이륙 장면 길이를 정할 때: 도착해서 HbFirstVisit이 표시한다)
+    bool HbFirstVisitPeek(int p)
+    {
+        if (hbVisited == null || hbVisited.Length != Balance.Planets.Length) return true;
+        return p >= 0 && p < hbVisited.Length && !hbVisited[p];
+    }
 
     bool HbFirstVisit(int p)
     {
@@ -310,7 +338,7 @@ public partial class GameManager
     {
         return new[]
         {
-            new HbTutorialStep("move", MoveKeysLabel(), "탐사선을 움직여 보세요"),
+            new HbTutorialStep("move", MoveKeysLabel(), "걸어서 주변을 둘러보세요"),
             new HbTutorialStep("scan", KeyLabel(KeyScan, "E"), "스캔으로 주변 광물을 찾으세요"),
             new HbTutorialStep("mine", KeyLabel(KeyMine, "좌클릭"), "광물 가까이에서 길게 눌러 캐세요"),
             new HbTutorialStep("build", KeyLabel(KeyBuild, "B"), "착륙 지점에 기지를 세우세요 · 광석 " + Balance.BaseBuildCost + "개"),

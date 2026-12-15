@@ -12,8 +12,18 @@ public partial class GameManager
     Transform shatterFloor;   // 조각이 튕길 땅 높이 (채굴 위치로 옮겨 쓴다)
     static Mesh chunkMesh;
 
-    const int ShatterChunkCount = 14;
+    const int ShatterChunkCount = 11;   // 조각이 커져서(8~20cm) 수는 조금 줄였다 (전 14)
     const int ShatterGlintCount = 26;
+
+    // ---------- 조정 값 ----------
+    public static float ShardMinM = 0.08f, ShardMaxM = 0.20f;   // 파편 한 조각의 가장 긴 변 (m). 예전 1~4cm는 3인칭 거리에서 보이지 않았다
+    public static float ShatterFlashPeak = 3.2f;                // 마지막 타격 3D 섬광: 광물 색 점광원의 최대 세기
+    public static float ShatterFlashRange = 6f;                 // 빛이 닿는 거리 (m)
+    public static float ShatterFlashTime = 0.22f;               // 켜졌다 꺼지는 시간 (초): 짧게, 화면 전체가 번쩍이지 않게 주변만 밝힌다
+    public static float ShatterSfxVol = 0.85f;                  // 깨짐 강화음(shatter_big) 크기 (Sfx.Harvest 위에 겹친다)
+
+    Light shatterFlash;          // 섬광 빛은 하나만 만들어 재사용한다
+    float shatterFlashT = -1f;   // 섬광 시작 뒤 흐른 시간 (<0 이면 꺼짐)
 
     // VARCO 3D로 만든 광물별 파편 모델 (StreamingAssets/Models/shard_*.glb). 없으면 상자 조각을 쓴다.
     static readonly string[] ShardModels = { "Models/shard_blue.glb", "Models/shard_gold.glb", "Models/shard_violet.glb", "Models/shard_lava.glb" };
@@ -64,7 +74,7 @@ public partial class GameManager
             pr.sharedMaterial = shardMat[ore];
             var main = ps.main;
             main.startSize3D = false;
-            main.startSize = new ParticleSystem.MinMaxCurve(0.02f, 0.05f);   // 가장 긴 변 기준 2~5cm
+            main.startSize = new ParticleSystem.MinMaxCurve(ShardMinM, ShardMaxM);   // 가장 긴 변 기준 8~20cm (모델 크기를 1로 맞춘 뒤 곱한다)
         }
         return true;
     }
@@ -80,13 +90,17 @@ public partial class GameManager
         if (d.renderers != null)
             foreach (var r in d.renderers) if (r != null && r.sharedMaterial != null) { rockMat = r.sharedMaterial; break; }
 
-        // 광물 크기에 맞춰 조각 크기를 정한다
+        // 광물 크기에 맞춰 조각 크기를 조금 바꾼다 (작은 광물 ×0.85 ~ 큰 광물 ×1.15. 기준 크기는 ShardMinM~ShardMaxM)
         float size = 1f;
+        float sizeK = 1f;
         if (d.t != null)
         {
             var s = d.t.lossyScale;
-            size = Mathf.Clamp((s.x + s.y + s.z) / 3f, 0.4f, 0.8f);   // 더 줄였다 (전: 0.6~2.2 → 0.5~1.2)
+            size = Mathf.Clamp((s.x + s.y + s.z) / 3f, 0.4f, 0.8f);
+            sizeK = Mathf.Lerp(0.85f, 1.15f, (size - 0.4f) / 0.4f);
         }
+        ShatterFlashAt(d.pos + Vector3.up * 0.6f, pop);
+        Sfx.Play("shatter_big", ShatterSfxVol);
 
         if (shatterFloor == null) shatterFloor = new GameObject("ShatterFloor").transform;
         shatterFloor.position = new Vector3(d.pos.x, SurfaceY(d.pos.x, d.pos.z) + 0.02f, d.pos.z);
@@ -102,13 +116,13 @@ public partial class GameManager
             if (ApplyShardModel(chunks, ore))
             {
                 // VARCO 파편 모델: 모양을 살리려고 가로·세로·깊이를 같은 비율로 키운다 (모델 크기를 1로 맞춘 뒤 곱한다)
-                main.startSizeMultiplier = size / shardMeshSize[ore];
+                main.startSizeMultiplier = sizeK / shardMeshSize[ore];
             }
             else
             {
-                main.startSizeXMultiplier = size;
-                main.startSizeYMultiplier = size;
-                main.startSizeZMultiplier = size;
+                main.startSizeXMultiplier = sizeK;
+                main.startSizeYMultiplier = sizeK;
+                main.startSizeZMultiplier = sizeK;
             }
             // 새 UI: 가까이서 캘 때 조각이 카메라를 덮지 않게 카메라 반대쪽 위로 튀게 하고 수를 줄인다 (HbStaging.cs)
             chunks.Emit(HbDebrisAim(chunks, at, ShatterChunkCount));
@@ -140,9 +154,9 @@ public partial class GameManager
         main.startSpeed = new ParticleSystem.MinMaxCurve(2.5f, 5.5f);
         main.gravityModifier = 1.4f;
         main.startSize3D = true;   // 가로·세로·깊이를 따로 줘서 납작하고 길쭉한 돌 조각처럼 보이게 한다
-        main.startSizeX = new ParticleSystem.MinMaxCurve(0.015f, 0.04f);
-        main.startSizeY = new ParticleSystem.MinMaxCurve(0.01f, 0.03f);
-        main.startSizeZ = new ParticleSystem.MinMaxCurve(0.015f, 0.035f);
+        main.startSizeX = new ParticleSystem.MinMaxCurve(ShardMinM, ShardMaxM);              // 8~20cm
+        main.startSizeY = new ParticleSystem.MinMaxCurve(ShardMinM * 0.6f, ShardMaxM * 0.6f); // 납작하게
+        main.startSizeZ = new ParticleSystem.MinMaxCurve(ShardMinM * 0.9f, ShardMaxM * 0.85f);
         main.startRotation3D = true;
         main.startRotationX = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
         main.startRotationY = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
@@ -178,7 +192,7 @@ public partial class GameManager
         col.SetPlane(0, shatterFloor);
         col.bounce = new ParticleSystem.MinMaxCurve(0.25f, 0.45f);
         col.dampen = new ParticleSystem.MinMaxCurve(0.35f, 0.55f);
-        col.radiusScale = 0.3f;
+        col.radiusScale = 0.5f;   // 조각이 커져서 땅에 반쯤 묻히지 않게
 
         var pr = go.GetComponent<ParticleSystemRenderer>();
         pr.renderMode = ParticleSystemRenderMode.Mesh;
@@ -188,11 +202,12 @@ public partial class GameManager
         if (rockMat != null) pr.sharedMaterial = rockMat;
         else
         {
-            var tmp = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            var m = new Material(tmp.GetComponent<Renderer>().sharedMaterial);
-            Destroy(tmp);
+            // 대체 재질은 광물 종류마다 하나씩 만들어 이 파티클 오브젝트가 지워질 때 함께 해제한다 (ShatterMatOwner)
+            var sh = Shader.Find("Standard");
+            var m = new Material(sh != null ? sh : Shader.Find("Legacy Shaders/Diffuse")) { name = "ShatterFallback" + ore };
             m.color = OreGlow[ore] * 0.6f;
             pr.sharedMaterial = m;
+            go.AddComponent<ShatterMatOwner>().mat = m;
         }
         pr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         pr.receiveShadows = true;
@@ -245,4 +260,47 @@ public partial class GameManager
         shatterGlints[ore] = ps;
         return ps;
     }
+
+    // 마지막 타격 3D 섬광: 광물 색 점광원이 짧게 켜졌다 꺼진다 (화면 전체가 아니라 주변 땅과 바위만 밝힌다)
+    void ShatterFlashAt(Vector3 pos, Color c)
+    {
+        if (shatterFlash == null)
+        {
+            var go = new GameObject("ShatterFlash");
+            shatterFlash = go.AddComponent<Light>();
+            shatterFlash.type = LightType.Point;
+            shatterFlash.shadows = LightShadows.None;
+            shatterFlash.renderMode = LightRenderMode.ForcePixel;
+            shatterFlash.enabled = false;
+        }
+        shatterFlash.transform.position = pos;
+        shatterFlash.color = Color.Lerp(c, Color.white, 0.35f);
+        shatterFlash.range = ShatterFlashRange;
+        shatterFlash.intensity = ShatterFlashPeak;
+        shatterFlash.enabled = true;
+        bool wasOff = shatterFlashT < 0f;
+        shatterFlashT = 0f;
+        if (wasOff) StartCoroutine(ShatterFlashCo());
+    }
+
+    System.Collections.IEnumerator ShatterFlashCo()
+    {
+        while (shatterFlashT >= 0f && shatterFlash != null)
+        {
+            shatterFlashT += Time.deltaTime;
+            float k = shatterFlashT / Mathf.Max(0.01f, ShatterFlashTime);
+            if (k >= 1f) break;
+            shatterFlash.intensity = ShatterFlashPeak * (1f - k) * (1f - k);   // 바로 밝고 빠르게 잦아든다
+            yield return null;
+        }
+        if (shatterFlash != null) shatterFlash.enabled = false;
+        shatterFlashT = -1f;
+    }
+}
+
+// 파편 파티클이 만든 대체 재질을 오브젝트와 함께 해제한다
+sealed class ShatterMatOwner : MonoBehaviour
+{
+    public Material mat;
+    void OnDestroy() { if (mat != null) Destroy(mat); }
 }

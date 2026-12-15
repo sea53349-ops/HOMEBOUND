@@ -2,8 +2,9 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
-// 기지/탐사선 강화 보상: 강화할 때마다 세 가지 중 하나를 고른다 (1·2·3 키 또는 마우스).
-// 고른 보상은 영구이고 회차가 바뀌어도 남는다. 고르면 노바가 그 단계에 맞는 대사를 한다.
+// (예전 규칙) 기지/탐사선 강화 보상: 강화할 때마다 세 가지 중 하나를 고르던 창 (1·2·3 키 또는 마우스).
+// 지금은 강화 보상 대신 갈림길(Forks.cs)이 뜬다. 밀린 보상(rewardPending)은 불러올 때 0으로 비우고(GameState.Load) 더는 늘지 않으므로
+// 이 창은 열리지 않는다. 예전에 고른 보상 배율(Data.rewards)은 그대로 남는다. 새 UI에서는 아예 열지 않는다 (OpenRewardPanel).
 public partial class GameManager
 {
     GameObject rewardPanel;
@@ -13,7 +14,7 @@ public partial class GameManager
     int[] rewardOpts;
     bool rewardOpen;
 
-    // 강화 레벨별 노바 대사 (Lv1~12, 강화 1번에 1레벨)
+    // 강화 레벨별 노바 대사 (예전 Lv1~12 표. 지금 강화 최대는 회차별로 다르다: Balance.EvolveCapAt)
     static readonly string[] EvolveLines =
     {
         "",
@@ -34,6 +35,8 @@ public partial class GameManager
     void OpenRewardPanel()
     {
         if (state.Data.rewardPending <= 0) return;
+        // 새 UI: 옛 보상 창을 띄우지 않는다. 밀린 보상은 불러올 때처럼 비워서 갈림길(Forks.cs)이 막히지 않게 한다
+        if (UseNewUi) { state.Data.rewardPending = 0; return; }
         EnsureRewardUI();
         rewardOpts = state.RewardOptions();
         int lv = state.Level(Balance.Up.BaseEvolve);
@@ -119,8 +122,8 @@ public partial class GameManager
         uiConsumedFrame = Time.frameCount;   // 보상을 Enter로 고른 키가 같은 프레임에 강화 구매로 이어지지 않게
         rewardPanel.SetActive(false);
         if (!inTitle && !paused) hud.SetActive(true);
-        // 강화 창이 열린 채라면 커서를 그대로 둔다 (잠그고 숨기면 강화 창을 보이지 않는 마우스로 눌러야 했다). 아니면 FPS 시점으로 돌아간다
-        bool keepCursor = !UseNewUi && upPanelOpen && AtBase();   // 새 UI의 강화 창은 커서를 쓰지 않는다
+        // 예전 UI: 강화 창이 열린 채라면 커서를 그대로 둔다 (잠그고 숨기면 강화 창을 보이지 않는 마우스로 눌러야 했다). 아니면 FPS 시점으로 돌아간다
+        bool keepCursor = !UseNewUi && upPanelOpen && AtBase();   // 새 UI에서는 이 창이 열리지 않는다 (OpenRewardPanel)
         Cursor.lockState = keepCursor ? CursorLockMode.None : CursorLockMode.Locked;
         Cursor.visible = keepCursor;
     }

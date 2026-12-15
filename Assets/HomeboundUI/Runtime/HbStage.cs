@@ -254,13 +254,43 @@ namespace HbUiKit
             if (HbWorldFx.ToLocal(worldPos, out local)) SpawnBurst(local, Color.white, count, radius, true);
         }
 
+        // 불꽃 조각 풀: 채굴 타격마다 Image 7~14개를 만들고 지우지 않게, 다 쓴 조각은 숨겨 두었다가 다시 쓴다
+        static readonly Stack<Image> sparkPool = new Stack<Image>();
+        const int SparkPoolMax = 96;
+
+        static Image TakeSpark(Color c)
+        {
+            Transform layer = HbHud.FxLayer;
+            while (sparkPool.Count > 0)
+            {
+                Image img = sparkPool.Pop();
+                if (img == null || img.transform.parent != layer) { if (img != null) HbUI.Kill(img.gameObject); continue; }   // HUD를 다시 만들었다
+                img.sprite = HbSprites.Dot;
+                img.color = c;
+                img.rectTransform.localScale = Vector3.one;
+                img.rectTransform.localRotation = Quaternion.identity;
+                img.gameObject.SetActive(true);
+                img.transform.SetAsLastSibling();
+                return img;
+            }
+            return HbUI.Img("spark", layer, HbSprites.Dot, c);
+        }
+
+        static void ReturnSpark(Image img)
+        {
+            if (img == null) return;
+            if (sparkPool.Count >= SparkPoolMax) { HbUI.Kill(img.gameObject); return; }
+            img.gameObject.SetActive(false);
+            sparkPool.Push(img);
+        }
+
         static void SpawnBurst(Vector2 local, Color color, int count, float radius, bool festive)
         {
             for (int i = 0; i < count; i++)
             {
                 // 일반 불꽃은 받은 색에 흰색을 조금만 섞고 반투명으로 (채굴 불꽃이 너무 밝았다)
                 Color c = festive ? FestiveColors[i % FestiveColors.Length] : HbUI.A(Color.Lerp(color, Color.white, Rand(0f, 0.15f)), 0.7f);
-                Image img = HbUI.Img("spark", HbHud.FxLayer, HbSprites.Dot, c);
+                Image img = TakeSpark(c);
                 img.raycastTarget = false;
                 RectTransform rt = img.rectTransform;
                 float size = festive ? Rand(8f, 22f) : Rand(7f, 15f);
@@ -277,7 +307,7 @@ namespace HbUiKit
                     float s = 1f - k * 0.6f;
                     rt.localScale = new Vector3(s, s, 1f);
                     img.color = HbUI.A(c, c.a * (1f - Mathf.Pow(k, 3f)));
-                }, () => HbUI.Kill(rt.gameObject), HbEase.Linear);
+                }, () => ReturnSpark(img), HbEase.Linear);
             }
         }
 
@@ -321,7 +351,7 @@ namespace HbUiKit
 
         internal static void ResetStatics()
         {
-            baseScale.Clear(); squashing.Clear();
+            baseScale.Clear(); squashing.Clear(); sparkPool.Clear();
             PlayPitched = null;
             SemitonesPerStep = 1f; MaxSemitones = 7f;
         }

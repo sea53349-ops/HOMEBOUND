@@ -9,7 +9,7 @@ public partial class GameManager
     static readonly string[] TutorialTitles = { "이동", "스캔", "채굴", "기지 건설", "화물 운반", "강화" };
     static readonly string[] TutorialTexts =
     {
-        "<b>WASD</b>로 탐사선을 움직이고, <b>Space</b>로 뛰어 보세요.",
+        "<b>WASD</b>로 걸어 보고, <b>Space</b>로 뛰어 보세요.",
         "<b>E</b>를 누르면 주변의 광물 매장지가 드러납니다.",
         "광물 가까이 가서 <b>좌클릭</b>을 누르고 있으면 캐져요. 캔 광석은 화물칸에 쌓입니다.",
         "행성 중앙(착륙 지점)에서 <b>B</b>를 누르세요. 같은 행성 광석 5개가 필요합니다.",
@@ -24,7 +24,7 @@ public partial class GameManager
     // 새 UI 쪽 같은 대사는 HbInput.cs HbTutorialNova 에 있다 (두 곳을 함께 고친다)
     static readonly string[] TutorialNova =
     {
-        "먼저 몸부터 풀어 볼까요? WASD로 저를 움직여 보세요. 방향은 당신이 정하는 거예요.",
+        "먼저 몸부터 풀어 볼까요? WASD로 걸어 보세요. 방향은 당신이 정하는 거예요.",
         "지도는 대충이에요. 정확한 자리는 스캔해야 보여요. E를 누르면 펄스가 퍼지면서 매장지가 드러나요.",
         "지도대로 있네요. 누가 보냈든 우리 은인이에요. 광물 가까이 가서 좌클릭을 누르고 있으면 캐요. 캔 건 화물칸에 쌓여요.",
         "화물칸에 광석 다섯 개가 모이면 행성 중앙, 착륙 지점에서 B. 거기에 기지를 세워요.",
@@ -87,7 +87,7 @@ public partial class GameManager
     Text interactLabel;
     int interactKind = -1;   // 지금 띄운 안내 (종류 × 1000 + 드론 남은 초). UpdateInteractPrompt
     const string BasePromptText = "<b>제출 · 강화 창 열기</b>\n<size=17><color=#9fb4c8>화물을 창고에 넣고 마우스로 강화</color></size>";
-    const string ShipPromptText = "<b>행성 이동</b>\n<size=17><color=#9fb4c8>1~5 키로 행성을 고르세요</color></size>";
+    const string ShipPromptText = "<b>행성 이동</b>\n<size=17><color=#9fb4c8>행성 목록을 열고 숫자 키로 고르세요</color></size>";
 
     void BuildInteractPrompt(Transform H)
     {
@@ -249,6 +249,18 @@ public partial class GameManager
         bool drone = free && !onBase && !onShip && here && hasCargo && !AtBase() && state.HasDrone && !droneBusy;
         bool lookBase = free && !onBase && !onShip && here && hasCargo && AtBase();
         bool show = onBase || onShip || drone || lookBase;
+        if (UseNewUi)
+        {
+            // 새 UI: 커서 옆 옛 안내는 끄고, 키트의 아래 가운데 행동 안내 한 곳에서 띄운다 (HomeboundUiBridge.PushPrompts).
+            // 큰 안내 카드·말풍선과 화면 가운데에서 겹치지 않는다. 드론 남은 초는 매초 안내가 다시 튀지 않게 적지 않는다
+            if (interactShown) { interactShown = false; HbUiKit.HbUI.SetShown(interactRoot, false); }
+            hbInteractHint = !show ? null
+                : onBase ? "제출 · 강화 창"
+                : onShip ? "행성 이동 목록"
+                : drone ? (droneTimer > 0f ? "드론 준비 중" : "드론 호출 · 화물을 창고로")
+                : "기지를 바라보고 제출";
+            return;
+        }
         if (show != interactShown) { interactShown = show; HbUiKit.HbUI.SetShown(interactRoot, show); }   // 서서히 사라진다
         if (!show) return;
         int kind = onBase ? 0 : onShip ? 1 : drone ? 2 : 3;
@@ -266,7 +278,8 @@ public partial class GameManager
         Vector3 m = Cursor.lockState == CursorLockMode.Locked
             ? new Vector3(Screen.width * 0.5f, Screen.height * 0.5f, 0f) : Input.mousePosition;
         // 여백은 1080p 기준 값이라 화면 배율을 곱한다 (그대로 쓰면 1080p가 아닐 때 위치가 어긋난다)
-        if (interactCanvas == null) interactCanvas = interactRoot.GetComponentInParent<Canvas>();
+        // 옛 hud는 새 UI에서 하위 캔버스(키트 HUD 아래 정렬)라, scaleFactor는 루트 캔버스에서 읽는다
+        if (interactCanvas == null) { var c = interactRoot.GetComponentInParent<Canvas>(); interactCanvas = c != null ? c.rootCanvas : null; }
         float sf = interactCanvas != null ? interactCanvas.scaleFactor : 1f;
         m.x = Mathf.Min(m.x + 26f * sf, Screen.width - 330f * sf);
         m.y = Mathf.Min(m.y + 22f * sf, Screen.height - 36f * sf);
@@ -283,23 +296,32 @@ public partial class GameManager
         {
             d.hopHintShown = true;
             // 첫머리를 "지도에 있던 다음 행성"으로: 오프닝에서 받은 광물 지도(행성 네 곳)를 따라 집에 간다는 흐름을 잇는다
-            NovaEnqueue("지도에 있던 다음 행성이 열렸어요. 이 행성 광석만으론 지구까지 연료가 모자라요. 탐사선 앞에서 " + KeyWith(KeyInteract, "F", "를", "를") + " 누르고 1, 2, 3, 4 키로 가요.");
-            ShowBigNotice("<size=40><b>다른 행성으로 가려면</b></size>\n"
-                + "<size=38>탐사선 앞에서 " + KeyBold(KeyInteract, "F", "", "", "<color=#ffd76a><b>", "</b></color>") + ", 그다음 <color=#ffd76a><b>1 2 3 4</b></color></size>\n<size=26><color=#ffd76a>다른 행성에 남은 연료를 모으러 가세요</color></size>\n"
-                + "<size=24><color=#9fb4c8>행성 목록에서 열린 행성을 고르면 바로 이동합니다</color></size>", 9f);
+            // 어떻게 가는지(키)는 큰 카드가 말한다. 노바는 왜 가는지만 말한다 (같은 안내를 두 번 하지 않는다)
+            NovaEnqueue("지도에 있던 다음 행성이 열렸어요. 이 행성 광석만으론 지구까지 연료가 모자라요.");
+            string gold = "<color=" + TcGold + ">", end = "</color>";
+            ShowBigNoticeKit("다른 행성으로 가려면",
+                "탐사선 앞에서 " + KeyBold(KeyInteract, "F", "", "", gold + "<b>", "</b>" + end) + ", 그다음 " + gold + "<b>1 2 3 4</b>" + end,
+                "열린 행성을 고르면 바로 이동합니다. 다른 행성에 남은 연료를 모으러 가세요", 0, 9f);
         }
         else if (!d.droneHintShown && state.HasDrone)
         {
             d.droneHintShown = true;
-            ShowBigNotice("<size=40><b>드론 구매</b></size>\n"
-                + "<size=30>기지 밖에서 " + KeyBold(KeyInteract, "F", "를", "를", "<color=#ffd76a><b>", "</b></color>") + " 누르면 드론이 화물을 기지 창고로 날라 줍니다</size>", 12f);
+            ShowBigNoticeKit("드론 구매",
+                "기지 밖에서 " + KeyBold(KeyInteract, "F", "를", "를", "<color=" + TcGold + "><b>", "</b></color>") + " 누르면 드론이 화물을 기지 창고로 날라 줍니다",
+                null, 0, 12f);
         }
-        else if (!d.areaHintShown && state.Level(Balance.Up.Signal) >= 1)
+        else if (!d.areaHintShown && state.IsOpenInRun((int)Balance.Up.Signal))
         {
+            // 광역 채굴은 3회차(마지막 탐사)부터 강화 목록에 열린다 (Balance minExpedition). 열린 순간 한 번 알린다.
+            // 사기 전에 알리면 구매 카드는 따로 띄우지 않는다 (같은 플래그 areaHintShown 하나로 '열림 + 쓰는 법'을 한 장에 담는다)
             d.areaHintShown = true;
-            ShowBigNotice("<size=40><b>광역 채굴 구매</b></size>\n"
-                + "<size=30>" + KeyBold(KeyArea, "R", "을", "를", "<color=#ffd76a><b>", "</b></color>") + " 누르면 일정 시간 주변 광물을 한꺼번에 캡니다</size>\n"
-                + "<size=24><color=#9fb4c8>범위와 시간은 강화할수록 커지고, 쓴 뒤 30초 충전</color></size>", 12f);
+            string r = KeyBold(KeyArea, "R", "을", "를", "<color=" + TcGold + "><b>", "</b></color>");
+            bool bought = state.Level(Balance.Up.Signal) >= 1;
+            string note = bought ? "범위와 시간은 강화할수록 커지고, 쓴 뒤 30초 충전"
+                : state.IsUnlocked((int)Balance.Up.Signal) ? "기지의 강화 창에서 살 수 있어요"
+                : "먼저 스캐너를 Lv " + Balance.Upgrades[(int)Balance.Up.Signal].prereqLevel + "로 올리면 강화 창에서 살 수 있어요";
+            ShowBigNoticeKit(bought ? "광역 채굴 구매" : "새 강화: 광역 채굴",
+                (bought ? "" : "사고 나면 ") + r + " 누르면 일정 시간 주변 광물을 한꺼번에 캡니다", note, 1, 12f);
         }
     }
 
@@ -309,20 +331,32 @@ public partial class GameManager
     //  - 강화·이동 창이 열려 있거나 탐사 화면이 아니면 기다린다. 떠 있던 카드는 창이 닫힐 때까지 내렸다가 남은 시간만큼 다시 띄운다
     //  - 키트의 큰 제목 배너(행성 도착·단계 완료·귀환 준비)가 떠 있는 동안도 같은 방식으로 비켜 준다 (배너가 먼저)
     //  - 급한 카드(재해 접근)는 줄 맨 앞에 서고, 떠 있던 카드는 남은 시간만큼 그 뒤로 미룬다. 기한이 지난 카드는 버린다
-    class BigNotice { public string text; public float secs, until; }
+    class BigNotice { public string text, title, body, note; public int tone; public float secs, until; }
     readonly List<BigNotice> bigNotices = new List<BigNotice>();
     BigNotice bigCur;      // 지금 떠 있는 카드 (남은 시간은 hopT)
     bool bigHidden;        // 창·배너 때문에 잠깐 내려 둔 상태
     float bigGap;          // 카드 사이 쉬는 시간
 
+    // 제목·본문·보조 줄로 나눠 넘기는 큰 안내 (새 UI는 키트 모양 카드, 예전 UI는 같은 글을 옛 카드에). tone: 0 기본, 1 금색(새 기능), 2 위험
+    void ShowBigNoticeKit(string title, string body, string note, int tone, float secs, bool urgent = false, float validFor = 120f)
+    {
+        string head = tone == 2 ? TcBad : tone == 1 ? TcGold : TcText;
+        string legacy = "<size=40><b><color=" + head + ">" + title + "</color></b></size>"
+                      + (string.IsNullOrEmpty(body) ? "" : "\n<size=30>" + body + "</size>")
+                      + (string.IsNullOrEmpty(note) ? "" : "\n<size=24><color=" + TcDim + ">" + note + "</color></size>");
+        ShowBigNotice(legacy, secs, urgent, validFor);
+        var n = urgent ? bigNotices[0] : bigNotices[bigNotices.Count - 1];
+        n.title = title; n.body = body; n.note = note; n.tone = tone;
+    }
+
     void ShowBigNotice(string text, float secs, bool urgent = false, float validFor = 120f)
     {
-        var n = new BigNotice { text = text, secs = secs, until = Time.time + validFor };
+        var n = new BigNotice { text = text, secs = secs, until = Time.time + validFor, tone = -1 };
         if (!urgent) { bigNotices.Add(n); return; }
         bigNotices.Insert(0, n);
         if (bigCur != null)
         {
-            if (hopT > 1.5f) bigNotices.Insert(1, new BigNotice { text = bigCur.text, secs = hopT, until = bigCur.until });
+            if (hopT > 1.5f) bigNotices.Insert(1, new BigNotice { text = bigCur.text, title = bigCur.title, body = bigCur.body, note = bigCur.note, tone = bigCur.tone, secs = hopT, until = bigCur.until });
             bigCur = null;
             hopT = 0f;
             bigGap = 0f;   // 급한 카드는 쉬지 않고 바로 바꿔 띄운다
@@ -338,15 +372,15 @@ public partial class GameManager
         {
             if (blocked)
             {
-                if (!bigHidden) { bigHidden = true; hopBg.gameObject.SetActive(false); hopText.gameObject.SetActive(false); }
+                if (!bigHidden) { bigHidden = true; BigCardHide(true); }
                 return;   // 창이 닫힐 때까지 남은 시간을 멈춘다
             }
-            if (bigHidden) { bigHidden = false; HbUiKit.HbUI.FadeShow(hopBg.gameObject); HbUiKit.HbUI.FadeShow(hopText.gameObject); }
+            if (bigHidden) { bigHidden = false; BigCardShow(null); }
             hopT -= dt;
             if (hopT > 0f) return;
             bigCur = null;
             bigGap = 0.5f;
-            HbUiKit.HbUI.FadeHide(hopBg.gameObject); HbUiKit.HbUI.FadeHide(hopText.gameObject);   // 서서히 사라진다
+            BigCardHide(false);   // 서서히 사라진다
             return;
         }
         if (bigGap > 0f) { bigGap -= dt; return; }
@@ -357,11 +391,133 @@ public partial class GameManager
         bigCur = bigNotices[0];
         bigNotices.RemoveAt(0);
         bigHidden = false;
-        hopText.text = bigCur.text;
-        hopBg.rectTransform.sizeDelta = new Vector2(Mathf.Clamp(hopText.preferredWidth + 80f, 760f, 1100f), 210f);
-        HbUiKit.HbUI.FadeShow(hopBg.gameObject);
-        HbUiKit.HbUI.FadeShow(hopText.gameObject);
+        BigCardShow(bigCur);
         hopT = bigCur.secs;
+    }
+
+    // ---------- 큰 안내 카드 그리기 ----------
+    // 새 UI: 키트 패널 모양(테마 색·글꼴·크기)의 카드를 키트 캔버스에 그린다. 자리는 화면 가운데 조준점 위:
+    //   위 가운데 튜토리얼 카드·연료 막대, 아래 가운데 행동 안내, 왼쪽 아래 말풍선, 오른쪽 위 알림 카드와 겹치지 않는다.
+    // 예전 UI: 원래의 옛 카드(hopBg/hopText) 그대로. 새 UI에서는 옛 카드를 꺼 둔다(지우지 않는다)
+    Canvas hbNoticeCanvas;
+    HbUiKit.HbPanel hbNotice;
+    UnityEngine.UI.Text hbNoticeTitle, hbNoticeBody;
+    float hbNoticeScale;
+    const float NoticeY = 160f;          // 화면 가운데에서 위로 (카드 가운데). 21:9(캔버스 높이 935)에서도 위 튜토리얼 카드와 겹치지 않는 높이
+    const float NoticeMinW = 640f, NoticeMaxW = 1040f, NoticePadX = 40f, NoticePadY = 24f, NoticeGap = 8f;
+
+    void HbNoticeEnsure()
+    {
+        if (hbNoticeCanvas != null && Mathf.Approximately(hbNoticeScale, HbUiKit.HbTheme.FontScale)) return;
+        if (hbNoticeCanvas != null) Destroy(hbNoticeCanvas.gameObject);   // 글자 크기 설정이 바뀌었다: 새 크기로 다시 만든다
+        hbNoticeScale = HbUiKit.HbTheme.FontScale;
+        hbNoticeCanvas = HbUiKit.HbUI.CreateCanvas("HbNoticeCanvas", HbUiKit.HbTheme.HudSortingOrder + 4);
+        hbNotice = HbUiKit.HbUI.Panel("notice", hbNoticeCanvas.transform, true, false);
+        hbNoticeTitle = HbUiKit.HbUI.Label("title", hbNotice.rt, "", HbUiKit.HbTheme.Px(36), HbUiKit.HbTheme.Text, TextAnchor.UpperCenter, true);
+        hbNoticeBody = HbUiKit.HbUI.Label("body", hbNotice.rt, "", HbUiKit.HbTheme.Px(28), HbUiKit.HbTheme.Text, TextAnchor.UpperCenter);
+        hbNoticeBody.horizontalOverflow = HorizontalWrapMode.Wrap;
+        hbNoticeBody.lineSpacing = 1.1f;
+        hbNotice.rt.gameObject.SetActive(false);
+    }
+
+    // n == null: 내려 두었던 카드를 그대로 다시 띄운다
+    void BigCardShow(BigNotice n)
+    {
+        if (!UseNewUi)
+        {
+            if (n != null)
+            {
+                hopText.text = n.text;
+                hopBg.rectTransform.sizeDelta = new Vector2(Mathf.Clamp(hopText.preferredWidth + 80f, 760f, 1100f), 210f);
+            }
+            HbUiKit.HbUI.FadeShow(hopBg.gameObject);
+            HbUiKit.HbUI.FadeShow(hopText.gameObject);
+            return;
+        }
+        HbNoticeEnsure();
+        if (n == null) n = bigCur;   // 다시 띄울 때도 다시 배치한다 (글자 크기 설정이 바뀌어 카드를 새로 만들었을 수 있다)
+        if (n != null) HbNoticeLayout(n);
+        HbUiKit.HbUI.FadeShow(hbNotice.rt.gameObject, 0.18f);
+    }
+
+    void BigCardHide(bool instant)
+    {
+        if (!UseNewUi)
+        {
+            if (instant) { hopBg.gameObject.SetActive(false); hopText.gameObject.SetActive(false); }
+            else { HbUiKit.HbUI.FadeHide(hopBg.gameObject); HbUiKit.HbUI.FadeHide(hopText.gameObject); }
+            return;
+        }
+        if (hbNotice == null) return;
+        if (instant) hbNotice.rt.gameObject.SetActive(false);
+        else HbUiKit.HbUI.FadeHide(hbNotice.rt.gameObject);
+    }
+
+    void HbNoticeLayout(BigNotice n)
+    {
+        string title = n.title, body = n.body, note = n.note;
+        int tone = n.tone;
+        if (tone < 0) HbNoticeParse(n.text, out title, out body, out note, out tone);   // 다른 파일의 예전 형식 글 (재해 접근, 새 채굴 도구 등)
+        Color head = tone == 2 ? HbUiKit.HbTheme.Danger : tone == 1 ? HbUiKit.HbTheme.Gold : HbUiKit.HbTheme.Text;
+        hbNoticeTitle.text = title ?? "";
+        hbNoticeTitle.color = head;
+        string b = body ?? "";
+        if (!string.IsNullOrEmpty(note))
+            b += (b.Length > 0 ? "\n" : "") + "<size=" + HbUiKit.HbTheme.SizeBody + "><color=" + TcDim + ">" + note + "</color></size>";
+        hbNoticeBody.text = b;
+        hbNotice.line.color = HbUiKit.HbUI.A(tone == 0 ? HbUiKit.HbTheme.Line : head, tone == 0 ? HbUiKit.HbTheme.LineAlpha : 0.8f);
+        if (hbNotice.brackets != null) hbNotice.brackets.color = tone == 0 ? HbUiKit.HbTheme.Line : head;
+
+        // 폭: 글 길이에 맞추되 최대 폭을 넘으면 본문을 줄바꿈한다. 높이: 제목 + 본문 실제 높이
+        hbNoticeTitle.horizontalOverflow = HorizontalWrapMode.Overflow;
+        hbNoticeBody.horizontalOverflow = HorizontalWrapMode.Overflow;
+        float want = Mathf.Max(hbNoticeTitle.preferredWidth, hbNoticeBody.preferredWidth) + NoticePadX * 2f;
+        float w = Mathf.Clamp(Mathf.Ceil(want), NoticeMinW, NoticeMaxW);
+        float tw = w - NoticePadX * 2f;
+        hbNoticeBody.horizontalOverflow = HorizontalWrapMode.Wrap;
+        hbNoticeTitle.horizontalOverflow = HorizontalWrapMode.Wrap;
+        var tr = hbNoticeTitle.rectTransform;
+        var br = hbNoticeBody.rectTransform;
+        tr.sizeDelta = new Vector2(tw, 10f);
+        br.sizeDelta = new Vector2(tw, 10f);
+        float th = Mathf.Ceil(hbNoticeTitle.preferredHeight);
+        float bh = b.Length > 0 ? Mathf.Ceil(hbNoticeBody.preferredHeight) : 0f;
+        float h = NoticePadY + th + (bh > 0f ? NoticeGap + bh : 0f) + NoticePadY;
+        HbUiKit.HbUI.Place(hbNotice.rt, HbUiKit.HbUI.MC, HbUiKit.HbUI.MC, new Vector2(0f, NoticeY), new Vector2(w, h));
+        HbUiKit.HbUI.Place(tr, HbUiKit.HbUI.TC, HbUiKit.HbUI.TC, new Vector2(0f, -NoticePadY), new Vector2(tw, th));
+        HbUiKit.HbUI.Place(br, HbUiKit.HbUI.TC, HbUiKit.HbUI.TC, new Vector2(0f, -(NoticePadY + th + NoticeGap)), new Vector2(tw, Mathf.Max(bh, 1f)));
+    }
+
+    // 예전 형식("<size=40>제목</size>\n<size=30>본문</size>\n<size=24>보조</size>")을 제목·본문으로 나눈다.
+    // 글자 크기 태그는 버리고(카드가 테마 크기로 그린다), 직접 적힌 색은 테마 색으로 바꾼다
+    static readonly System.Text.RegularExpressions.Regex NoticeSizeTag = new System.Text.RegularExpressions.Regex("</?size(=[0-9]+)?>");
+    static readonly System.Text.RegularExpressions.Regex NoticeAnyTag = new System.Text.RegularExpressions.Regex("<[^>]+>");
+
+    static void HbNoticeParse(string text, out string title, out string body, out string note, out int tone)
+    {
+        title = body = note = null;
+        tone = 0;
+        if (string.IsNullOrEmpty(text)) return;
+        string[] lines = text.Split('\n');
+        string first = lines[0];
+        if (first.IndexOf("#ff8a70", System.StringComparison.OrdinalIgnoreCase) >= 0) tone = 2;
+        else if (first.IndexOf("#ffd76a", System.StringComparison.OrdinalIgnoreCase) >= 0) tone = 1;
+        title = NoticeAnyTag.Replace(first, "");
+        var sb = new System.Text.StringBuilder();
+        for (int i = 1; i < lines.Length; i++)
+        {
+            string l = ThemeColors(NoticeSizeTag.Replace(lines[i], ""));
+            if (i == 1) { sb.Append(l); continue; }
+            sb.Append("\n<size=").Append(HbUiKit.HbTheme.SizeBody).Append('>').Append(l).Append("</size>");
+        }
+        body = sb.ToString();
+    }
+
+    // 리치 텍스트 속 직접 적은 색을 테마 색으로
+    static string ThemeColors(string s)
+    {
+        return s.Replace("#ffd76a", TcGold).Replace("#9fb4c8", TcDim).Replace("#ff8a70", TcBad)
+                .Replace("#9fe8ff", TcAccent).Replace("#ffd2c8", TcBad).Replace("#8ff0c8", TcGood).Replace("#9be29b", TcGood);
     }
 
     // 엔딩·타이틀로 갈 때: 기다리던 카드와 떠 있던 카드를 모두 치운다
@@ -374,6 +530,7 @@ public partial class GameManager
         hopT = 0f;
         if (hopBg != null) hopBg.gameObject.SetActive(false);
         if (hopText != null) hopText.gameObject.SetActive(false);
+        if (hbNotice != null) hbNotice.rt.gameObject.SetActive(false);
     }
 
     void UpdateTutorial()
@@ -432,10 +589,12 @@ public partial class GameManager
                 // 강화를 바로 사면 아직 못 한 5단계 안내가 약속 뒤에 뒤늦게 나오므로 버린다
                 tutNovaPending = null;
                 NovaEnqueue(TutorialEndNova);
-                // 무엇을 모으는지(귀환 연료)까지 적는다. 경고 낱말(WarnWords)이 없어 '알림' 카드로 뜬다
-                ShowFeedback("튜토리얼 끝! 행성을 돌며 광물을 모아 귀환 연료를 채우세요");
+                // 예전 UI: 무엇을 모으는지(귀환 연료)까지 알림으로 적는다.
+                // 새 UI: 같은 말을 노바 맺음말과 '집으로 가는 길' 배너가 하므로 알림 카드는 띄우지 않는다 (같은 안내 세 번 → 두 번)
+                if (!UseNewUi) ShowFeedback("튜토리얼 끝! 행성을 돌며 광물을 모아 귀환 연료를 채우세요");
                 HbTutCardSync(step);   // 새 UI: 마지막 단계에 체크 표시를 하고 카드가 닫힌다
                 tutHomePending = true;   // 강화 창이 닫히면 '집으로 가는 길' (UpdateTutHomeGoal)
+                tutHomeWait = 0f;
                 return;
             }
         }
@@ -471,9 +630,18 @@ public partial class GameManager
     // 마지막 단계(강화)는 강화 창 안에서 끝나므로, 창이 닫히고 탐사 화면으로 돌아온 뒤에 띄운다.
     // 착륙 지점에 세워 둔 탐사선을 카메라가 잠깐 돌아보고(새 UI) 그 위로 청록 빛기둥을 올린다: 엔딩에서 기지 위에
     // 금빛 기둥이 서고 바로 이 탐사선이 이륙하므로, 시작에서 '저 배로 집에 간다'를 먼저 보여 두는 것이다
+    // 튜토리얼 끝 연출 간격: 체크 표시 → 노바 맺음말 → (말이 끝나고 TutHomeGap초 쉼) → '집으로 가는 길' 배너.
+    // 예전에는 창을 닫자마자 배너와 카메라 돌아보기가 노바 맺음말과 함께 떠서 한꺼번에 몰렸다
+    const float TutHomeGap = 1.2f, TutHomeMaxWait = 12f;
+    float tutHomeWait, tutHomeQuiet;
+
     void UpdateTutHomeGoal()
     {
-        if (upPanelOpen || travelPanelOpen || !HbExploring) return;
+        if (upPanelOpen || travelPanelOpen || !HbExploring) { tutHomeQuiet = 0f; return; }
+        tutHomeWait += Time.deltaTime;
+        bool novaTalking = novaCur != null || novaQueue.Count > 0;
+        tutHomeQuiet = novaTalking ? 0f : tutHomeQuiet + Time.deltaTime;
+        if (tutHomeQuiet < TutHomeGap && tutHomeWait < TutHomeMaxWait) return;
         tutHomePending = false;
         if (state.Data.expedition != 1) return;   // 2회차부터 목표는 '지구에 보낼 에너지'라 이 약속과 맞지 않는다
         if (UseNewUi) HbUiKit.HomeboundUiBridge.OnHomeGoal();   // 큰 제목 배너 + 귀환 연료 칸 튀기기 (다른 배너가 떠 있으면 차례를 기다린다)

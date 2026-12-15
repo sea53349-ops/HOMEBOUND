@@ -41,6 +41,17 @@ public class SaveData
     public long lastSeenUtc;                                         // 마지막으로 저장한 시각 (UTC 유닉스 초, 분 단위). 오프라인 보상 계산 (Idle.cs)
     public int harmonyLogs;                                          // 찾은 하모니 호 기록 조각 (비트마다 한 조각, 회차가 바뀌어도 남는다. HarmonyLogs.cs)
     public int[] runRewards = new int[Balance.Perks.Length];         // 지구 도착 때 고른 회차 보상(연구 무료 1레벨)의 횟수 (영구)
+    // 회차 끝 화면을 아직 다 거치지 않았다: 이어하기 때 이어서 띄운다 (Prestige.cs, RunEnd.cs). CompleteExpedition이 1로 세운다
+    //   0 없음 · 1 기록 화면 · 2 회차 보상 카드 · 3 연구·출발 창
+    public int runEndStep;
+    public int runEndRun;                                            // 끝낸 회차 (기록 화면용, 화면에는 숫자를 쓰지 않는다)
+    public double runEndSeconds;                                     // 끝낸 회차의 플레이 시간
+    public int runEndUpgrades;                                       // 끝낸 회차에 산 강화 수
+    public int[] runEndForks = new int[Balance.ForkCount];           // 끝낸 회차에 고른 갈림길 (forks 그대로)
+    public double runEndGain;                                        // 끝낸 회차에 받은 항성 데이터
+    public int harmonyRunMask;                                       // 이번 회차에 기록 조각을 찾은 행성 (비트). 회차가 바뀌면 비운다 (HarmonyLogs.cs)
+    public int saveVersion;                                          // 세이브 형식 번호. 0 = 이 필드가 생기기 전의 옛 세이브 (Load에서 처리)
+    public const int CurrentVersion = 1;
 
     // 새 게임 시작 레벨: 엔진과 스캐너는 1레벨로 시작한다
     static int[] StartingLevels()
@@ -133,7 +144,7 @@ public class GameState
     }
 
     // 처음 상태로 되돌린다 (오토플레이용. 파일은 건드리지 않는다)
-    public void ResetData() => Data = new SaveData { storyVer = 1 };
+    public void ResetData() => Data = new SaveData { storyVer = 1, saveVersion = SaveData.CurrentVersion };
 
     public int Level(Balance.Up u) => Data.levels[(int)u];
 
@@ -205,7 +216,28 @@ public class GameState
     public void ChooseFork(int k, int choice)
     {
         if (Data.forks == null || Data.forks.Length < Balance.ForkCount) Data.forks = FixLength(Data.forks, Balance.ForkCount);
-        if (k >= 0 && k < Data.forks.Length && (choice == 1 || choice == 2)) Data.forks[k] = choice;
+        if (k >= 0 && k < Data.forks.Length && choice >= 1 && choice <= ForkChoiceCount(k)) Data.forks[k] = choice;
+    }
+    // 갈림길 카드 수: 2회차부터 나르는·캐는·스캔 방식에 세 번째 카드가 붙는다 (Balance.ForkThirdFromRun)
+    public int ForkChoiceCount(int k) => Data.expedition >= Balance.ForkThirdFromRun
+        && (k == Balance.ForkHaul || k == Balance.ForkDig || k == Balance.ForkScan) ? 3 : 2;
+
+    // 갈림길 '자동 전송': 화물칸이 가득 차면 실은 광물 일부를 정제 없이 기지 창고로 보낸다 (AddCargo). 알림은 Forks.cs가 이 수를 보고 띄운다
+    public int AutoSendCount { get; private set; }
+    public double AutoSentLast { get; private set; }
+    double AutoSend()
+    {
+        double total = 0;
+        for (int k = 0; k < Data.cargo.Length; k++)
+        {
+            double v = Math.Floor(Data.cargo[k] * Balance.ForkAutoSendShare);
+            if (v <= 0) continue;
+            Data.cargo[k] -= v;
+            Data.warehouse[k] += v;
+            total += v;
+        }
+        if (total > 0) { AutoSendCount++; AutoSentLast = total; }
+        return total;
     }
 
     // ---------- 자동 생산 (Drill.cs, Idle.cs) ----------
@@ -227,11 +259,16 @@ public class GameState
     {
         get
         {
-            if (Data.lastSeenUtc <= 0) return 0;
+            if (!Balance.OfflineRewardEnabled || Data.lastSeenUtc <= 0) return 0;   // 오프라인 보상은 꺼 두었다 (Balance.OfflineRewardEnabled)
             double s = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - Data.lastSeenUtc;
-            return s <= 0 ? 0 : Math.Min(s, Balance.IdleCapSeconds);
+            return s <= 0 ? 0 : Math.Min(s, IdleCap);
         }
     }
+    // 오프라인 보상 상한 (지금은 꺼져 있다)
+    public double IdleCap => Balance.IdleCapSeconds;
+    // 연구 '정밀 착륙': 행성에 내리면 바로 드러나는 매장지 수
+    public int LandingReveal => (int)Math.Round(Balance.Perks[Balance.PerkLanding].perLevel
+        * (Balance.PerkLanding < Data.perks.Length ? Data.perks[Balance.PerkLanding] : 0));
     // 자리를 비운 seconds 동안 행성마다 쌓인 양 (광물 번호 순)
     public double[] OfflineGain(double seconds)
     {
@@ -778,7 +815,7 @@ public class GameState
     // ---------- 프레스티지 ----------
     public double StarDataGain => Balance.StarDataFor(Data.mined);
 
-    public bool CanBuyPerk(int k) => k >= 0 && k < Data.perks.Length && Data.starData >= Balance.PerkCost(k, Data.perks[k]);
+    public bool CanBuyPerk(int k) => k >= 0 && k < Data.perks.Length && !Balance.PerkMaxed(k, Data.perks[k]) && Data.starData >= Balance.PerkCost(k, Data.perks[k]);
 
     public bool BuyPerk(int k)
     {
@@ -793,9 +830,26 @@ public class GameState
     {
         double gain = StarDataGain;
         var old = Data;
+        // 기록 화면용: 이번 회차에 산 강화 수 (회차 시작 레벨과 비교)
+        int bought = 0;
+        for (int i = 0; i < old.levels.Length; i++)
+        {
+            int start = old.runStartLevels != null && i < old.runStartLevels.Length ? old.runStartLevels[i]
+                : (i == (int)Balance.Up.Engine || i == (int)Balance.Up.Scanner ? 1 : 0);
+            bought += Math.Max(0, old.levels[i] - start);
+        }
         Data = new SaveData
         {
             storyVer = 1,
+            saveVersion = SaveData.CurrentVersion,
+            // 회차 끝 화면(기록 → 회차 보상 → 연구)을 아직 거치지 않았다. 결과 창이 바로 띄우고, 끄거나 마지막 엔딩(FinalEnding)처럼
+            // 창을 거치지 않으면 이어하기 때 띄운다 (Idle.cs ResumeAfterLoad)
+            runEndStep = 1,
+            runEndRun = old.expedition,
+            runEndSeconds = old.runSeconds,
+            runEndUpgrades = bought,
+            runEndForks = FixLength(old.forks, Balance.ForkCount),
+            runEndGain = gain,
             expedition = old.expedition + 1,
             starData = old.starData + gain,
             starDataTotal = old.starDataTotal + gain,
@@ -830,6 +884,7 @@ public class GameState
     {
         if (amount <= 0) return;
         Data.cargo[ore] += amount;
+        if (ForkIs(Balance.ForkHaul, 3) && CargoTotal >= CargoCap) AutoSend();   // 갈림길 '자동 전송'
     }
 
     // 재해로 화물을 잃는다: 광물마다 비율만큼(올림) 줄인다. 잃은 총량을 돌려준다.
@@ -930,7 +985,17 @@ public class GameState
         if (Data.runStartLevels != null && evoIdx < Data.runStartLevels.Length && Data.runStartLevels[evoIdx] > Data.levels[evoIdx])
             Data.runStartLevels[evoIdx] = Data.levels[evoIdx];
         Data.runRewards = FixLength(Data.runRewards, Balance.Perks.Length);
+        Data.runEndForks = FixLength(Data.runEndForks, Balance.ForkCount);
+        for (int k = 0; k < Data.perks.Length; k++)   // 최대가 있는 연구(정밀 착륙)는 최대로 자른다 (이 칸이 '긴 정박'이던 세이브는 최대 6)
+            if (Balance.Perks[k].maxLevel > 0 && Data.perks[k] > Balance.Perks[k].maxLevel) Data.perks[k] = Balance.Perks[k].maxLevel;
+        if (Data.runEndStep < 0 || Data.runEndStep > 3) Data.runEndStep = 0;
         if (Data.expedition < 1) Data.expedition = 1;
+        if (Data.saveVersion <= 0)
+        {
+            // 옛 세이브 (saveVersion이 생기기 전): 새 필드는 기본값(회차 끝 화면 없음, 이번 회차 기록 조각 없음)으로 시작한다.
+            // 형식이 바뀌어 옮겨 담을 것이 생기면 여기에 버전별로 적는다
+        }
+        Data.saveVersion = SaveData.CurrentVersion;
         // 캔 매장지 기록은 그대로 불러온다. 다시 자라는 시간은 GameManager.ResetRunSession이 불러온 시점부터 새로 잰다.
         // (불러올 때 전부 다시 자란 것으로 치면 저장하고 이어하기만 해도 재생 대기 없이 광물이 가득 찬다)
         if (Data.harvested == null) Data.harvested = new bool[Balance.TotalDeposits];

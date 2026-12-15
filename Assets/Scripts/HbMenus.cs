@@ -261,17 +261,17 @@ public partial class GameManager
             string desc = HbUpDesc(i, def.desc);
             if (maxed)
             {
-                desc += "\n<color=#ffd76a>" + (HbUpRunCapped(i) ? "지금 올릴 수 있는 최대 레벨 · 지구에 다녀오면 더 올릴 수 있습니다" : "최대 레벨입니다") + "</color>";
+                desc += "\n<color=" + TcGold + ">" + (HbUpRunCapped(i) ? "지금 올릴 수 있는 최대 레벨 · 지구에 다녀오면 더 올릴 수 있습니다" : "최대 레벨입니다") + "</color>";
             }
             else
             {
                 string extra = state.EffectPreview(i);
-                if (extra != null) extra = "<color=#8ff0c8>효과  " + extra + "</color>";
+                if (extra != null) extra = "<color=" + TcGood + ">효과  " + extra + "</color>";
                 if (state.IsOverGoal(i))
-                    extra = (extra != null ? extra + "  ·  " : "") + "<color=#ffb36b>목표 초과: 비용 ×"
+                    extra = (extra != null ? extra + "  ·  " : "") + "<color=" + TcWarn + ">목표 초과: 비용 ×"
                           + Balance.Format(System.Math.Pow(Balance.OverGoalCostMul, lvl - goal + 1)) + "</color>";
                 if (state.NeedsUpper(i))
-                    extra = (extra != null ? extra + "  ·  " : "") + "<color=#ffd76a>" + Balance.OreName[state.UpperOre(i)] + " "
+                    extra = (extra != null ? extra + "  ·  " : "") + "<color=" + TcGold + ">" + Balance.OreName[state.UpperOre(i)] + " "
                           + Balance.UpperAmount + "개 추가 필요</color>";
                 if (extra != null) desc += "\n" + extra;
             }
@@ -353,7 +353,7 @@ public partial class GameManager
             // 살 수 없는 줄: 키트는 거절 소리만 낸다. 원본의 안내 문구를 함께 띄운다
             int k = HbUpgradePanel.Selected;
             if (hbUpMap != null && k >= 0 && k < hbUpMap.Length && !state.CanBuy(hbUpMap[k]))
-                ShowFeedback("자원이 부족하거나 아직 잠겨 있습니다");
+                ShowFeedbackAs("자원이 부족하거나 아직 잠겨 있습니다", HbToastKind.Warn);
             HbUpgradePanel.Confirm();   // 살 수 있으면 HbUpgradeBuy가 불린다 (Enter 한 번에 한 번)
         }
     }

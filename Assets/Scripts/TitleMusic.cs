@@ -11,8 +11,11 @@ public partial class GameManager
     const float TitleMusicVolume = 0.35f;
     const float TitleFadeTime = 0.8f;   // 게임 시작 때 음악이 줄어드는 시간 (뚝 끊기지 않게)
 
+    const float EndingMusicOutTime = 2.5f;   // 엔딩 곡(크레딧)이 타이틀로 넘어갈 때 줄어드는 시간
+
     void StartTitleMusic()
     {
+        Sfx.StopScore(EndingMusicOutTime);   // 엔딩 곡·미지의 행성 소리가 남아 있으면 줄여서 끈다 (ReturnToTitle이 여기를 부른다)
         if (titleSource == null)
         {
             var go = new GameObject("TitleMusic");

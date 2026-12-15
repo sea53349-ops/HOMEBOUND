@@ -8,7 +8,7 @@ public static class Sfx
     public static float Master = 0.8f;
 
     const int SR = 44100;
-    const int PoolSize = 6;
+    const int PoolSize = 12;        // 동시에 나는 효과음 수 (재해·타격·광물 깨짐·UI가 겹쳐도 중요한 소리가 잘리지 않게)
     const float AmbLevel = 0.22f;   // 앰비언스는 낮게
     const float AmbFade = 0.5f;     // 크로스페이드 시간
     const float TAU = Mathf.PI * 2f;
@@ -16,6 +16,7 @@ public static class Sfx
     static bool disabled;
     static GameObject root;
     static AudioSource[] pool;
+    static int[] poolPrio;          // 각 소스에서 지금 나는 소리의 우선순위 (클수록 중요: 덜 중요한 소리에 빼앗기지 않는다)
     static AudioSource[] amb;       // 크로스페이드용 2개
     static readonly float[] ambGain = new float[2];
     static readonly float[] ambTarget = new float[2];
@@ -74,7 +75,7 @@ public static class Sfx
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics()
     {
-        disabled = false; root = null; pool = null; amb = null; travel = null; travelLpf = null;
+        disabled = false; root = null; pool = null; poolPrio = null; amb = null; travel = null; travelLpf = null;
         travelClip = null; ambClips = new AudioClip[4]; ambCur = -1; ambPlanet = -1;
         ambGain[0] = ambGain[1] = ambTarget[0] = ambTarget[1] = 0f;
         travelOn = false; travelGain = travelK = travelKTarget = 0f; paused = false; pauseMul = 1f;
@@ -84,6 +85,9 @@ public static class Sfx
         spot = null; spotTimer = spotFade = 0f; spotLast = -1; spotVol[0] = spotVol[1] = 0f;
         for (int i = 0; i < 16; i++) { spotClips[i] = null; spotTried[i] = false; stepClips[i] = null; stepTried[i] = false; }
         hum = null; humGain = 0f; stepLast = -1; harvestClips = null;
+        loggedErrors.Clear();
+        score = null; scoreClip = null; scoreFile = scoreWant = null; scoreLoading = false; scoreGain = scoreTarget = 0f; scoreLoop = false;
+        loopSrc = null; loopId = null; loopGain = loopTarget = 0f; loopVol = 1f;
     }
 
     // ---------------- 공개 API ----------------
@@ -100,6 +104,7 @@ public static class Sfx
             if (Application.isPlaying) Object.DontDestroyOnLoad(root);
 
             pool = new AudioSource[PoolSize];
+            poolPrio = new int[PoolSize];
             for (int i = 0; i < PoolSize; i++) pool[i] = NewSource(root, false);
 
             // 필터는 같은 GameObject의 모든 소스에 걸리므로 루프 소스는 자식으로 분리
@@ -135,9 +140,9 @@ public static class Sfx
             if (!Gate(id)) return;
             var clip = GetClip(id);
             if (clip == null) return;
-            PlayClip(clip, vol * BaseVol(id), pitchJitter);
+            PlayClip(clip, vol * BaseVol(id), pitchJitter, 1f, Prio(id));
         }
-        catch { }
+        catch (System.Exception e) { LogOnce(e); }
     }
 
     // 음높이를 정해 재생한다 (새 UI 키트의 HbStage.PlayPitched가 부른다: 연달아 칠 때 반음씩 올라가는 소리).
@@ -150,9 +155,9 @@ public static class Sfx
             if (!Gate(id)) return;
             var clip = GetClip(id);
             if (clip == null) return;
-            PlayClip(clip, vol * BaseVol(id), 0f, Mathf.Clamp(pitch, 0.25f, 3f));
+            PlayClip(clip, vol * BaseVol(id), 0f, Mathf.Clamp(pitch, 0.25f, 3f), Prio(id));
         }
-        catch { }
+        catch (System.Exception e) { LogOnce(e); }
     }
 
     // 광석별 음높이: 같은 '부서지며 반짝이는' 소리를 광석마다 조금씩 다르게 (파랑 기준, 노랑·보라는 높게, 용암은 낮고 묵직하게)
@@ -174,12 +179,12 @@ public static class Sfx
             }
             var file = harvestClips[Random.Range(0, 2)];
             if (file == null) file = harvestClips[0] != null ? harvestClips[0] : harvestClips[1];
-            if (file != null) { PlayClip(file, 0.8f, 0.03f, HarvestPitch[ore]); return; }
+            if (file != null) { PlayClip(file, 0.8f, 0.03f, HarvestPitch[ore], PrioHit); return; }
             int o = Mathf.Min(ore, 2);
             var clip = GetCached("harvest" + o, () => SynthHarvest(o));
-            PlayClip(clip, 0.6f, 0.03f); // 음정감이 있어 흔들림은 작게
+            PlayClip(clip, 0.6f, 0.03f, 1f, PrioHit); // 음정감이 있어 흔들림은 작게
         }
-        catch { }
+        catch (System.Exception e) { LogOnce(e); }
     }
 
     // 행성별 발걸음 크기. 파일은 모두 같은 크기(RMS -20dB)로 맞춰 두었고, 밝은 소리(눈·유리 자갈)만 조금 줄인다.
@@ -196,11 +201,11 @@ public static class Sfx
             string id = "step" + planet;
             if (!Gate(id)) return;
             int k = PickStep(planet);
-            if (k >= 0) { PlayClip(stepClips[k], StepFileVol * StepVol[planet], 0.06f); return; }
+            if (k >= 0) { PlayClip(stepClips[k], StepFileVol * StepVol[planet], 0.06f, 1f, PrioLow); return; }
             var clip = GetCached(id, () => SynthStep(planet));
-            PlayClip(clip, 0.28f * StepVolSynth[planet], 0.08f);
+            PlayClip(clip, 0.28f * StepVolSynth[planet], 0.08f, 1f, PrioLow);
         }
-        catch { }
+        catch (System.Exception e) { LogOnce(e); }
     }
 
     // 이 행성의 발걸음 파일 4개 중 하나 (바로 앞과 같은 것은 피한다). 하나도 없으면 -1
@@ -243,7 +248,7 @@ public static class Sfx
             hum.volume = 0f;
             if (hum.isActiveAndEnabled) { hum.Play(); hum.time = Random.Range(0f, clip.length * 0.9f); }
         }
-        catch { }
+        catch (System.Exception e) { LogOnce(e); }
     }
 
     public static void PlayAmbience(int planet)
@@ -274,7 +279,7 @@ public static class Sfx
             ambCur = next;
             ambPlanet = planet;
         }
-        catch { }
+        catch (System.Exception e) { LogOnce(e); }
     }
 
     public static void StopAmbience()
@@ -443,6 +448,171 @@ public static class Sfx
         s.Play();
     }
 
+    // ---------------- 장면 음악: 엔딩 곡·미지의 행성 앰비언스 ----------------
+    // 행성 배경음악(MusicFor)과 따로 도는 소스 하나. StreamingAssets/Audio/music/{file}.mp3 를 읽어 튼다.
+    //  - ending.mp3 (약 3분 7초): 지구 도착(Travel.cs)부터 크레딧(UnknownPlanet.cs)까지. 타이틀로 가면 줄어든다(TitleMusic.cs)
+    //  - unknown_amb.mp3 (약 3분 18초, 반복): 미지의 행성 무대 (UnknownPlanet.cs)
+    // 다른 곡을 부르면 지금 곡을 ScoreSwapFade초에 줄인 뒤 바꾼다. 다 줄어 멈추면 곡을 메모리에서 내린다
+    const float ScoreSwapFade = 1.2f;
+    static float ScoreLevel(string file)
+    {
+        switch (file)
+        {
+            case "ending": return 0.34f;        // 행성 음악(0.16)보다 크게: 이 곡이 장면의 주인공이다
+            case "unknown_amb": return 0.30f;   // 걷는 동안 깔리는 소리 (노바 대사·발걸음 아래)
+        }
+        return 0.3f;
+    }
+    static AudioSource score;
+    static AudioClip scoreClip;
+    static string scoreFile, scoreWant;   // 지금 소스에 걸린 곡 / 틀어야 할 곡 (null이면 끈다)
+    static bool scoreLoading, scoreLoop;
+    static float scoreGain, scoreTarget, scoreFadeIn = 3f, scoreFadeOut = 2f;
+
+    // 장면 음악을 튼다 (이미 같은 곡이면 크기만 바꾼다). level01: 이 곡 기본 크기에 곱하는 값
+    public static void PlayScore(string file, float level01 = 1f, float fadeIn = 3f, bool loop = false)
+    {
+        if (!Ready || string.IsNullOrEmpty(file)) return;
+        try
+        {
+            if (score == null)
+            {
+                var go = new GameObject("Score"); go.transform.SetParent(root.transform, false);
+                score = NewSource(go, false);
+            }
+            scoreWant = file;
+            scoreLoop = loop;
+            scoreTarget = Mathf.Clamp01(level01);
+            scoreFadeIn = Mathf.Max(0.05f, fadeIn);
+        }
+        catch (System.Exception e) { LogOnce(e); }
+    }
+
+    // 지금 장면 음악의 크기만 바꾼다 (예: 지구 도착 때 작게 → 크레딧과 함께 크게)
+    public static void ScoreTo(float level01, float fade)
+    {
+        scoreTarget = Mathf.Clamp01(level01);
+        scoreFadeIn = scoreFadeOut = Mathf.Max(0.05f, fade);
+    }
+
+    // 장면 음악을 fadeOut초에 걸쳐 줄인 뒤 멈춘다. file을 주면 그 곡이 걸려 있을 때만 끈다
+    public static void StopScore(float fadeOut = 2f, string file = null)
+    {
+        if (file != null && scoreWant != file) return;
+        scoreWant = null;
+        scoreTarget = 0f;
+        scoreFadeOut = Mathf.Max(0.05f, fadeOut);
+    }
+
+    public static bool ScorePlaying(string file) => scoreWant == file && score != null && score.isPlaying;
+
+    static System.Collections.IEnumerator LoadScoreCo(string file)
+    {
+        string url = System.IO.Path.Combine(Application.streamingAssetsPath, "Audio", "music", file + ".mp3");
+        if (!url.Contains("://")) url = "file:///" + url.Replace('\\', '/');
+        using (var req = UnityEngine.Networking.UnityWebRequestMultimedia.GetAudioClip(url, AudioType.MPEG))
+        {
+            if (req.downloadHandler is UnityEngine.Networking.DownloadHandlerAudioClip dh) dh.compressed = true;   // 행성 음악과 같은 이유 (풀어 두면 40MB가 넘는다)
+            yield return req.SendWebRequest();
+            scoreLoading = false;
+            if (req.result != UnityEngine.Networking.UnityWebRequest.Result.Success)
+            {
+                GameLog.Write("[Sfx] 장면 음악을 읽지 못했습니다: " + file + " (" + req.error + ")");
+                if (scoreWant == file) scoreWant = null;   // 다시 시도하지 않는다 (조용히 넘어간다)
+                yield break;
+            }
+            var clip = UnityEngine.Networking.DownloadHandlerAudioClip.GetContent(req);
+            if (clip == null) { if (scoreWant == file) scoreWant = null; yield break; }
+            clip.name = "score_" + file;
+            if (scoreWant != file) { Object.Destroy(clip); yield break; }   // 읽는 사이에 다른 곡이 됐거나 꺼졌다
+            if (scoreClip != null && scoreClip != clip) { if (score != null) score.Stop(); Object.Destroy(scoreClip); }
+            scoreClip = clip;
+            scoreFile = file;
+            scoreGain = 0f;
+            score.clip = clip;
+            score.loop = scoreLoop;
+            score.volume = 0f;
+            score.Play();
+        }
+    }
+
+    static void TickScore(float dt, float m)
+    {
+        if (score == null) return;
+        bool wrong = scoreFile != null && scoreFile != scoreWant;   // 꺼야 하거나 다른 곡으로 바꿔야 한다
+        if (wrong)
+        {
+            float rate = scoreWant == null ? scoreFadeOut : ScoreSwapFade;
+            scoreGain = Mathf.MoveTowards(scoreGain, 0f, dt / rate);
+            if (scoreGain <= 0f)
+            {
+                score.Stop();
+                score.clip = null;
+                if (scoreClip != null) Object.Destroy(scoreClip);
+                scoreClip = null;
+                scoreFile = null;
+            }
+        }
+        else if (scoreFile == null && scoreWant != null)
+        {
+            if (!scoreLoading && runner != null) { scoreLoading = true; runner.StartCoroutine(LoadScoreCo(scoreWant)); }
+        }
+        else if (scoreFile != null)
+        {
+            if (!score.isPlaying && !scoreLoop && !paused) { scoreWant = null; }   // 끝까지 들었다 (다음 Tick에서 내린다)
+            float rate = scoreGain < scoreTarget ? scoreFadeIn : scoreFadeOut;
+            scoreGain = Mathf.MoveTowards(scoreGain, scoreTarget, dt / rate);
+            score.loop = scoreLoop;
+        }
+        float g = Mathf.Sin(Mathf.Clamp01(scoreGain) * Mathf.PI * 0.5f);
+        score.volume = Mathf.Clamp01(g * ScoreLevel(scoreFile) * m * pauseMul);
+    }
+
+    // ---------------- 계속 깔리는 효과음 하나 (예: 눈보라 바람 blizzard_wind) ----------------
+    // SetLoop("blizzard_wind", true)로 켜고 SetLoop("blizzard_wind", false)로 끈다 (0.8초에 걸쳐 커지고 줄어든다).
+    // 다른 id로 켜면 지금 소리를 바꾼다. 재해 담당 코드가 부른다. 행성을 떠나거나 타이틀로 가면(StopAmbience) 함께 줄어든다
+    const float LoopFade = 0.8f;
+    static AudioSource loopSrc;
+    static string loopId;
+    static float loopGain, loopTarget, loopVol = 1f;
+
+    public static void SetLoop(string id, bool on, float vol = 1f)
+    {
+        if (!Ready || string.IsNullOrEmpty(id)) return;
+        try
+        {
+            if (!on) { if (loopId == id) loopTarget = 0f; return; }
+            if (loopSrc == null)
+            {
+                var go = new GameObject("Loop"); go.transform.SetParent(root.transform, false);
+                loopSrc = NewSource(go, true);
+            }
+            if (loopId != id || !loopSrc.isPlaying)
+            {
+                var clip = GetClip(id);
+                if (clip == null) return;
+                loopSrc.Stop();
+                loopSrc.clip = clip;
+                loopSrc.Play();
+                loopSrc.time = Random.Range(0f, clip.length * 0.9f);
+                if (loopId != id) loopGain = 0f;
+                loopId = id;
+            }
+            loopVol = vol;
+            loopTarget = 1f;
+        }
+        catch (System.Exception e) { LogOnce(e); }
+    }
+
+    static void TickLoop(float dt, float m)
+    {
+        if (loopSrc == null) return;
+        if (ambPlanet < 0) loopTarget = 0f;   // 행성을 떠났다 (이륙·타이틀)
+        loopGain = Mathf.MoveTowards(loopGain, loopTarget, dt / LoopFade);
+        loopSrc.volume = Mathf.Clamp01(loopGain * loopVol * BaseVol(loopId) * m * pauseMul);
+        if (loopGain <= 0f && loopSrc.isPlaying) loopSrc.Stop();
+    }
+
     public static void SetPaused(bool p)
     {
         paused = p;
@@ -464,7 +634,7 @@ public static class Sfx
                 travel.time = Random.Range(0f, travelClip.length * 0.9f);
             }
         }
-        catch { }
+        catch (System.Exception e) { LogOnce(e); }
     }
 
     public static void TravelSpeed(float k01)
@@ -501,6 +671,19 @@ public static class Sfx
             case "fanfare": return 2.0f;       // 축하음 (파일 3.5초)
             case "scan_cooldown": return 0.4f; // E 연타
             case "ui_move": return 0.08f;      // 휠 연타
+            // 재해·엔딩 (VARCO Sound 파일, 2026-12-15). 같은 소리가 겹쳐 쌓이지 않게
+            case "hazard_warn": return 1.2f;    // 경고 사이렌 (파일 2.2초)
+            case "hazard_start": return 1.5f;   // 재해 시작 울림 (3.5초)
+            case "meteor_whistle": return 0.25f; // 운석 낙하음 (2.3초, 여러 개가 연달아 떨어진다)
+            case "meteor_boom": return 0.2f;    // 운석 충돌 (3.6초)
+            case "thunder": return 0.35f;       // 번개 (3.8초)
+            case "erupt_roar": return 0.6f;     // 분출 굉음 (3.4초)
+            case "blizzard_wind": return 2.5f;  // 눈보라 바람 (5.2초 루프 파일. 계속 깔려면 SetLoop)
+            case "tower_on": return 0.5f;       // 신호탑 켜짐 (2.6초)
+            case "tower_final": return 3f;      // 마지막 신호탑 (5.2초)
+            case "shatter_big": return 0.12f;   // 광물이 깨지는 큰 소리 (1.3초. 광역 채굴로 여러 개가 한꺼번에 깨질 때 쌓이지 않게)
+            case "jump": return 0.25f;          // 점프 (0.45초)
+            case "jump_land": return 0.2f;      // 착지 (0.32초)
             default: return 0.03f;
         }
     }
@@ -514,30 +697,66 @@ public static class Sfx
         return true;
     }
 
-    static void PlayClip(AudioClip clip, float vol, float jitter, float pitch = 1f)
+    // 소리 우선순위: 풀이 다 차면 우선순위가 같거나 낮은 소리만 빼앗는다 (더 중요한 소리는 끊지 않는다)
+    const int PrioLow = 0, PrioNormal = 1, PrioHazard = 2, PrioHit = 3;
+    static int Prio(string id)
+    {
+        switch (id)
+        {
+            case "pick_hit": case "pick_hit_b": case "rock_impact": case "rock_impact_b":
+            case "shatter_big": case "drill_hit":
+                return PrioHit;                     // 채굴 타격·광물 깨짐: 손맛의 중심
+            case "hazard_warn": case "hazard_start": case "meteor_whistle": case "meteor_boom":
+            case "thunder": case "erupt_roar": case "tower_on": case "tower_final":
+                return PrioHazard;                  // 재해 경고·충격, 엔딩 신호탑
+            case "ui_move": case "type": case "pick_miss":
+                return PrioLow;
+        }
+        return PrioNormal;
+    }
+
+    static void PlayClip(AudioClip clip, float vol, float jitter, float pitch = 1f, int prio = PrioNormal)
     {
         if (clip == null) return;
-        AudioSource s = null;
+        int si = -1;
         for (int i = 0; i < pool.Length; i++)
-            if (pool[i] != null && !pool[i].isPlaying) { s = pool[i]; break; }
-        if (s == null)
+            if (pool[i] != null && !pool[i].isPlaying) { si = i; break; }
+        if (si < 0)
         {
-            // 모두 사용 중이면 가장 많이 진행된(곧 끝날) 소스를 뺏는다
+            // 모두 사용 중이면: 우선순위가 가장 낮은 소리 중에서 가장 많이 진행된(곧 끝날) 소스를 뺏는다.
+            // 새 소리보다 중요한 소리만 나고 있으면 새 소리를 내지 않는다
+            int bestPrio = int.MaxValue;
             float best = -1f;
             for (int i = 0; i < pool.Length; i++)
             {
                 var p = pool[i];
                 if (p == null || p.clip == null) continue;
+                int pp = poolPrio[i];
+                if (pp > prio) continue;
                 float prog = p.time / Mathf.Max(0.001f, p.clip.length);
-                if (prog > best) { best = prog; s = p; }
+                if (pp < bestPrio || (pp == bestPrio && prog > best)) { bestPrio = pp; best = prog; si = i; }
             }
         }
-        if (s == null) return;
+        if (si < 0) return;
+        var s = pool[si];
         s.Stop();
         s.clip = clip;
+        s.priority = 128 - prio * 24;   // 유니티 음성 우선순위 (작을수록 중요): 장치의 실제 음성 수가 모자랄 때도 같은 순서를 따른다
+        poolPrio[si] = prio;
         s.volume = Mathf.Clamp01(vol * Mathf.Clamp01(Master) * (paused ? 0.7f : 1f));
         s.pitch = pitch + Random.Range(-jitter, jitter);
         s.Play();
+    }
+
+    // 소리 쪽 오류는 게임을 멈추지 않고 game_log.txt에 남긴다. 같은 오류(종류 + 메시지 + 처음 난 자리)는 한 번만 적는다
+    static readonly HashSet<string> loggedErrors = new HashSet<string>();
+    internal static void LogOnce(System.Exception e, [System.Runtime.CompilerServices.CallerMemberName] string where = "")
+    {
+        if (e == null) return;
+        string key = where + "|" + e.GetType().Name + "|" + e.Message;
+        if (loggedErrors.Count > 64 || !loggedErrors.Add(key)) return;
+        try { GameLog.Write("[Sfx] " + where + " 오류 (같은 오류는 한 번만 적음): " + e.GetType().Name + ": " + e.Message); }
+        catch (System.Exception) { }   // 기록 실패는 무시한다 (소리 때문에 게임이 멈추지 않게)
     }
 
     // id별 기본 믹스 레벨 (효과음은 또렷하게, UI는 작게).
@@ -565,6 +784,19 @@ public static class Sfx
             case "ui_confirm": return 0.45f;
             case "takeoff": return 0.65f;
             case "land": return 0.65f;
+            // 재해·엔딩 (파일은 모두 최고 -3dB로 맞췄다. 크기는 귀로 확인하지 못해 역할별 비중으로만 정했다)
+            case "hazard_warn": return 0.5f;
+            case "hazard_start": return 0.6f;
+            case "meteor_whistle": return 0.45f;
+            case "meteor_boom": return 0.7f;
+            case "thunder": return 0.6f;
+            case "erupt_roar": return 0.65f;
+            case "blizzard_wind": return 0.4f;
+            case "tower_on": return 0.6f;
+            case "tower_final": return 0.75f;
+            case "shatter_big": return 0.5f;   // 깨짐 합성음(harvest) 위에 겹쳐 깔린다
+            case "jump": return 0.4f;          // 점프·착지는 발걸음(0.42) 정도로 작게
+            case "jump_land": return 0.45f;
         }
         return 0.5f;
     }
@@ -602,6 +834,8 @@ public static class Sfx
 
         TickMusic(dt, m);
         TickSpots(dt, m);
+        TickScore(dt, m);
+        TickLoop(dt, m);
     }
 
     static AudioClip GetCached(string id, System.Func<float[]> synth)
@@ -1235,6 +1469,6 @@ internal sealed class SfxRunner : MonoBehaviour
 {
     void Update()
     {
-        try { Sfx.Tick(Time.unscaledDeltaTime); } catch { }
+        try { Sfx.Tick(Time.unscaledDeltaTime); } catch (System.Exception e) { Sfx.LogOnce(e); }
     }
 }

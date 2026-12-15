@@ -158,6 +158,9 @@ public partial class GameManager
         if (m.scorch != null) m.scorch.gameObject.SetActive(false);
         if (m.fireball != null) m.fireball.gameObject.SetActive(true);
         meteors.Add(m);
+        // 떨어지는 소리: 가까운 운석일수록 크게 (파일이 없으면 조용히, Hazard.HazardSfx)
+        float pd = probe != null ? Dist(probe.position, target) : 99f;
+        if (pd < 25f) HazardSfx("meteor_whistle", null, Mathf.Lerp(0.5f, 0.12f, pd / 25f), 0.7f);
     }
 
     Meteor BuildMeteor()
@@ -407,6 +410,9 @@ public partial class GameManager
     }
 
     // ---------- 번개 (방전 폭풍) ----------
+    const int BoltLightMax = 2;
+    readonly List<Light> boltLights = new List<Light>();   // 지금 켜져 있는 번개 점광원 (지워진 것은 셀 때 뺀다)
+    static readonly System.Predicate<Light> LightGone = x => x == null;
 
     void SpawnLightning(Vector3 ground)
     {
@@ -422,21 +428,29 @@ public partial class GameManager
         float h = Random.Range(22f, 34f), w = h * Random.Range(0.8f, 1f);   // 그림이 정사각형이고 번개는 가운데 가는 줄이라 판도 거의 정사각형으로
         t.position = ground + Vector3.up * (h * 0.5f);
         t.localScale = new Vector3(Random.value < 0.5f ? w : -w, h, 1f);   // 좌우를 뒤집어 같은 모양이 반복돼 보이지 않게
-        var lgo = new GameObject("BoltLight");
-        lgo.transform.SetParent(hazardRoot, false);
-        lgo.transform.position = ground + Vector3.up * 4f;
-        var l = lgo.AddComponent<Light>();
-        l.type = LightType.Point;
-        l.color = new Color(0.6f, 0.75f, 1f);
-        l.range = 26f;
-        l.shadows = LightShadows.None;
+        // 번개 점광원은 동시에 BoltLightMax개까지만 (피해 번개와 먼 번개가 겹쳐도 넘지 않는다). 넘으면 빛 없이 그림만
+        GameObject lgo = null;
+        Light l = null;
+        boltLights.RemoveAll(LightGone);
+        if (boltLights.Count < BoltLightMax)
+        {
+            lgo = new GameObject("BoltLight");
+            lgo.transform.SetParent(hazardRoot, false);
+            lgo.transform.position = ground + Vector3.up * 4f;
+            l = lgo.AddComponent<Light>();
+            l.type = LightType.Point;
+            l.color = new Color(0.6f, 0.75f, 1f);
+            l.range = 26f;
+            l.shadows = LightShadows.None;
+            boltLights.Add(l);
+        }
         var mpb = new MaterialPropertyBlock();
         EnsureHazardParticles();
         EmitBurst(hazardEmbers, ground + Vector3.up * 0.2f, 14, 0.5f, new Vector2(2f, 6f), new Vector2(2f, 5f));
         const float life = 0.32f;
         for (float a = 0f; a < life; a += Time.deltaTime)
         {
-            if (t == null) yield break;
+            if (t == null) { if (lgo != null) Destroy(lgo); yield break; }
             FaceCamUpright(t);
             // 두세 번 깜빡이며 사그라든다
             float k = a / life;
@@ -444,7 +458,7 @@ public partial class GameManager
             float fade = 1f - k;
             mpb.SetColor("_TintColor", new Color(0.75f, 0.85f, 1f, on * fade));
             mr.SetPropertyBlock(mpb);
-            l.intensity = 9f * on * fade;
+            if (l != null) l.intensity = 9f * on * fade;
             yield return null;
         }
         if (t != null) Destroy(t.gameObject);
@@ -492,10 +506,10 @@ public partial class GameManager
     }
 
     // 분출 직전: 땅 균열이 달아오르고 (LavaFx3D.cs) 열기 불티가 올라온다
-    void EruptWarnEmbers(Vector3 at, float k)
+    void EruptWarnEmbers(Vector3 at, float k, float radius)
     {
         EnsureHazardParticles();
-        LavaBurstWarn(at, k);
+        LavaBurstWarn(at, k, radius);
         if (Random.value < 0.3f + 0.6f * k) EmitBurst(hazardEmbers, at + Vector3.up * 0.15f, 1, 1.4f, new Vector2(1.5f, 4f), new Vector2(0f, 0.6f));
     }
 
@@ -836,7 +850,9 @@ public partial class GameManager
     {
         if (kind < 0 || kind >= hazardIntroShown.Length || hazardIntroShown[kind]) return;
         hazardIntroShown[kind] = true;
-        if (!BigNoticeBlocked) hazardIntroUntil = Time.time + 7f;   // 큰 안내가 바로 뜨면 그동안 위쪽 경고 띠는 숨긴다 (Hazard.cs). 창 때문에 미뤄지면 띠는 그대로 둔다
+        // 큰 안내가 바로 뜨면 경고가 끝날 때까지 위쪽 경고 띠는 숨긴다 (Hazard.cs): 처음 만난 재해는 노바 대사와 큰 카드 둘만 보인다.
+        // 창 때문에 미뤄지면 띠는 그대로 둔다
+        if (!BigNoticeBlocked) hazardIntroUntil = Time.time + Mathf.Max(7f, Balance.HazardWarnSeconds);
         // 급한 카드: 줄 맨 앞에 서고, 경고·진행 시간이 지나면 버린다 (Tutorial.cs 대기열)
         ShowBigNotice("<size=40><b><color=#ff8a70>" + Balance.HazardNames[kind] + " 접근</color></b></size>\n"
             + "<size=28>" + Balance.HazardEffects[kind] + "</size>\n"

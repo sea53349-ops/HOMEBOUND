@@ -4,12 +4,14 @@ using UnityEngine.UI;
 using HbUiKit;
 
 // 행성별 환경 재해.
-// 공통 규칙: 90~150초마다 한 번, 10초 전에 경고, 기지·탐사선 근처는 안전.
+// 공통 규칙: 60~100초마다 한 번(HazardMinGap~MaxGap), 10초 전에 경고, 기지·탐사선 근처는 안전.
+// 경고가 뜬 순간부터 끝날 때까지 드론이 뜨지 못한다 (Drone.cs).
 //   암석 = 유성우 (붉은 원이 뜬 뒤 충돌, 맞으면 화물 10% 손실)
-//   얼음 = 눈보라 (시야가 좁아지고 이동 속도 -40%, 안전 구역에서는 속도 그대로)
-//   크리스탈 = 방전 폭풍 (스캔 불가, 드러난 광물의 빛 기둥이 꺼진다)
+//   얼음 = 눈보라 (시야가 좁아지고 이동 속도 -40%. 안개를 뚫는 푸른 빛 기둥 = 서리 매장지, 채굴량 ×2)
+//   크리스탈 = 방전 폭풍 (스캔 불가, 빛 기둥이 꺼진다, 크리스탈 숨김 시계가 멈춘다. 푸른 원에 번개, 맞으면 화물 5%)
 //   용암 = 분출 지대 (균열이 달아오른 뒤 분출, 밟으면 화물 20% 손실 + 밀려남)
-// 수치는 Balance.cs의 Hazard* 값. 화물 손실 계산은 GameState.LoseCargo.
+// 회차 변주(Balance.HazardRun*): 2회차부터 원이 잦고 커진다. 3회차 이상은 재해 중에만 금빛 희귀 매장지(×3)가 드러난다.
+// 수치는 Balance.cs의 Hazard*·Meteor*·Erupt*·Blizzard*·Bolt* 값. 화물 손실 계산은 GameState.LoseCargo.
 public partial class GameManager
 {
     enum HazardPhase { Idle, Warning, Active }
@@ -32,11 +34,13 @@ public partial class GameManager
         public GameObject go;
         public MeshRenderer ring;
         public MeshRenderer fill;   // 안쪽에서 차오르는 원 (떨어지기까지 남은 시간)
+        public MeshRenderer edge;   // 갈림길 '회피 반응': 가장자리 보너스 원 (반지름 × ForkDodgeEdgeMul, 옅게)
         public MaterialPropertyBlock mpb;
         public LineRenderer line;
         public Vector3 pos;
         public float age, warn, radius;
         public bool erupt;      // false: 유성, true: 분출
+        public bool bolt;       // 방전 폭풍의 번개 (erupt는 false)
         public bool done;       // 충돌·분출이 끝나고 잔상만 남은 상태
         public bool meteorSent; // 이 낙하 지점으로 운석을 떨어뜨렸는지 (HazardFx.cs)
     }
@@ -49,6 +53,12 @@ public partial class GameManager
     bool HazardActive => hazardPhase == HazardPhase.Active;
     bool BlizzardActive => HazardActive && HazardKind == 1;
     bool DischargeActive => HazardActive && HazardKind == 2;
+    // 경고부터 끝까지: 드론이 뜨지 못한다 (Drone.cs)
+    bool DroneGrounded => hazardPhase != HazardPhase.Idle;
+    // 드론이 다시 뜰 수 있을 때까지 남은 시간 (경고 중이면 경고 남은 시간 + 진행 시간)
+    float HazardLeftTotal => hazardPhase == HazardPhase.Warning ? hazardT + Balance.HazardDuration[HazardKind] : Mathf.Max(0f, hazardT);
+    int HazardRunIdx => Balance.HazardRunIndex(state.Data.expedition);
+    float dischargeAmbT;   // 방전 폭풍: 피해 없는 먼 번개·방전 고리 간격
 
     // 기지(행성 중앙)나 세워 둔 탐사선 근처는 안전하다
     bool InHazardSafeZone()
@@ -95,10 +105,12 @@ public partial class GameManager
         hazardHitCooldown = 0f;
         ShowHazardBanner(null);
         HbHud.HideHazard();
+        ClearHazardBonuses();   // 재해 매장지 표시를 바로 치운다 (행성을 떠남)
     }
 
     void EndHazardEffects()
     {
+        hazardBonusUntil = Time.time + Balance.HazardBonusGrace;   // 재해 매장지는 끝난 뒤 조금 더 보너스를 준다
         if (hazardFogSaved)
         {
             RenderSettings.fogDensity = hazardFogDensity;
@@ -183,6 +195,7 @@ public partial class GameManager
         if (hazardHitCooldown > 0f) hazardHitCooldown -= dt;
         SyncHazardSeen();
         UpdateMeteors(dt);   // 떨어진 운석은 재해가 끝난 뒤에도 식고 가라앉을 때까지 남는다 (HazardFx.cs)
+        UpdateHazardBonuses();   // 서리·희귀 매장지 빛 기둥과 보너스 (재해가 끝난 뒤 잠깐 더)
         int kind = HazardKind;
 
         if (hazardPhase == HazardPhase.Idle)
@@ -193,21 +206,22 @@ public partial class GameManager
             if (hazardWait > 0f) return;
             hazardPhase = HazardPhase.Warning;
             hazardT = Balance.HazardWarnSeconds;
-            Sfx.Play("scan_cooldown");
+            HazardSfx("hazard_warn", "scan_cooldown");
             bool firstTime = !state.Data.hazardSeen[kind];
             hazardBig = firstTime || !UseNewUi;   // 예전 UI에는 작은 줄이 없어 늘 띠를 쓴다
             if (hazardBig)
             {
+                // 처음 만난 재해: 노바 대사와 가운데 큰 카드 둘만 (위쪽 띠는 경고 동안 숨기고, 드론 안내는 띄우지 않는다)
                 if (novaCur == null && novaQueue.Count == 0) NovaSayNow(Balance.HazardWarnLines[kind], 4f);   // 다른 대사 중이면 끼어들지 않는다
                 HazardIntro(kind);   // 처음 만나면 무엇이 일어나고 어떻게 피하는지 크게 알린다 (HazardFx.cs)
             }
+            else DroneHazardWarn();   // 이미 겪은 재해: 드론이 묶였음을 짧게 알린다 (Drone.cs)
             if (firstTime)
             {
                 state.Data.hazardSeen[kind] = true;
                 hazardSeenMemo[kind] = true;
                 state.Save();
             }
-            DroneHazardWarn();   // 재해 중에는 드론이 뜨지 못한다: 화물이 있으면 지금 보내 두라고 알린다 (Drone.cs)
             GameLog.Write("재해 경고: " + Balance.HazardNames[kind]);
         }
 
@@ -228,8 +242,20 @@ public partial class GameManager
                 hazardFogColor = RenderSettings.fogColor;
                 hazardFogSaved = true;
             }
-            if (kind == 2) SetBeamsVisible(false);
-            Sfx.Play("fail", 0.6f);
+            if (kind == 2)
+            {
+                SetBeamsVisible(false);
+                if (CrystalRuleOn) ShowFeedback("방전 폭풍 동안에는 드러난 광물이 숨지 않습니다");   // 크리스탈 숨김 시계가 멈춘다 (CrystalRule.cs)
+            }
+            HazardSfx("hazard_start", "fail", 0.6f);
+            if (kind == 1) blizzardWindT = 0f;   // 눈보라 바람 소리는 UpdateBlizzard가 이어 붙인다
+            // 재해 매장지: 눈보라는 서리 매장지, 3회차 이상은 어느 재해든 금빛 희귀 매장지
+            ClearHazardBonuses();
+            frostTaken = 0;
+            frostSpawned = kind == 1 ? SpawnHazardBonuses(Balance.BlizzardFrostDeposits, false) : 0;   // 도전 과제 '서리 사냥꾼'용으로 센다
+            int rare = Balance.HazardRunRareDeposits[HazardRunIdx];
+            if (rare > 0 && SpawnHazardBonuses(rare, true) > 0)
+                ShowFeedback("금빛 기둥: 재해 중에만 드러난 희귀 매장지 (채굴량 ×" + Balance.HazardRareYieldMul.ToString("0") + ")");
         }
 
         // 진행 중
@@ -242,10 +268,10 @@ public partial class GameManager
                              + "\n<size=19><color=#ffd2c8>" + (safe ? Balance.HazardAvoid[kind] : Balance.HazardEffects[kind]) + "</color></size>");
         else HbHud.SetHazard(Balance.HazardNames[kind], HazardTimeText(false, left), safe ? "안전 구역" : Balance.HazardTips[kind], true, safe);
 
-        if (kind == 0) { UpdateStrikeSpawns(dt, false, safe); if (hazardT > 0f) UpdateSkyMeteors(dt); }
+        if (kind == 0) { UpdateStrikeSpawns(dt, 0, safe); if (hazardT > 0f) UpdateSkyMeteors(dt); }
         else if (kind == 1) UpdateBlizzard(dt, left);
-        else if (kind == 2) UpdateDischarge(dt);
-        else UpdateStrikeSpawns(dt, true, safe);
+        else if (kind == 2) { UpdateDischarge(dt); UpdateStrikeSpawns(dt, 2, safe); }
+        else UpdateStrikeSpawns(dt, 1, safe);
         UpdateStrikes(dt, safe);
 
         if (hazardT <= 0f && hazardStrikes.Count == 0)
@@ -268,49 +294,74 @@ public partial class GameManager
         RenderSettings.fogDensity = Mathf.Lerp(hazardFogDensity, Balance.BlizzardFogDensity, k);
         RenderSettings.fogColor = Color.Lerp(hazardFogColor, new Color(0.86f, 0.9f, 0.95f), k * 0.8f);
         UpdateBlizzardFx(k);   // 날리는 눈발 + 눈바람 판 (HazardFx.cs)
+        // 바람 소리 (파일 5초): 짙어진 동안 이어 붙인다. 걷힐 무렵에는 새로 틀지 않는다
+        blizzardWindT -= dt;
+        if (blizzardWindT <= 0f && k > 0.3f && left > 3f)
+        {
+            blizzardWindT = 4.6f;
+            HazardSfx("blizzard_wind", null, 0.45f + 0.35f * k);
+        }
     }
+    float blizzardWindT;
 
-    // 방전 폭풍: 주변 땅에 방전 고리가 번쩍인다 (스캔과 빛 기둥은 꺼져 있다)
+    // 방전 폭풍: 멀리(14~30m) 방전 고리와 피해 없는 번개가 번쩍인다 (스캔과 빛 기둥은 꺼져 있다).
+    // 피해를 주는 번개는 푸른 원으로 미리 알리는 것뿐이다 (UpdateStrikeSpawns 종류 2): 가까운 번개는 늘 경고가 있다
     void UpdateDischarge(float dt)
     {
-        hazardSpawnT -= dt;
-        if (hazardSpawnT > 0f) return;
-        hazardSpawnT = Random.Range(0.25f, 0.6f);
-        Vector2 off = Random.insideUnitCircle * 16f;
-        float x = probe.position.x + off.x, z = probe.position.z + off.y;
+        dischargeAmbT -= dt;
+        if (dischargeAmbT > 0f) return;
+        dischargeAmbT = Random.Range(0.3f, 0.7f);
+        float ang = Random.value * Mathf.PI * 2f, r = Random.Range(14f, 30f);
+        float x = probe.position.x + Mathf.Cos(ang) * r, z = probe.position.z + Mathf.Sin(ang) * r;
         var at = new Vector3(x, SurfaceY(x, z), z);
         SpawnPing(at, Random.Range(1.5f, 4f), true);
         // 셋 중 하나꼴로 하늘에서 번개가 내리친다 (피해 없음)
-        if (Random.value < 0.4f)
+        if (Random.value < 0.35f)
         {
             SpawnLightning(at);
             float d = Dist(probe.position, at);
-            if (d < 20f) shakeT = Mathf.Max(shakeT, 0.12f);
+            HazardSfx("thunder", null, Mathf.Lerp(0.55f, 0.2f, Mathf.InverseLerp(14f, 30f, d)), 1.5f);
+            if (d < 20f) shakeT = Mathf.Max(shakeT, 0.1f);
         }
     }
 
-    // 유성 낙하 지점·분출 균열을 플레이어 근처에 만든다 (안전 구역 안에 있으면 만들지 않는다)
-    void UpdateStrikeSpawns(float dt, bool erupt, bool safe)
+    // 원 종류별 수치. type: 0 유성, 1 분출, 2 번개
+    static float StrikeInterval(int type) => type == 1 ? Balance.EruptInterval : type == 2 ? Balance.BoltInterval : Balance.MeteorInterval;
+    static float StrikeWarn(int type) => type == 1 ? Balance.EruptWarnSeconds : type == 2 ? Balance.BoltWarnSeconds : Balance.MeteorWarnSeconds;
+    static float StrikeRadius(int type) => type == 1 ? Balance.EruptRadius : type == 2 ? Balance.BoltRadius : Balance.MeteorRadius;
+    float StrikeWarnNow(int type) => StrikeWarn(type) * (state.ForkIs(Balance.ForkHazard, 1) ? Balance.ForkDodgeWarnMul : 1f);   // 갈림길 '회피 반응'
+    float StrikeRadiusNow(int type) => StrikeRadius(type) * Balance.HazardRunRadiusMul[HazardRunIdx];          // 회차 변주
+
+    // 유성 낙하 지점·분출 균열·번개 자리를 플레이어 근처에 만든다 (안전 구역 안에 있으면 만들지 않는다)
+    void UpdateStrikeSpawns(float dt, int type, bool safe)
     {
         if (hazardT <= 0f || safe) return;
         hazardSpawnT -= dt;
         if (hazardSpawnT > 0f) return;
-        hazardSpawnT = erupt ? Balance.EruptInterval : Balance.MeteorInterval;
+        hazardSpawnT = StrikeInterval(type) * Balance.HazardRunIntervalMul[HazardRunIdx];   // 2회차부터 잦아진다
 
         // 셋 중 하나는 가는 길 앞, 나머지는 주변 아무 데나: 가만히 서 있으면 맞고, 원을 보고 움직이면 피한다
-        Vector2 off = Random.insideUnitCircle * (erupt ? 9f : 11f);
+        Vector2 off = Random.insideUnitCircle * (type == 1 ? 9f : 11f);
         Vector3 at = probe.position + new Vector3(off.x, 0f, off.y);
-        if (Random.value < 0.34f) at = probe.position + new Vector3(probeVel.x, 0f, probeVel.z) * (erupt ? 1.2f : 1.0f);
+        if (Random.value < 0.34f)
+        {
+            // 걷는 길 앞: 지금 속도로 계속 가면 경고가 끝나는 순간 닿는 자리 (속도 × 경고 시간, 25m까지)
+            Vector3 v = new Vector3(probeVel.x, 0f, probeVel.z) * StrikeWarnNow(type);
+            at = probe.position + Vector3.ClampMagnitude(v, 25f);
+        }
         float half = Balance.Planets[planetIndex].half - 1f;
         Vector2 flat = new Vector2(at.x, at.z);
         if (flat.magnitude > half) flat = flat.normalized * half;
         at = new Vector3(flat.x, SurfaceY(flat.x, flat.y), flat.y);
         if (Dist(at, BaseOrigin) <= BaseReach + HazardSafeMargin) return;   // 안전 구역에는 떨어지지 않는다
 
-        SpawnStrike(at, erupt);
+        SpawnStrike(at, type);
     }
 
-    void SpawnStrike(Vector3 at, bool erupt)
+    // 예전 호출(FxClip.cs 등)용: false 유성, true 분출
+    void SpawnStrike(Vector3 at, bool erupt) => SpawnStrike(at, erupt ? 1 : 0);
+
+    void SpawnStrike(Vector3 at, int type)
     {
         if (hazardRoot == null) hazardRoot = new GameObject("HazardFx").transform;
         HazardStrike s;
@@ -336,6 +387,16 @@ public partial class GameManager
             s.fill.sharedMaterial = s.ring.sharedMaterial;
             s.fill.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             s.fill.receiveShadows = false;
+            var edgeGo = new GameObject("Edge");
+            edgeGo.transform.SetParent(s.go.transform, false);
+            edgeGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            edgeGo.transform.localPosition = Vector3.up * 0.01f;
+            edgeGo.AddComponent<MeshFilter>().sharedMesh = QuadMesh();
+            s.edge = edgeGo.AddComponent<MeshRenderer>();
+            s.edge.sharedMaterial = s.ring.sharedMaterial;
+            s.edge.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            s.edge.receiveShadows = false;
+            s.edge.enabled = false;
             var lineGo = new GameObject("Line");
             lineGo.transform.SetParent(s.go.transform, false);
             s.line = lineGo.AddComponent<LineRenderer>();
@@ -347,11 +408,13 @@ public partial class GameManager
         }
         s.pos = at;
         s.age = 0f;
-        s.erupt = erupt;
+        s.erupt = type == 1;
+        s.bolt = type == 2;
         s.done = false;
         s.meteorSent = false;
-        s.warn = (erupt ? Balance.EruptWarnSeconds : Balance.MeteorWarnSeconds) * (state.ForkIs(Balance.ForkHazard, 1) ? Balance.ForkDodgeWarnMul : 1f);   // 갈림길 '회피 반응'
-        s.radius = erupt ? Balance.EruptRadius : Balance.MeteorRadius;
+        s.warn = StrikeWarnNow(type);
+        s.radius = StrikeRadiusNow(type);
+        if (s.edge != null) s.edge.enabled = false;
         s.go.transform.position = at + Vector3.up * 0.08f;
         s.line.enabled = false;
         s.go.SetActive(true);
@@ -373,31 +436,36 @@ public partial class GameManager
         {
             var s = hazardStrikes[i];
             s.age += dt;
-            Color hot = s.erupt ? new Color(1f, 0.45f, 0.1f) : new Color(1f, 0.15f, 0.1f);
+            Color hot = s.erupt ? new Color(1f, 0.45f, 0.1f) : s.bolt ? new Color(0.4f, 0.7f, 1f) : new Color(1f, 0.15f, 0.1f);
 
             if (!s.done)
             {
-                // 경고 단계: 원이 깜빡이며 점점 밝아진다
-                // (제미나이 검수: 고리가 가늘고 어두워 지형에 묻히고, 떨어질 때까지의 긴장감이 약했다)
-                //   밝기 1.2 → 2.8, 안쪽 원이 0.2 → 1.0으로 차오르고, 마지막 0.3초는 12Hz로 빠르게 점멸
+                // 경고 단계: 바깥 고리는 처음부터 실제 판정 크기, 안쪽 원이 0.15 → 1.0으로 고르게 차올라 남은 시간을 보여 준다.
+                // 고리는 깜빡이며 밝아지고(1.2 → 2.8), 마지막 0.3초는 12Hz로 빠르게 점멸
                 float k = Mathf.Clamp01(s.age / s.warn);
                 float left = s.warn - s.age;
                 float blink = left < 0.3f ? (Mathf.Repeat(s.age * 12f, 1f) < 0.5f ? 1f : 0.35f) : 0.7f + 0.3f * Mathf.Sin(s.age * (6f + 10f * k));
                 float bright = (1.2f + 1.6f * k * k) * blink;
-                SetStrikeRing(s, s.radius * (s.erupt ? 0.5f + 0.5f * k : 1f), hot * bright, 1f);
-                SetStrikeFill(s, s.radius * (0.2f + 0.8f * k * k), hot * (0.8f + 1.2f * k), 0.35f + 0.4f * k);
+                SetStrikeRing(s, s.radius, hot * bright, 1f);
+                SetStrikeFill(s, s.radius * (0.15f + 0.85f * k), hot * (0.8f + 1.2f * k), 0.35f + 0.4f * k);
+                // 갈림길 '회피 반응': 이 옅은 바깥 원 안(판정 원 밖)에서 피하면 화물 보너스
+                bool edgeOn = state.ForkIs(Balance.ForkHazard, 1);
+                if (edgeOn) SetStrikeEdge(s, s.radius * Balance.ForkDodgeEdgeMul, new Color(0.6f, 1f, 0.85f) * 0.9f, 0.28f + 0.1f * k);
+                else if (s.edge != null && s.edge.enabled) s.edge.enabled = false;
 
                 // 유성: 실제 바위에 불덩이를 입힌 운석이 하늘에서 떨어져 경고 원이 끝나는 순간 닿는다 (HazardFx.cs)
-                if (!s.erupt && !s.meteorSent && s.age >= s.warn - MeteorFallTime)
+                if (!s.erupt && !s.bolt && !s.meteorSent && s.age >= s.warn - MeteorFallTime)
                 {
                     s.meteorSent = true;
                     SpawnMeteor(s.pos, s.warn - s.age);
                 }
-                if (s.erupt) EruptWarnEmbers(s.pos, k);   // 분출 직전 균열에서 열기 불티
+                if (s.erupt) EruptWarnEmbers(s.pos, k, s.radius);   // 분출 직전 균열에서 열기 불티
 
                 if (s.age < s.warn) continue;
                 s.done = true;
                 s.age = 0f;
+                if (s.edge != null) s.edge.enabled = false;
+                if (s.bolt) SpawnLightning(s.pos);   // 경고 원에 번개가 떨어진다 (HazardFx.cs)
                 StrikeImpact(s, safe);
                 if (s.erupt) SpawnLavaFountain(s.pos, s.radius);   // 용암 분수 + 튀는 용암 방울 (HazardFx.cs)
                 continue;
@@ -436,6 +504,18 @@ public partial class GameManager
         s.fill.SetPropertyBlock(strikeFillMpb);
     }
 
+    void SetStrikeEdge(HazardStrike s, float r, Color c, float alpha)
+    {
+        if (s.edge == null) return;
+        if (!s.edge.enabled) s.edge.enabled = true;
+        s.edge.transform.localScale = new Vector3(2f * r, 2f * r, 1f);
+        if (strikeFillMpb == null) strikeFillMpb = new MaterialPropertyBlock();
+        var tint = new Color(c.r, c.g, c.b, alpha);
+        strikeFillMpb.SetColor("_TintColor", tint);
+        strikeFillMpb.SetColor("_Color", tint);
+        s.edge.SetPropertyBlock(strikeFillMpb);
+    }
+
     void SetStrikeRing(HazardStrike s, float r, Color c, float alpha)
     {
         s.ring.transform.localScale = new Vector3(2f * r, 2f * r, 1f);
@@ -450,7 +530,13 @@ public partial class GameManager
     {
         float d = Dist(probe.position, s.pos);
         SpawnPing(s.pos, s.radius * 1.6f);
-        if (d < 30f) Sfx.Play("land", Mathf.Lerp(0.7f, 0.15f, d / 30f));
+        if (d < 30f)
+        {
+            float vol = Mathf.Lerp(0.8f, 0.15f, d / 30f);
+            if (s.erupt) HazardSfx("erupt_roar", "land", vol, 0.8f);
+            else if (s.bolt) HazardSfx("thunder", "land", vol, 0.5f);
+            else HazardSfx("meteor_boom", "land", vol, 0.5f);
+        }
         if (d < 12f) shakeT = Mathf.Max(shakeT, Mathf.Lerp(0.3f, 0.1f, d / 12f));
 
         // 갈림길 '회피 반응': 원 가장자리 바로 밖에서 피하면 화물을 조금 더 얻는다
@@ -467,7 +553,8 @@ public partial class GameManager
         }
         if (safe || d > s.radius || hazardHitCooldown > 0f) return;
         hazardHitCooldown = Balance.HazardHitCooldown;
-        double loss = (s.erupt ? Balance.EruptCargoLoss : Balance.MeteorCargoLoss) * (state.ForkIs(Balance.ForkHazard, 2) ? Balance.ForkShieldLossMul : 1);   // 갈림길 '방호막'
+        double loss = (s.erupt ? Balance.EruptCargoLoss : s.bolt ? Balance.BoltCargoLoss : Balance.MeteorCargoLoss)
+                      * (state.ForkIs(Balance.ForkHazard, 2) ? Balance.ForkShieldLossMul : 1);   // 갈림길 '방호막'
         double lost = state.LoseCargo(loss);
         if (s.erupt)
         {
@@ -480,7 +567,7 @@ public partial class GameManager
         }
         HazardHitFx(s.erupt);   // 맞았다는 느낌: 짧은 흔들림 + 화면 테두리가 붉게 번쩍임
         Sfx.Play("fail");
-        string what = s.erupt ? "분출에 휩쓸렸습니다" : "유성에 맞았습니다";
+        string what = s.erupt ? "분출에 휩쓸렸습니다" : s.bolt ? "번개에 맞았습니다" : "유성에 맞았습니다";
         ShowFeedback(lost > 0 ? what + ": 화물 -" + Balance.Format(lost) : what + " (화물이 없어 잃은 것은 없습니다)");
         if (lost > 0) state.Save();
     }
@@ -498,5 +585,166 @@ public partial class GameManager
         HbUiKit.HbScreenFx.Vignette(strong ? 0.65f : 0.5f, 0.05f, HazardHitRed);
         HbUiKit.HbTween.Delay(0.12f, () => HbUiKit.HbScreenFx.Vignette(0f, 0.4f, HazardHitRed));
         HbUiKit.HbScreenFx.Flash(HazardHitRed, 0.15f, strong ? 0.07f : 0.05f);   // 아주 옅게: 가운데 시야는 그대로
+    }
+
+    // ---------- 재해 전용 소리 ----------
+    // 연출·사운드 담당이 만든 파일(Audio/sfx/<id>.wav)이 있으면 그것을, 없으면 예전에 빌려 쓰던 소리(fallback, null이면 조용히)를 낸다.
+    // Sfx.Play는 파일도 합성음도 없는 이름이면 조용히 넘어가므로, 파일이 있는지 한 번만 보고 기억해 둔다
+    static readonly Dictionary<string, bool> hazardSfxHas = new Dictionary<string, bool>();
+    static readonly Dictionary<string, float> hazardSfxLast = new Dictionary<string, float>();
+
+    // minGap: 같은 소리를 이 간격(초) 안에 다시 내지 않는다 (3~4초짜리 파일이 겹쳐 소리 풀을 다 차지하지 않게)
+    static void HazardSfx(string id, string fallback, float vol = 1f, float minGap = 0f)
+    {
+        if (minGap > 0f)
+        {
+            float now = Time.unscaledTime;
+            if (hazardSfxLast.TryGetValue(id, out float last) && now - last < minGap && now >= last) return;
+            hazardSfxLast[id] = now;
+        }
+        if (!hazardSfxHas.TryGetValue(id, out bool has))
+        {
+            has = SfxFile.TryLoad(id, out _);
+            hazardSfxHas[id] = has;
+        }
+        if (has) Sfx.Play(id, vol);
+        else if (fallback != null) Sfx.Play(fallback, vol);
+    }
+
+    // ---------- 재해 매장지 (서리 매장지·희귀 매장지) ----------
+    // 재해가 시작될 때 탐사선에서 10~35m(기지 안전 구역 밖)의 광물을 골라 드러내고, 안개를 무시하는 빛 기둥을 세운다.
+    // 재해 동안(+끝난 뒤 HazardBonusGrace초) 그 광물을 다 캐면 채굴량에 배율만큼 보너스가 붙는다 (화물칸 한도까지).
+    // Harvest(GameManager.cs)를 건드리지 않고, 광물이 매장지 목록에서 빠지는 순간(다 캠)을 보고 보너스를 더한다
+    class HazardBonus
+    {
+        public Deposit d;
+        public LineRenderer pillar;
+        public bool rare;
+        public double lastAmount;   // 지난 프레임에 이 광물을 다 캤다면 나왔을 양
+    }
+    readonly List<HazardBonus> hazardBonuses = new List<HazardBonus>();
+    float hazardBonusUntil = -1f;
+    int frostSpawned, frostTaken;   // 이번 눈보라의 서리 매장지 수와 다 캔 수 (도전 과제 '서리 사냥꾼', Achievements.cs)
+    static readonly Color FrostPillar = new Color(0.55f, 0.85f, 1f);
+    static readonly Color RarePillar = new Color(1f, 0.8f, 0.3f);
+
+    bool HazardBonusHas(Deposit d)
+    {
+        for (int i = 0; i < hazardBonuses.Count; i++) if (hazardBonuses[i].d == d) return true;
+        return false;
+    }
+
+    // 만든 수를 돌려준다
+    int SpawnHazardBonuses(int count, bool rare)
+    {
+        if (count <= 0 || probe == null) return 0;
+        int made = 0;
+        for (int n = 0; n < count; n++)
+        {
+            Deposit pick = null;
+            int seen = 0;
+            foreach (var d in deposits)
+            {
+                if (d == null || d.t == null || d.remain > 0 || HazardBonusHas(d)) continue;
+                float dd = Dist(probe.position, d.pos);
+                if (dd < Balance.HazardBonusMinDist || dd > Balance.HazardBonusMaxDist) continue;
+                if (Dist(d.pos, BaseOrigin) <= BaseReach + HazardSafeMargin) continue;
+                seen++;
+                if (Random.Range(0, seen) == 0) pick = d;   // 고르게 하나
+            }
+            if (pick == null) break;
+            AddHazardBonus(pick, rare);
+            made++;
+        }
+        return made;
+    }
+
+    void AddHazardBonus(Deposit d, bool rare)
+    {
+        if (!d.scanned)
+        {
+            // 스캔하지 않은 광물이면 스캔으로 찾은 것처럼 드러낸다 (방전 폭풍 중 스캐너가 먹통이어도)
+            d.scanned = true;
+            d.revealT = 0f;
+            d.shownAt = Time.time;
+            state.MarkScanned(d.index);
+            d.beamAge = 0f;
+            d.beamSettled = false;
+            ShowDeposit(d, true);
+            if (hazardBeamsHidden)
+            {
+                if (d.beam != null) d.beam.enabled = false;
+                if (d.core != null) d.core.enabled = false;
+            }
+        }
+        SpawnPing(d.pos, 2.2f);
+        if (hazardRoot == null) hazardRoot = new GameObject("HazardFx").transform;
+        var go = new GameObject(rare ? "RarePillar" : "FrostPillar");
+        go.transform.SetParent(hazardRoot, false);
+        var lr = go.AddComponent<LineRenderer>();
+        lr.useWorldSpace = true;
+        lr.positionCount = 2;
+        lr.sharedMaterial = SkyFxMat(true) ?? BeamMat;   // 안개를 받지 않는 재질: 눈보라 안개를 뚫고 보인다
+        lr.textureMode = LineTextureMode.Stretch;
+        lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        lr.receiveShadows = false;
+        // 부드러운 점 그림을 길게 늘인 줄: 가운데(가장 밝은 곳)가 광물 자리에 오도록 땅 아래까지 늘인다 (땅 아래는 지형에 가려진다)
+        lr.SetPosition(0, d.pos + Vector3.down * 28f);
+        lr.SetPosition(1, d.pos + Vector3.up * 28f);
+        hazardBonuses.Add(new HazardBonus { d = d, pillar = lr, rare = rare, lastAmount = d.remain > 0 ? d.remain : state.DepositAmount });
+        hazardBonusUntil = -1f;
+    }
+
+    void ClearHazardBonuses()
+    {
+        foreach (var b in hazardBonuses) if (b.pillar != null) Destroy(b.pillar.gameObject);
+        hazardBonuses.Clear();
+        hazardBonusUntil = -1f;
+    }
+
+    void UpdateHazardBonuses()
+    {
+        if (hazardBonuses.Count == 0) return;
+        // 재해가 끝나고 유예 시간이 지나면 거둔다
+        bool ending = hazardPhase == HazardPhase.Idle;
+        if (ending && (hazardBonusUntil < 0f || Time.time >= hazardBonusUntil)) { ClearHazardBonuses(); return; }
+        float fade = ending ? Mathf.Clamp01((hazardBonusUntil - Time.time) / Balance.HazardBonusGrace) : 1f;
+        Vector3 cp = cam != null ? cam.transform.position : (probe != null ? probe.position : Vector3.zero);
+
+        for (int i = hazardBonuses.Count - 1; i >= 0; i--)
+        {
+            var b = hazardBonuses[i];
+            if (!deposits.Contains(b.d))
+            {
+                // 다 캤다: 채굴량에 보너스를 더한다
+                double mul = b.rare ? Balance.HazardRareYieldMul : Balance.BlizzardFrostYieldMul;
+                double room = System.Math.Floor(state.CargoCap - state.CargoTotal);
+                double add = System.Math.Min(System.Math.Max(0, room), System.Math.Round(b.lastAmount * (mul - 1)));
+                string label = b.rare ? "희귀 매장지" : "서리 매장지";
+                if (add >= 1)
+                {
+                    state.AddCargo(Mathf.Clamp(b.d.ore, 0, Balance.OreName.Length - 1), add);
+                    SaveSoon();
+                    Sfx.Play("collect", 0.8f);
+                    if (UseNewUi) HbUiKit.HbWorldFx.FloatText(b.d.pos + Vector3.up * 2.2f, label + " +" + Balance.Format(add), b.rare ? RarePillar : FrostPillar, 30);
+                    else ShowFeedback(label + " 보너스: 화물 +" + Balance.Format(add));
+                }
+                else ShowFeedback("화물칸이 가득 차 " + label + " 보너스를 받지 못했습니다");
+                if (!b.rare && frostSpawned > 0 && ++frostTaken >= frostSpawned) HbUiKit.HbAchievements.Unlock(AchFrost);   // 서리 매장지를 모두 캤다
+                if (b.pillar != null) Destroy(b.pillar.gameObject);
+                hazardBonuses.RemoveAt(i);
+                continue;
+            }
+            b.lastAmount = b.d.remain > 0 ? b.d.remain : state.DepositAmount;
+            if (b.pillar == null) continue;
+            // 숨 쉬듯 밝아졌다 어두워진다. 바로 곁에서는 화면을 하얗게 덮지 않게 옅게
+            float near = Mathf.InverseLerp(2f, 9f, Vector3.Distance(cp, b.d.pos));
+            float a = (0.55f + 0.25f * Mathf.Sin(Time.time * 3f + i)) * fade * Mathf.Lerp(0.15f, 1f, near);
+            Color c = b.rare ? RarePillar : FrostPillar;
+            var col = new Color(c.r, c.g, c.b, a);
+            b.pillar.startColor = col;
+            b.pillar.endColor = col;
+            b.pillar.widthMultiplier = b.rare ? 2.2f : 1.8f;
+        }
     }
 }

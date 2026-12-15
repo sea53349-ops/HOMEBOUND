@@ -1,3 +1,4 @@
+using HbUiKit;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
@@ -18,6 +19,15 @@ public partial class GameManager
     bool expeditionOpen;
     double lastStarGain;
 
+    // 연구·출발 창을 연 이유
+    //   Depart: 지구에 막 도착 (출발 버튼 = 새 회차 시작)
+    //   Resume: 이어하기 때 못 끝낸 회차 끝 화면을 이어서 (이미 새 회차라 버튼은 창만 닫는다. 마지막 엔딩 뒤 첫 이어하기도 여기)
+    //   Browse: 탐사 중에 연구만 하러 (기지에서 연다. 버튼·Esc는 창만 닫는다)
+    enum ExpMode { Depart, Resume, Browse }
+    ExpMode expMode;
+    bool runEndResuming;     // 이어하기로 회차 끝 화면을 다시 거치는 중 (갈림길은 그 뒤에 뜬다, Forks.cs)
+    double resumeAway = -1;  // 그 뒤에 줄 오프라인 보상 시간 (Idle.cs)
+
     void OpenExpeditionPanel()
     {
         endingFlight = false;
@@ -27,9 +37,8 @@ public partial class GameManager
         earthLineSaid = false;
         if (!lineSaid) ClearNova();
         int doneRun = state.Data.expedition;
-        var record = TakeRunRecord();   // 기록 화면용 (RunEnd.cs). 초기화되기 전에 적는다
         AchieveRunDone(state.Data.runSeconds);
-        lastStarGain = state.CompleteExpedition();
+        lastStarGain = state.CompleteExpedition();   // 기록 화면에 쓸 이번 회차 기록도 함께 남긴다 (SaveData.runEnd*)
         // 지구 도착: 지구에 에너지가 더 필요하다며 다음 회차로 (회차마다 다른 대사)
         if (!lineSaid)
         {
@@ -42,6 +51,38 @@ public partial class GameManager
         regrowAt.Clear();
         endingReadyNotified = false;   // 다음 회차에도 '귀환 준비 완료' 알림이 나오게
 
+        ShowExpeditionScreen(ExpMode.Depart);
+        // 새 회차에서 열리는 기지·탐사선 단계 모델(텍스처 2048² 여러 장)을 이 결과 화면에서 미리 불러온다.
+        // 출발 버튼을 누른 뒤에 불러오면 새 회차 첫 몇 초 동안 화면이 여러 번 멈춘다
+        _ = EnsureTierModelsAsync();
+        ShowRunEnd();   // 기록 화면 → 회차 보상 고르기. 그동안 아래 창은 입력을 받지 않는다 (Update)
+    }
+
+    // 이어하기 직후: 저장해 둔 회차 끝 화면이 남아 있으면 그 자리부터 다시 띄운다 (Idle.ResumeAfterLoad)
+    //   기록 화면을 안 봤으면 기록 → 보상 → 연구, 보상을 안 받았으면 보상 → 연구, 연구 창에서 껐으면 연구 창만
+    void ResumeRunEnd(double away)
+    {
+        resumeAway = away;
+        runEndResuming = true;
+        lastStarGain = state.Data.runEndGain;
+        GameLog.Write("미뤄 둔 회차 끝 화면 이어서: 단계 " + state.Data.runEndStep);
+        ShowExpeditionScreen(ExpMode.Resume);
+        if (state.Data.runEndStep == 1) ShowRunEnd();
+        else if (state.Data.runEndStep == 2) OfferRunReward();
+    }
+
+    // 탐사 중에 연구 창만 연다 (기지에서. 호출 위치는 강화 창·기지 메뉴 담당이 정한다). 열었으면 true
+    public bool OpenResearchPanel()
+    {
+        if (expeditionOpen || inTitle || paused || traveling || endingFlight || forkOpen || rewardOpen || KitModalUp) return false;
+        ShowExpeditionScreen(ExpMode.Browse);
+        GameLog.Write("연구 창 열기 (탐사 중)");
+        return true;
+    }
+
+    void ShowExpeditionScreen(ExpMode mode)
+    {
+        expMode = mode;
         EnsureExpeditionUI();
         paused = false;
         hud.SetActive(false);
@@ -52,13 +93,10 @@ public partial class GameManager
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
         RefreshExpeditionUI();
-        departLabel.text = "다음 탐사 출발";   // 마지막 회차(3회차)는 이 화면을 거치지 않고 미지의 행성 엔딩으로 간다 (GameManager.EndingSequence)
+        // 마지막 회차(3회차)는 지구 도착 때 이 화면을 거치지 않고 미지의 행성 엔딩으로 간다 (GameManager.EndingSequence). 엔딩 뒤 첫 이어하기에 Resume으로 연다
+        departLabel.text = mode == ExpMode.Depart ? "다음 탐사 출발" : mode == ExpMode.Resume ? "탐사 계속" : "탐사로 돌아가기";
         var es = UnityEngine.EventSystems.EventSystem.current;
         if (es != null) es.SetSelectedGameObject(departBtn.gameObject);
-        // 새 회차에서 열리는 기지·탐사선 단계 모델(텍스처 2048² 여러 장)을 이 결과 화면에서 미리 불러온다.
-        // 출발 버튼을 누른 뒤에 불러오면 새 회차 첫 몇 초 동안 화면이 여러 번 멈춘다
-        _ = EnsureTierModelsAsync();
-        ShowRunEnd(record, lastStarGain);   // 기록 화면 → 회차 보상 고르기. 그동안 아래 창은 입력을 받지 않는다 (Update)
     }
 
     void EnsureExpeditionUI()
@@ -66,8 +104,9 @@ public partial class GameManager
         if (expeditionPanel != null) return;
         var canvas = uiCanvas.transform;
         expeditionPanel = MakeScreen(canvas, new Color(0.01f, 0.02f, 0.05f, 0.92f));
-        var box = MakeBox(expeditionPanel.transform, new Vector2(780, 700));
-        box.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, 100);   // 아래쪽 노바 대화창과 겹치지 않게
+        // 연구 다섯 줄 + 기록 보관함 버튼이 들어가게 예전(700)보다 높다
+        var box = MakeBox(expeditionPanel.transform, new Vector2(780, 860));
+        box.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, 80);   // 아래쪽 노바 대화창과 겹치지 않게
         expTitle = MakeLabel(box, "", 40, 60);
         expInfo = MakeLabel(box, "", 20, 92);   // 설명이 세 줄로 넘어가도 잘리지 않게
         expInfo.supportRichText = true;
@@ -88,6 +127,7 @@ public partial class GameManager
             perkBtns.Add(b);
             perkLabels.Add(lab);
         }
+        MakeMenuButton(box, "하모니 호 기록 보관함", ShowHarmonyArchive, out _);   // 찾은 기록 조각을 다시 읽는다 (HarmonyLogs.cs)
         departBtn = MakeMenuButton(box, "다음 탐사 출발", DepartNextExpedition, out departLabel);
         MakeLabel(box, "<color=#9aa8b8>↑↓로 고르고 Enter로 연구 · 연구는 다음 탐사에도 남습니다</color>", 15, 24).supportRichText = true;
         expeditionPanel.transform.SetAsLastSibling();
@@ -97,22 +137,31 @@ public partial class GameManager
     void RefreshExpeditionUI()
     {
         var d = state.Data;
-        expTitle.text = "<b>지구 도착 · 탐사 완료</b>";
-        expInfo.text = "항성 데이터 <color=#ffd76a>+" + Balance.Format(lastStarGain) + "</color>   보유 <color=#9fe8ff>" + Balance.Format(d.starData) + "</color>"
-                     // 설명과 회차 수치를 각각 한 줄로 나눈다 (한 줄로 이으면 끝의 "×10)"만 다음 줄로 떨어졌다)
-                     + ("\n<size=16><color=#c8d4e0>지구에 에너지가 더 필요합니다. 강화·화물·기지는 그대로 이어집니다</color></size>"
-                          + "\n<size=15><color=#9fb4c8>다음 탐사   ·   강화 비용 <color=#ffd76a>×" + Balance.Format(state.CostExpScale) + "</color>   ·   목표 광물 <color=#ffd76a>×" + Balance.Format(state.ExpScale) + "</color></color></size>");
+        if (expMode == ExpMode.Browse)
+        {
+            expTitle.text = "<b>연구</b>";
+            expInfo.text = "항성 데이터 보유 <color=#9fe8ff>" + Balance.Format(d.starData) + "</color>"
+                         + "\n<size=16><color=#c8d4e0>연구는 바로 효과가 있고 다음 탐사에도 남습니다</color></size>";
+        }
+        else
+        {
+            expTitle.text = "<b>지구 도착 · 탐사 완료</b>";
+            expInfo.text = "항성 데이터 <color=#ffd76a>+" + Balance.Format(lastStarGain) + "</color>   보유 <color=#9fe8ff>" + Balance.Format(d.starData) + "</color>"
+                         // 설명과 회차 수치를 각각 한 줄로 나눈다 (한 줄로 이으면 끝의 "×10)"만 다음 줄로 떨어졌다)
+                         + ("\n<size=16><color=#c8d4e0>" + (d.finalSeen && d.runEndRun == Balance.FinalExpedition
+                                  ? "무한 모드가 열렸습니다. 강화·화물·기지를 그대로 가지고 계속 탐사합니다"   // 마지막 엔딩 뒤 첫 이어하기
+                                  : "지구에 에너지가 더 필요합니다. 강화·화물·기지는 그대로 이어집니다") + "</color></size>"
+                              + "\n<size=15><color=#9fb4c8>" + (expMode == ExpMode.Depart ? "다음 탐사" : "이번 탐사") + "   ·   강화 비용 <color=#ffd76a>×" + Balance.Format(state.CostExpScale) + "</color>   ·   목표 광물 <color=#ffd76a>×" + Balance.Format(state.ExpScale) + "</color></color></size>");
+        }
         for (int k = 0; k < Balance.Perks.Length; k++)
         {
             var p = Balance.Perks[k];
             int lv = d.perks[k];
-            double cost = Balance.PerkCost(k, lv);
+            bool maxed = Balance.PerkMaxed(k, lv);
             bool can = state.CanBuyPerk(k);
-            // 연구는 곱으로 쌓인다 (GameState.PerkBonus): 표시도 실제 효과와 같은 (1 + 레벨당 효과)^레벨로 계산한다
-            string now = Mathf.RoundToInt((float)((System.Math.Pow(1 + p.perLevel, lv) - 1) * 100)).ToString();
-            string next = Mathf.RoundToInt((float)((System.Math.Pow(1 + p.perLevel, lv + 1) - 1) * 100)).ToString();
-            perkLabels[k].text = "<b>" + p.name + "</b>  Lv " + lv + "   <size=15><color=#c8d4e0>" + string.Format(p.desc, now) + " → " + next + "%</color></size>"
-                               + "\n<size=16>" + (can ? "<color=#9fe8ff>" : "<color=#ff7a6a>") + "항성 데이터 " + Balance.Format(cost) + "</color></size>";
+            // 곱 연구는 (1 + 레벨당 효과)^레벨, 덧셈 연구(긴 정박)는 레벨당 × 레벨 (Balance.PerkLine)
+            perkLabels[k].text = "<b>" + p.name + "</b>  Lv " + lv + "   <size=15><color=#c8d4e0>" + Balance.PerkLine(k, lv) + "</color></size>"
+                               + "\n<size=16>" + (maxed ? "<color=#9aa8b8>최대 레벨" : (can ? "<color=#9fe8ff>" : "<color=#ff7a6a>") + "항성 데이터 " + Balance.Format(Balance.PerkCost(k, lv))) + "</color></size>";
         }
     }
 
@@ -127,20 +176,67 @@ public partial class GameManager
         RefreshExpeditionUI();
     }
 
+    // 출발 버튼: 지구 도착이면 새 회차를 시작하고, 이어하기·탐사 중이면 창만 닫는다
     void DepartNextExpedition()
     {
         if (!expeditionOpen) return;
+        if (expMode != ExpMode.Depart) { CloseExpeditionScreen(); return; }
         expeditionOpen = false;
         expeditionPanel.SetActive(false);
+        state.Data.runEndStep = 0;   // 회차 끝 화면을 다 거쳤다
+        state.Save();
         fuelShown = -1f;
         _ = EnsureTierModelsAsync();   // 새 회차에서 열리는 기지·탐사선 단계 모델을 불러온다
+        landedPlanet = -1;   // 새 회차의 첫 착륙에도 정밀 착륙이 돈다
         EnterPlanet(0);
         StartGame();
         HbGameLoaded();   // 새 UI: 새 회차 값으로 HUD를 조용히 새로 그린다
         GameLog.Write("다음 탐사 출발: " + state.Data.expedition + "회차");
+        SayRunStartLine();
+    }
+
+    void SayRunStartLine()
+    {
         int e = state.Data.expedition;
         if (e < RunStartLines.Length && RunStartLines[e].Length > 0) NovaEnqueue(RunStartLines[e]);
         else if (state.IsFreeRun) NovaEnqueue(FreeRunLine(e));   // 엔딩 뒤 자유 탐사 (Story.cs)
+    }
+
+    // 이어하기·탐사 중에 연 창을 닫고 탐사로 돌아간다 (행성은 이미 만들어져 있다)
+    void CloseExpeditionScreen()
+    {
+        bool resumed = expMode == ExpMode.Resume;
+        expeditionOpen = false;
+        expeditionPanel.SetActive(false);
+        hud.SetActive(true);
+        uiConsumedFrame = Time.frameCount;   // 닫은 Enter·Esc가 게임 조작으로 이어지지 않게
+        Cursor.lockState = CursorLockMode.Locked;
+        Cursor.visible = false;
+        if (!resumed) return;
+        runEndResuming = false;
+        state.Data.runEndStep = 0;
+        state.Save();
+        HbGameLoaded();
+        SayRunStartLine();   // 회차 시작 대사는 출발 버튼에서 하던 것이라 아직 안 했다
+        // 그다음 오프라인 보상, 그다음(Update) 갈림길 순서
+        double away = resumeAway;
+        resumeAway = -1;
+        if (!(away > 0 && OfferOfflineReward(away)) && state.Data.rewardPending > 0) OpenRewardPanel();
+    }
+
+    // 연구 '정밀 착륙': 행성에 내린 뒤 첫 조작 프레임에 착륙 지점에서 가까운 매장지 몇 곳을 드러낸다.
+    // 행성 이동·새 회차·이어하기마다 한 번 (landedPlanet을 -1로 비우는 곳: 비행 중, ResetRunSession, 출발)
+    int landedPlanet = -1;
+    void UpdateLandingReveal()
+    {
+        if (traveling || endingFlight) { landedPlanet = -1; return; }
+        if (landedPlanet == planetIndex || probe == null || deposits.Count == 0) return;
+        landedPlanet = planetIndex;
+        int n = RevealNearest(probe.position, state.LandingReveal);
+        if (n <= 0) return;
+        if (UseNewUi) HbToast.Show("정밀 착륙", "내려오며 가까운 매장지 " + n + "곳을 찾았습니다", HbToastKind.Info);
+        else ShowFeedback("정밀 착륙: 매장지 " + n + "곳 발견");
+        GameLog.Write("정밀 착륙: " + n + "곳");
     }
 
     // 플레이 중이 아닌 화면이므로 Update의 앞부분에서 부른다
@@ -149,6 +245,7 @@ public partial class GameManager
         if (!expeditionOpen) return;
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
+        if (expMode == ExpMode.Browse && Input.GetKeyDown(KeyCode.Escape)) { CloseExpeditionScreen(); return; }
         EnsureSelected(departBtn);
     }
 
@@ -157,7 +254,8 @@ public partial class GameManager
     readonly Dictionary<int, (Vector3 pos, float rot)> depositHome = new Dictionary<int, (Vector3, float)>();
     float regrowCheck;
 
-    void ScheduleRegrow(int index) => regrowAt[index] = Time.time + Balance.DepositRegrowSeconds;
+    // 갈림길 '재생 채굴'이면 절반 시간에 다시 자란다 (Forks.cs)
+    void ScheduleRegrow(int index) => regrowAt[index] = Time.time + Balance.DepositRegrowSeconds * (state.ForkIs(Balance.ForkDig, 3) ? Balance.ForkRegrowMul : 1f);
 
     bool DepositAlive(int index)
     {
@@ -170,6 +268,7 @@ public partial class GameManager
     {
         regrowAt.Clear();
         endingReadyNotified = false;
+        landedPlanet = -1;
         // 불러온 세이브에 캔 매장지가 남아 있으면 지금부터 재생 시간을 잰다 (불러오자마자 전부 자라 있던 문제)
         var harvested = state.Data.harvested;
         for (int i = 0; i < harvested.Length; i++) if (harvested[i]) ScheduleRegrow(i);

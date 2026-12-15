@@ -69,7 +69,8 @@ public partial class GameManager
                 wisps.Add(NewWisp(t.position, kind == 0 ? Random.Range(2.5f, 7f) : Random.Range(1.5f, 3.5f), false));
         }
         var pp = probe != null ? probe.position : Vector3.zero;
-        for (int i = 0; i < CrystalWispsNearPlayer; i++)
+        int nearN = Mathf.RoundToInt(CrystalWispsNearPlayer * GfxScale(0.5f, 0.75f));   // 품질 낮음·보통은 주변 빛 덩어리도 줄인다
+        for (int i = 0; i < nearN; i++)
         {
             Vector2 d = Random.insideUnitCircle.normalized * Random.Range(5f, 26f);
             wisps.Add(NewWisp(pp + new Vector3(d.x, 0f, d.y), 3f, true));
@@ -100,7 +101,9 @@ public partial class GameManager
         wispPs = ps;
         wispBuf = new ParticleSystem.Particle[wisps.Count * 2];
 
-        int nl = Mathf.Clamp(CrystalWispLights, 0, 8);
+        // 그래픽 품질 낮음 2개, 보통 4개, 높음 그대로 (Settings.cs GfxQuality). 점광원마다 땅 전체를 한 번 더 그린다
+        int q = GfxQuality();
+        int nl = Mathf.Clamp(q <= 0 ? Mathf.Min(2, CrystalWispLights) : q == 1 ? Mathf.Min(4, CrystalWispLights) : CrystalWispLights, 0, 8);
         wispLights = new Light[nl];
         wispLightOf = new int[nl];
         wispLightNext = new int[nl];

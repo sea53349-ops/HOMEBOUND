@@ -274,32 +274,33 @@ public static class Balance
     public static readonly string[] HazardTips =
     {
         "붉은 원 밖으로 피하세요",
-        "기지 근처로 대피하면 느려지지 않습니다",
-        "스캔이 먹통이 됩니다",
+        "푸른 빛 기둥(서리 매장지)을 캐세요",
+        "푸른 원을 피해 찾아 둔 광물을 캐세요",
         "달아오른 균열을 피하세요",
     };
     // 재해 안내 (경고 띠 둘째 줄과 처음 만났을 때의 큰 안내): 무슨 일이 일어나는지
     public static readonly string[] HazardEffects =
     {
         "하늘에서 운석이 떨어집니다. 맞으면 화물 10%를 잃습니다",
-        "앞이 하얗게 막히고, 이동 속도가 40% 느려집니다",
-        "번개가 내리치고, 스캔이 먹통이 되며 광물 빛 기둥이 꺼집니다",
+        "앞이 하얗게 막히고 이동이 40% 느려집니다. 화물 피해는 없습니다",
+        "스캔이 먹통이 되고 광물 빛 기둥이 꺼집니다. 푸른 원에 번개가 떨어지면 화물 5%를 잃습니다",
         "땅의 균열이 달아올랐다가 용암이 솟습니다. 휩쓸리면 화물 20%를 잃고 튕겨 나갑니다",
     };
-    // 어떻게 피하는지
+    // 어떻게 하면 되는지 (정답 행동). 눈보라·방전 폭풍은 '버티기'가 아니라 그동안 할 일을 말한다
     public static readonly string[] HazardAvoid =
     {
         "땅에 붉은 원이 뜨면 원 밖으로 피하세요 · 기지와 탐사선 근처는 안전합니다",
-        "기지나 탐사선 근처로 가면 느려지지 않습니다 · 끝날 때까지 기다려도 됩니다",
-        "화물에는 피해가 없습니다 · 미리 찾아 둔 광물을 캐며 기다리세요",
+        "안개를 뚫는 푸른 빛 기둥은 서리 매장지입니다(채굴량 2배) · 기지 근처에서는 느려지지 않습니다",
+        "스캔 대신 찾아 둔 광물을 캐세요 · 땅에 푸른 원이 뜨면 밖으로 피하세요",
         "주황색으로 달아오른 원을 밟지 마세요 · 기지와 탐사선 근처는 안전합니다",
     };
+    // 노바 경고 (해요체, 두 문장 이하)
     public static readonly string[] HazardWarnLines =
     {
-        "유성우가 와요! 땅에 붉은 원이 뜨면 그 밖으로 나가요. 기지 근처는 안전해요.",
-        "눈보라가 와요. 앞이 안 보이고 발이 느려질 거예요. 기지 쪽으로 붙어요.",
-        "방전 폭풍이에요. 스캐너가 잠깐 먹통이 돼요. 찾아 둔 광물 위치를 봐 둬요!",
-        "땅이 끓어요. 달아오른 균열은 곧 터져요. 밟지 말고 돌아가요.",
+        "유성우가 와요! 붉은 원 밖으로 피하고, 급하면 기지 근처로 와요.",
+        "눈보라가 와요. 발은 느려져도 화물은 안전하니, 안개 속 푸른 빛 기둥을 노려 봐요.",
+        "방전 폭풍이에요. 스캐너는 먹통이지만 찾아 둔 광물은 캘 수 있으니, 푸른 원만 피해요.",
+        "땅이 끓어요! 달아오른 균열은 곧 터지니 밟지 말고 돌아가요.",
     };
     public static readonly float[] HazardDuration = { 20f, 20f, 20f, 25f };   // 재해가 이어지는 시간 (초)
     public const float HazardMinGap = 60f, HazardMaxGap = 100f;   // 재해 사이 간격 (초). 더 길면 기다리는 시간이 지루하다
@@ -311,7 +312,21 @@ public static class Balance
     public const double EruptCargoLoss = 0.20;                    // 분출에 휩쓸리면 잃는 화물 비율
     public const float EruptInterval = 1.5f, EruptWarnSeconds = 2.5f, EruptRadius = 3.5f, EruptKnockback = 16f;
     public const float BlizzardSpeedMul = 0.6f;                   // 눈보라 속 이동 속도 배율 (안전 구역 밖)
-    // 재해가 이어지는 동안(경고 뒤 진행 단계)에는 드론이 뜨지 못한다 (Drone.cs). 화물이 운석·분출에 그대로 노출된다
+    // 눈보라의 대가와 선택: 안개를 뚫는 푸른 빛 기둥 = 서리 매장지. 느린 걸음으로 가서 캐면 채굴량 ×2 (기지에 붙어 있으면 못 얻는다)
+    public const int BlizzardFrostDeposits = 2;
+    public const double BlizzardFrostYieldMul = 2.0;
+    // 방전 폭풍의 가벼운 위험: 푸른 원이 뜬 뒤 번개가 떨어진다. 맞으면 화물 5%
+    public const double BoltCargoLoss = 0.05;
+    public const float BoltInterval = 2.4f, BoltWarnSeconds = 1.6f, BoltRadius = 2.5f;
+    // 재해 매장지 공통: 재해가 시작될 때 탐사선에서 이 거리 안(기지 안전 구역 밖)의 광물을 고르고, 재해가 끝난 뒤 이만큼 더 보너스를 준다
+    public const float HazardBonusMinDist = 10f, HazardBonusMaxDist = 35f, HazardBonusGrace = 5f;
+    // 회차별 재해 변주. 칸: 1회차, 2회차, 3회차 이상(무한 모드 포함)
+    public static readonly float[] HazardRunIntervalMul = { 1f, 0.8f, 0.7f };   // 낙하·분출·번개 간격 배율 (작을수록 잦다)
+    public static readonly float[] HazardRunRadiusMul = { 1f, 1.1f, 1.2f };     // 낙하·분출·번개 원 크기 배율
+    public static readonly int[] HazardRunRareDeposits = { 0, 0, 1 };           // 재해 중에만 드러나는 금빛 희귀 매장지 수
+    public const double HazardRareYieldMul = 3.0;                                // 희귀 매장지 채굴량 배율
+    public static int HazardRunIndex(int run) => UnityEngine.Mathf.Clamp(run - 1, 0, HazardRunIntervalMul.Length - 1);
+    // 재해 경고가 뜬 순간부터 끝날 때까지 드론이 뜨지 못한다 (Drone.cs). 경고를 보고 F 한 번으로 피해를 0으로 만들 수 없다
     // 채굴 타이밍 고리와 화물 무게(이동 감속)는 없다: 인크리멘탈에 맞지 않는 손 기술·벌칙이라
     public const float BlizzardFogDensity = 0.05f;                // 눈보라 안개 농도 (평소 0.006)
 
@@ -354,9 +369,18 @@ public static class Balance
     //   가 '집중 스캔': 스캔 대기시간 절반, 범위 ×0.8, 크리스탈 행성에서 광물이 2배 오래 보인다
     //   나 '넓은 스캔': 스캔 범위 ×1.5
     public const float ForkFocusCooldownMul = 0.5f, ForkFocusRadiusMul = 0.8f, ForkFocusCrystalMul = 2f, ForkWideRadiusMul = 1.5f;
+    // 세 번째 카드 (2회차부터, 무한 모드 포함): 배율이 아니라 다니는 방식을 바꾼다 (Forks.cs)
+    //   나르는 방식 3 '자동 전송': 화물칸이 가득 차면 실은 광물의 ForkAutoSendShare를 정제 없이 기지 창고로 보낸다 (GameState.AddCargo)
+    //   캐는 방식 3 '재생 채굴': 캔 매장지가 ForkRegrowMul배 시간에 다시 자란다 (Prestige.ScheduleRegrow)
+    //   스캔 방식 3 '메아리 스캔': 스캔이 끝나면 범위 밖에서 가장 가까운 매장지 ForkEchoCount곳을 더 드러낸다 (Forks.ForkScanEcho)
+    public const int ForkThirdFromRun = 2, ForkEchoCount = 3;
+    public const double ForkAutoSendShare = 0.5;
+    public const float ForkRegrowMul = 0.5f;
 
     // ---------- 오프라인 보상 (Idle.cs) ----------
     // 게임을 끈 동안에도 시추 설비가 돈 것으로 친다: 최대 2시간, 켜 있을 때 생산량의 절반
+    // 지금은 끈다 (2026-12-15 결정: 길게 켜 두고 하는 게임이 아니다). 코드·세이브 필드(lastSeenUtc)는 남겨 두고 이 스위치로만 막는다
+    public const bool OfflineRewardEnabled = false;
     public const double IdleCapSeconds = 7200, IdleMinSeconds = 60, IdleRate = 0.5;
 
     // ---------- 행성 규칙 (CrystalRule.cs) ----------
@@ -383,7 +407,10 @@ public static class Balance
         public string desc;     // {0}에 지금 효과를 넣는다
         public double baseCost;
         public double growth;
-        public double perLevel; // 레벨당 효과 (+비율)
+        public double perLevel; // 레벨당 효과 (+비율). flat이면 레벨마다 더하는 양
+        public bool flat;       // true: 효과가 곱이 아니라 덧셈 (긴 정박: +1시간/Lv)
+        public string unit;     // 표시 단위 (없으면 %)
+        public int maxLevel;    // 0이면 끝없음
     }
 
     public static readonly PerkDef[] Perks =
@@ -392,9 +419,25 @@ public static class Balance
         new PerkDef { name = "정제 효율",   desc = "제출·드론 운반량 +{0}%",    baseCost = 2, growth = 1.6, perLevel = 0.25 },
         new PerkDef { name = "시추 효율",   desc = "시추 설비 생산량 +{0}%",    baseCost = 3, growth = 1.7, perLevel = 0.5 },
         new PerkDef { name = "확장 화물칸", desc = "화물 용량 +{0}%",           baseCost = 2, growth = 1.6, perLevel = 0.2 },
+        // 생산 배율이 아니라 행성에 내린 뒤 첫 움직임을 바꾼다: 착륙하면 가까운 매장지 2곳/Lv이 바로 드러난다 (최대 Lv5 = 10곳, Prestige.UpdateLandingReveal)
+        //   이 칸은 잠깐 '긴 정박'(오프라인 상한)이었다: 옛 세이브의 레벨은 그대로 정밀 착륙 레벨이 되고, 최대를 넘으면 Load가 잘라 낸다
+        new PerkDef { name = "정밀 착륙",   desc = "행성에 내리면 가까운 매장지 {0}곳이 바로 드러남", baseCost = 3, growth = 1.8, perLevel = 2, flat = true, unit = "곳", maxLevel = 5 },
     };
 
     public static double PerkCost(int k, int level) => System.Math.Round(Perks[k].baseCost * System.Math.Pow(Perks[k].growth, level));
+    public const int PerkLanding = 4;              // 연구 '정밀 착륙' 번호 (Prestige.UpdateLandingReveal)
+    public static bool PerkMaxed(int k, int level) => Perks[k].maxLevel > 0 && level >= Perks[k].maxLevel;
+    // 연구 효과 숫자 (설명의 {0}): 곱 연구는 (1 + 레벨당)^레벨 - 1 을 %로, 덧셈 연구는 레벨당 × 레벨
+    public static string PerkValue(int k, int level) => Perks[k].flat
+        ? (Perks[k].perLevel * level).ToString("0")
+        : System.Math.Round((System.Math.Pow(1 + Perks[k].perLevel, level) - 1) * 100).ToString("0");
+    public static string PerkUnit(int k) => string.IsNullOrEmpty(Perks[k].unit) ? "%" : Perks[k].unit;
+    // "매장지 채집량 +25% → 56%" (최대면 "… (최대)")
+    public static string PerkLine(int k, int level) => string.Format(Perks[k].desc, PerkValue(k, level))
+        + (PerkMaxed(k, level) ? "  (최대)" : " → " + PerkValue(k, level + 1) + PerkUnit(k));
+
+    // 도전 과제를 달성하면 지금 세이브에 주는 항성 데이터 (Achievements.cs). 쓸 수 있는 양에만 더한다 (생산 배율 StarMul에는 넣지 않는다)
+    public const double AchievementStarData = 1;
 
     // 귀환할 때 받는 항성 데이터: 이번 탐사에서 캔 광물 가치(상위 광물일수록 비싸다)의 로그
     public static double StarDataFor(double[] mined)

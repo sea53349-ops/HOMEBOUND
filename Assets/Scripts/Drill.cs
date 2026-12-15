@@ -1,7 +1,7 @@
 using UnityEngine;
 
 // 시추 설비: 기지가 세워진 행성마다 그 행성의 광석이 일정 시간마다 창고에 쌓인다.
-// 강화할수록 주기가 짧아진다. 이동 중에도 돌아간다. 게임이 꺼져 있던 동안의 몫은 이어하기 때 오프라인 보상으로 받는다 (Idle.cs).
+// 강화할수록 주기가 짧아진다. 이동 중에도 돌아간다. 게임이 꺼져 있던 동안은 쌓이지 않는다 (오프라인 보상 꺼짐: Balance.OfflineRewardEnabled).
 public partial class GameManager
 {
     float drillTimer = -1f;   // 다음 시추까지 남은 시간 (-1이면 아직 시작 전)

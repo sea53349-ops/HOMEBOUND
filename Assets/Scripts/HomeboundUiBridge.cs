@@ -68,7 +68,8 @@ namespace HbUiKit
             HbTheme.BodyFont = GameManager.HbBodyFont;
             if (HbTheme.TitleFont != null) HbTheme.TitleStyle = FontStyle.Normal; // 전용 제목 글꼴은 굵게 처리하지 않습니다
             // 보유량 칸의 "+N" 도 게임의 큰 수 표기(K, M, B … Dc)를 쓴다. 키트 기본은 K/M 까지라 옆 숫자와 단위가 어긋났다
-            HbHud.NumberFormat = v => Balance.Format(v);
+            //   1,000 이상은 모두 줄여 적는다(GameManager.HbNum): 같은 줄에 "2,390"과 "2.5M"이 섞이지 않게
+            HbHud.NumberFormat = v => GameManager.HbNum(v);
 
             // 효과음: UI가 요청하는 이름을 원본의 재생 함수로 넘깁니다.
             // toast, type, collect, banner 파일은 Assets/StreamingAssets/Audio/sfx 에 넣어 두었습니다.
@@ -162,6 +163,7 @@ namespace HbUiKit
                 bannerBusyUntil = -1f;
                 pending.Clear();
                 lastFeedback = null;
+                modalQueue.Clear();
             }
             wasTitle = title;
 
@@ -197,6 +199,7 @@ namespace HbUiKit
                 HbHud.SetVisible(exploring, first ? 0f : 0.25f);
             }
             g.HbUpgradeSync();   // 강화 창: 기지에서 F로 연 동안만 띄우고, 탐사 화면이 아니면 내립니다
+            FlushModals(g);      // 기다리던 창(오프라인 보상·갈림길 등)을 앞 창이 닫힌 뒤 하나씩
             if (!exploring)
             {
                 // 튜토리얼 안내 카드는 탐사 화면에서만 보입니다. 돌아오면 GameManager 가 세이브의 단계부터 다시 띄웁니다.
@@ -232,7 +235,7 @@ namespace HbUiKit
                 oreShown[i] = w;
                 HbHud.SetOre(i, GameManager.HbLong(w));
                 // 키트의 숫자 줄임은 K, M 까지만 있습니다. 게임의 큰 수 표기(Balance.Format)로 글자를 맞춥니다.
-                SetKitText("hud/ore/ore" + i + "/count", Balance.Format(w));
+                SetKitText("hud/ore/ore" + i + "/count", GameManager.HbNum(w));
             }
 
             double cap = g.HbCargoCap;
@@ -250,7 +253,7 @@ namespace HbUiKit
                     ci = c >= cap ? Unit : Mathf.Min(Unit - 1, GameManager.HbInt(c / cap * Unit));
                 }
                 HbHud.SetCargo(ci, capi);
-                SetKitText("hud/cargo/value", Balance.Format(c) + " / " + Balance.Format(cap));
+                SetKitText("hud/cargo/value", GameManager.HbNum(c) + " / " + GameManager.HbNum(cap));
             }
         }
 
@@ -430,6 +433,9 @@ namespace HbUiKit
         bool legendFoldedShown;   // 오른쪽 아래 조작 요약을 접어 둔 상태로 그렸는가 (H로 여닫는다)
         const string LegendFoldPref = "hb.legendFolded";
         static bool keyTextsDirty = true;
+        const KeyCode LegendKey = KeyCode.H;   // 조작 요약 접기·펴기 (바꿀 수 없는 고정 키. 화면 글자도 이 값에서 만든다)
+        string interactShown;                  // 지금 아래 가운데 행동 안내에 띄운 상호작용 글 (없으면 null)
+        HbKeyHint[] interactHints;
 
         /// <summary>조작 키가 바뀌었을 때(시작할 때도 한 번) GameManager 가 부릅니다. 다음 갱신 때 키 안내를 새 이름으로 다시 만듭니다.</summary>
         public static void OnKeysChanged() { keyTextsDirty = true; }
@@ -448,10 +454,10 @@ namespace HbUiKit
                 new HbKeyHint(mine, "채굴"), new HbKeyHint(scan, "스캔"),
                 new HbKeyHint(GameManager.KeyLabel(GameManager.KeyInteract, "F"), "기지·탐사선"),
                 new HbKeyHint(build, "기지 건설"),
-                new HbKeyHint(GameManager.KeyLabel(GameManager.KeyInv, "I"), "인벤토리"), new HbKeyHint("Esc", "메뉴"),
-                new HbKeyHint("H", "안내 접기")
+                new HbKeyHint(GameManager.KeyLabel(GameManager.KeyInv, "I"), "인벤토리"), new HbKeyHint(HbKeys.KeyName(KeyCode.Escape), "메뉴"),
+                new HbKeyHint(HbKeys.KeyName(LegendKey), "안내 접기")
             };
-            LegendFolded = new[] { new HbKeyHint("H", "조작 안내") };
+            LegendFolded = new[] { new HbKeyHint(HbKeys.KeyName(LegendKey), "조작 안내") };
         }
 
         // 지금 할 수 있는 행동 하나만 크게 보여 줍니다. 조건은 원본의 판정을 그대로 씁니다.
@@ -462,18 +468,27 @@ namespace HbUiKit
                 keyTextsDirty = false;
                 BuildKeyTexts();
                 promptShown = -1; legendSet = false;   // 같은 안내라도 새 키 이름으로 다시 그립니다
+                interactHints = null;
             }
             int which = 0;
+            string interact = g.HbInteractHint;
             if (g.HbPanelOpen) which = 0;                                  // 강화 창·이동 목록이 열려 있으면 그 창의 안내만
+            else if (interact != null) which = 6;                          // 기지·탐사선 앞: 상호작용 키가 지금 하는 일 (Tutorial.cs)
             else if (g.HbHasBuildOre && g.HbAtBuildSpot) which = 3;        // 기지를 세울 수 있다
             else if (g.HbNearOre && !g.HbCargoFull) which = 2;             // 광물을 조준했다
             else if (g.HbHasBuildOre) which = 4;                           // 광석은 모았는데 착륙 지점이 아니다
             else if (g.HbScanReady && !g.HbNearOre) which = 5;             // 스캔할 수 있다
-            // 기지·탐사선 앞의 "F" 안내는 원본의 상호작용 안내(Tutorial.cs UpdateInteractPrompt)가 그대로 띄웁니다.
+            // 기지·탐사선 앞의 상호작용 안내도 여기(아래 가운데) 한 곳에서 띄웁니다. 커서 옆의 옛 안내는 새 UI에서 끕니다.
+            if (which == 6 && (interactHints == null || interact != interactShown))
+            {
+                interactShown = interact;
+                interactHints = new[] { new HbKeyHint(GameManager.KeyLabel(GameManager.KeyInteract, "F"), interact) };
+                promptShown = -1;
+            }
             if (which != promptShown)
             {
                 promptShown = which;
-                HbHud.SetPrompts(which == 2 ? PromptMine : which == 3 ? PromptBuild : which == 4 ? PromptBuildGo
+                HbHud.SetPrompts(which == 6 ? interactHints : which == 2 ? PromptMine : which == 3 ? PromptBuild : which == 4 ? PromptBuildGo
                     : which == 5 ? PromptScan : PromptNone);
             }
             // 조작 요약은 H로 접고 편다. 한 번도 고르지 않았으면 튜토리얼을 마친 뒤부터 접어 둔다 (늘 떠 있는 것을 줄인다)
@@ -486,7 +501,7 @@ namespace HbUiKit
         // 매 프레임: H로 조작 요약 접기·펴기 (탐사 화면에서만)
         void PollLegendKey(GameManager g)
         {
-            if (!g.HbExploring || !Input.GetKeyDown(KeyCode.H)) return;
+            if (!g.HbExploring || !Input.GetKeyDown(LegendKey)) return;
             PlayerPrefs.SetInt(LegendFoldPref, legendFoldedShown ? 0 : 1);
             slowTimer = 0f;   // 다음 프레임에 바로 다시 그린다
         }
@@ -532,7 +547,7 @@ namespace HbUiKit
 
         // ── 알림 (원본의 ShowFeedback) ──
 
-        struct Pending { public string msg; public float at; }
+        struct Pending { public string msg; public float at; public HbToastKind? kind; public string caption; }
         static readonly List<Pending> pending = new List<Pending>();
         static string lastFeedback;
         static float lastFeedbackAt;
@@ -540,8 +555,12 @@ namespace HbUiKit
         const float PendingLife = 12f;   // 탐사 화면이 아닐 때 온 알림을 기억해 두는 시간
         const int PendingMax = 3;
 
-        /// <summary>원본의 ShowFeedback(msg) 이 부릅니다. 오른쪽 위 알림 카드로 띄웁니다.</summary>
-        public static void Feedback(string msg)
+        /// <summary>
+        /// 원본의 ShowFeedback(msg) 이 부릅니다. 오른쪽 위 알림 카드로 띄웁니다.
+        /// kind: 알림 종류를 부르는 쪽이 정합니다(GameManager.ShowFeedbackAs). 비우면 예전처럼 문구의 머리말·낱말로 고릅니다.
+        /// caption: 카드 제목. 비우면 종류의 기본 제목(알림·확인·보상).
+        /// </summary>
+        public static void Feedback(string msg, HbToastKind? kind = null, string caption = null)
         {
             if (string.IsNullOrEmpty(msg) || instance == null) return;
             float now = Time.unscaledTime;
@@ -550,11 +569,11 @@ namespace HbUiKit
 
             var g = GameManager.Hb;
             if (g != null && g.HbInTitle) return;
-            if (g != null && g.HbExploring) { ShowFeedbackToast(msg); return; }
+            if (g != null && g.HbExploring) { ShowFeedbackToast(msg, kind, caption); return; }
             // 이동·컷신·창이 떠 있는 동안 온 알림: 탐사 화면으로 돌아오면 띄웁니다 (예: "출발 전 화물 자동 보관")
             for (int i = pending.Count - 1; i >= 0; i--) if (pending[i].msg == msg) pending.RemoveAt(i);
             if (pending.Count >= PendingMax) pending.RemoveAt(0);
-            pending.Add(new Pending { msg = msg, at = now });
+            pending.Add(new Pending { msg = msg, at = now, kind = kind, caption = caption });
         }
 
         static void FlushFeedback()
@@ -562,7 +581,7 @@ namespace HbUiKit
             if (pending.Count == 0) return;
             float now = Time.unscaledTime;
             for (int i = 0; i < pending.Count; i++)
-                if (now - pending[i].at <= PendingLife) ShowFeedbackToast(pending[i].msg);
+                if (now - pending[i].at <= PendingLife) ShowFeedbackToast(pending[i].msg, pending[i].kind, pending[i].caption);
             pending.Clear();
         }
 
@@ -571,8 +590,20 @@ namespace HbUiKit
             "없습니다", "부족", "필요합니다", "먹통", "가득", "잃", "화물 -", "열립니다", "준비 중", "충전 중", "아직", "근처에서"
         };
 
-        static void ShowFeedbackToast(string msg)
+        static string DefaultCaption(HbToastKind kind)
         {
+            return kind == HbToastKind.Reward ? "보상" : kind == HbToastKind.Warn ? "확인" : "알림";
+        }
+
+        static void ShowFeedbackToast(string msg, HbToastKind? kind = null, string caption = null)
+        {
+            // 부르는 쪽이 종류를 정했으면 그대로 쓴다
+            if (kind.HasValue)
+            {
+                HbToast.Show(string.IsNullOrEmpty(caption) ? DefaultCaption(kind.Value) : caption, msg, kind.Value);
+                return;
+            }
+            // 아래는 종류를 넘기지 않은 예전 호출: 머리말과 낱말로 고른다
             // 원본 문구의 줄 구분("  ")은 그대로 두고, 종류만 나눕니다.
             if (msg.StartsWith("보상: ", StringComparison.Ordinal))
             {
@@ -603,6 +634,48 @@ namespace HbUiKit
                 return;
             }
             HbToast.Show("알림", msg, HbToastKind.Info);
+        }
+
+        // ── 창(모달) 차례 ──
+        // 화면을 덮는 창이 두 개 동시에 뜨지 않게 합니다. 오프라인 보상·갈림길·회차 기록처럼 '창을 여는 함수'를 넘기면,
+        // 지금 떠 있는 창(GameManager.HbModalUp)이 모두 닫히고 장면 전환(이동·컷신)이 끝난 뒤 하나씩 엽니다.
+        // 창 사이에는 ModalGap초를 둡니다. 연 함수가 실제로 창을 띄우지 않아도(조건이 사라짐) 다음 차례로 넘어갑니다.
+        const float ModalGap = 0.35f;
+        static readonly List<Action> modalQueue = new List<Action>();
+        static float modalNextAt;
+
+        /// <summary>지금 화면을 덮는 창이 떠 있는가 (게임 쪽 판정 그대로).</summary>
+        public static bool ModalOpen
+        {
+            get { var g = GameManager.Hb; return g != null && (g.HbModalUp || g.HbBusyScene); }
+        }
+
+        /// <summary>
+        /// 창을 여는 함수 open 을 차례에 맞춰 부릅니다. 떠 있는 창이 없으면 바로, 있으면 닫힌 뒤에 부릅니다.
+        /// 예: HomeboundUiBridge.ShowWhenNoModal(() => OfferOfflineReward(sec));
+        /// 타이틀로 돌아가면 기다리던 것은 버립니다.
+        /// </summary>
+        public static void ShowWhenNoModal(Action open)
+        {
+            if (open == null) return;
+            modalQueue.Add(open);
+            var g = GameManager.Hb;
+            if (g != null && instance != null) FlushModals(g);
+        }
+
+        /// <summary>창 차례에 기다리는 것이 있는가.</summary>
+        public static bool ModalPending { get { return modalQueue.Count > 0; } }
+
+        static void FlushModals(GameManager g)
+        {
+            if (modalQueue.Count == 0 || g.HbInTitle) return;
+            if (Time.unscaledTime < modalNextAt) return;
+            if (g.HbModalUp || g.HbBusyScene) { modalNextAt = Time.unscaledTime + ModalGap; return; }   // 닫힌 뒤 ModalGap만큼 쉬고 연다
+            var open = modalQueue[0];
+            modalQueue.RemoveAt(0);
+            modalNextAt = Time.unscaledTime + ModalGap;
+            try { open(); }
+            catch (Exception e) { Debug.LogException(e); }
         }
 
         // ── 연료 눈금 (HbHud.SetFuel 이 25/50/75/100% 를 넘을 때 알려 줍니다) ──

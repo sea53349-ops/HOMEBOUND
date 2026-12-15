@@ -15,14 +15,15 @@ public partial class GameManager
     static readonly SkyPreset[] SkyPresets =
     {
         // 0 암석 행성: 차가운 회청색 밤, 보라·파랑 성운, 하늘엔 푸른 얼음 행성
+        //   큰 행성은 착륙 지점(+X)에서 기지(원점, -X 방향)를 볼 때 왼쪽 위(고도 약 28°)에 걸리게 둔다: 첫 시야에 '다음 목적지'가 보인다
         new SkyPreset {
             zenith = new Color(0.008f, 0.011f, 0.03f), horizon = new Color(0.17f, 0.17f, 0.21f), ground = new Color(0.05f, 0.05f, 0.06f), horizonHeight = 0.25f,
             nebA = new Color(0.32f, 0.16f, 0.55f), nebB = new Color(0.08f, 0.3f, 0.6f), nebula = 0.55f, nebulaScale = 2.0f,
             bandAxis = new Vector3(0.35f, 0.85f, 0.25f), band = 0.8f, starDensity = 1.0f, starBright = 1.5f,
             sun = new Color(1f, 0.88f, 0.72f), sunDir = new Vector3(0.5f, 0.18f, 0.85f),
-            planetDir = new Vector3(-0.55f, 0.42f, 0.72f), planetRadius = 0.2f,
-            planetA = new Color(0.55f, 0.75f, 0.95f), planetB = new Color(0.2f, 0.35f, 0.55f), planetRim = new Color(0.55f, 0.85f, 1f),
-            moonDir = new Vector3(-0.2f, 0.62f, 0.76f), moonRadius = 0.035f, seed = 1.3f },
+            planetDir = new Vector3(-0.72f, 0.47f, -0.51f), planetRadius = 0.22f,
+            planetA = new Color(0.5f, 0.8f, 0.95f), planetB = new Color(0.16f, 0.36f, 0.5f), planetRim = new Color(0.45f, 0.95f, 1f),
+            moonDir = new Vector3(-0.5f, 0.66f, -0.56f), moonRadius = 0.035f, seed = 1.3f },
         // 1 얼음 행성: 청록 극지 하늘, 오로라 빛 성운, 하늘엔 보라 크리스탈 행성
         new SkyPreset {
             zenith = new Color(0.006f, 0.02f, 0.05f), horizon = new Color(0.25f, 0.4f, 0.52f), ground = new Color(0.08f, 0.12f, 0.16f), horizonHeight = 0.3f,
@@ -53,6 +54,32 @@ public partial class GameManager
     };
 
     static Shader proceduralSkyShader;
+    static readonly Vector3 SpaceSunEuler = new Vector3(18f, -28f, 0f);   // 우주 비행 조명 각도 (SpaceScene.ApplySpaceLighting과 같게 유지)
+    Vector3 skySunDirSet;   // 하늘 재질에 마지막으로 넣은 해 방향 (바뀔 때만 다시 넣는다)
+    Light skySunSrc;        // 해 방향을 읽는 태양광 (sun이 없을 때 RenderSettings.sun)
+
+    void SetSkySunDir(Vector3 sunDir)
+    {
+        if (skyMat == null) return;
+        sunDir = sunDir.normalized;
+        if (sunDir.y < 0.05f) sunDir.y = 0.05f;
+        skySunDirSet = sunDir.normalized;
+        skyMat.SetVector("_SunDir", skySunDirSet);
+    }
+
+    // 하늘에 그린 해를 장면의 실제 태양광 방향에 맞춘다. 태양을 돌린 장면(우주 비행·엔딩·행성 진입 직후)에서 어긋나지 않게.
+    // 방향이 바뀔 때만 재질을 고친다 (매 프레임 할당 없음)
+    void SyncSkySun()
+    {
+        if (skyMat == null || !skyMat.HasProperty("_SunDir")) return;
+        if (skySunSrc == null) skySunSrc = sun != null ? sun : RenderSettings.sun;
+        if (skySunSrc == null) return;
+        Vector3 d = -skySunSrc.transform.forward;
+        if (d.y < 0.05f) d.y = 0.05f;
+        d.Normalize();
+        if ((d - skySunDirSet).sqrMagnitude < 1e-6f) return;
+        SetSkySunDir(d);
+    }
 
     // 성공하면 true. 셰이더를 못 찾으면 예전 파노라마 그림으로 돌아간다
     bool ApplyProceduralSky(Balance.PlanetDef def, bool space)
@@ -80,10 +107,14 @@ public partial class GameManager
         skyMat.SetFloat("_NebulaScale", s.nebulaScale);
         skyMat.SetVector("_BandAxis", s.bandAxis);
         skyMat.SetFloat("_BandStrength", s.band);
-        // 해 방향은 장면의 태양광과 맞춘다 (없으면 프리셋)
-        Vector3 sunDir = RenderSettings.sun != null ? -RenderSettings.sun.transform.forward : s.sunDir;
-        if (sunDir.y < 0.05f) sunDir.y = 0.05f;
-        skyMat.SetVector("_SunDir", sunDir.normalized);
+        // 해 방향: 행성 하늘이면 ApplyAtmosphere가 곧 돌릴 태양 각도(SunEuler)로 직접 계산한다.
+        // 예전엔 태양광의 현재 방향을 읽었는데, ApplySky가 ApplyAtmosphere보다 먼저 불려 '이전 행성'의 해 방향이 그려졌다.
+        // 우주·엔딩처럼 태양을 따로 돌리는 장면은 SyncSkySun(매 프레임, PlanetFx.cs)이 실제 태양광 방향으로 맞춘다
+        Vector3 sunDir;
+        if (!space && p < SunEuler.Length) sunDir = -(Quaternion.Euler(SunEuler[p]) * Vector3.forward);
+        else if (space) sunDir = -(Quaternion.Euler(SpaceSunEuler) * Vector3.forward);   // ApplySpaceLighting이 곧 쓸 각도 (SpaceScene.cs와 같은 값)
+        else sunDir = RenderSettings.sun != null ? -RenderSettings.sun.transform.forward : s.sunDir;
+        SetSkySunDir(sunDir);
         skyMat.SetColor("_SunColor", s.sun);
         skyMat.SetFloat("_SunSize", 0.25f);
         skyMat.SetVector("_PlanetDir", s.planetDir);

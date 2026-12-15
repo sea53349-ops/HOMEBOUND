@@ -5,7 +5,7 @@ using UnityEngine.UI;
 using HbUiKit;
 
 // 마지막 무대: 미지의 행성 (Docs/ENDING_PLAN.md)
-//  - 3회차 귀환 준비를 마치고 5를 누르면, 지구 대신 신호 좌표의 미지의 행성으로 날아간다 (엔딩으로 가는 장면)
+//  - 3회차 귀환 준비를 마치고 탐사선 앞 목록(F)에서 5를 누르면, 지구 대신 신호 좌표의 미지의 행성으로 날아간다 (엔딩으로 가는 장면)
 //  - 행성 맵·채굴·기지 규칙은 쓰지 않는 짧은 무대다: 행성 맵과 멀리 떨어진 하늘 위(UnknownOrigin)에 따로 만든다.
 //    플레이어(우주인)를 1인칭으로 직접 걸어 큰 신호탑들을 찾아가 F를 길게 눌러 켜고, 다 켜면 드러난 잔해에서 기록을 연다
 //    (본 게임과 같은 1인칭이라 몸은 그리지 않는다.
@@ -32,6 +32,14 @@ public partial class GameManager
     const int UnknownGroundN = 256;              // 지면 격자 칸 수
     const float UnknownGroundSize = 1600f;       // 지면 한 변 (m): 걷는 범위 끝에서도 안개 끝까지 땅이 이어지게
     static readonly Vector2 UnknownWalkCenter = new Vector2(0f, 140f);
+    // 소리·마지막 탑 연출
+    const float UnknownAmbFadeIn = 4f, UnknownAmbFadeOut = 2.5f;   // 미지의 행성 앰비언스(unknown_amb.mp3)가 커지고 줄어드는 시간
+    const float UnknownFinalFlashPeak = 0.42f, UnknownFinalFlashTime = 0.6f;   // 마지막 탑: 화면 번쩍임 (한 번, 짧게)
+    const float UnknownFinalShake = 0.16f, UnknownFinalShakeTime = 1.1f;       // 마지막 탑: 흔들림 (화면 흔들림 설정을 따른다)
+    const float UnknownFinalPopTime = 1.8f, UnknownFinalPopWidth = 14f;        // 마지막 탑: 빛 기둥이 크게 번졌다 가라앉는 시간·폭
+    const float UnknownRevealDelay = 1.2f;                                     // 마지막 탑을 켠 뒤 잔해 위 빛 기둥이 서기까지 (번쩍임과 겹치지 않게)
+    const float CreditsSkipHold = 1f;                                          // 크레딧 건너뛰기: 아무 키나 이만큼 누르고 있어야 한다
+    const float CreditsMusicUp = 3f;                                           // 크레딧이 시작되면 엔딩 곡이 이 시간에 걸쳐 제 크기로
 
     // 신호탑·잔해 위치 (무대 원점 기준, 착륙한 탐사선이 원점. 켜야 하는 탑 수 = 이 배열 길이)
     static readonly Vector3[] UnknownTowerPos =
@@ -51,6 +59,7 @@ public partial class GameManager
         public LineRenderer beam;
         public bool lit;
         public float litT;         // 켜진 뒤 흐른 시간 (켜짐 번쩍임)
+        public bool final;         // 마지막으로 켠 탑 (번짐이 더 크고 길다)
     }
 
     Transform unknownRoot;
@@ -153,8 +162,10 @@ public partial class GameManager
             }
         }
 
-        // 정리: 어떤 경로로 끝나도 검은 화면 + 무대 제거
+        // 정리: 어떤 경로로 끝나도 검은 화면 + 무대 제거 + 무대 소리 끄기
         if (fadeImage != null) fadeImage.color = Color.black;
+        Sfx.StopScore(UnknownAmbFadeOut, "unknown_amb");
+        unknownShakeLeft = 0f;
         ClearUnknownStage();
         ClearNova();
         GameLog.Write("미지의 행성 무대 끝");
@@ -179,6 +190,7 @@ public partial class GameManager
         cam.transform.rotation = rotFrom;
         StartCoroutine(Fade(1f, 0f, 2.2f));
         Sfx.Play("land", 0.8f);
+        Sfx.PlayScore("unknown_amb", 1f, UnknownAmbFadeIn, true);   // 미지의 행성 앰비언스 (걷는 내내 반복)
         NovaSayNow("착륙 완료. …여기예요. 지도에 없는 그 행성.", 1.8f);
         for (float t = 0f; t < 5f; t += Time.deltaTime)
         {
@@ -207,7 +219,7 @@ public partial class GameManager
         float held = 0f;
         float stuck = 0f, nextHint = UnknownHintTime;   // 마지막 진전 뒤 흐른 시간
         float walkedT = 0f;
-        float jumpY = 0f, jumpVel = 0f, stepDist = 0f, bob = 0f;
+        float jumpY = 0f, jumpVel = 0f, stepDist = 0f, bob = 0f, airT = 0f;
         Vector3 vel = Vector3.zero;
         unknownGuideRoot.SetActive(true);
         while (true)
@@ -238,13 +250,19 @@ public partial class GameManager
             Vector3 cur = unknownPlayer.position;
             Vector3 p = cur + vel * dt;
             p = UnknownClampWalk(p);
-            if (KeyDown(KeyJump, KeyCode.Space) && jumpY <= 0f) jumpVel = ProbeJumpSpeed;
+            if (KeyDown(KeyJump, KeyCode.Space) && jumpY <= 0f) { jumpVel = ProbeJumpSpeed; Sfx.Play("jump"); }
             jumpVel -= ProbeGravity * dt;
             jumpY += jumpVel * dt;
-            if (jumpY <= 0f) { jumpY = 0f; jumpVel = 0f; }
+            if (jumpY <= 0f)
+            {
+                if (airT >= JumpLandMinAir) { Sfx.Play("jump_land"); stepDist = 0f; }
+                airT = 0f;
+                jumpY = 0f; jumpVel = 0f;
+            }
+            else airT += dt;
             p.y = UnknownFloorY(p.x, p.z) + jumpY;
             float moved = new Vector2(p.x - cur.x, p.z - cur.z).magnitude;
-            stepDist += moved;
+            if (jumpY <= 0f) stepDist += moved;   // 공중에서는 발소리 거리를 세지 않는다
             if (stepDist >= 1.8f && jumpY <= 0f) { stepDist = 0f; Sfx.Step(2); }
             unknownPlayer.position = p;
             // 1인칭: 몸(헤드램프)은 시선 쪽을 보고, 걸을 때 시점이 살짝 들썩인다 (화면 흔들림 설정을 따른다)
@@ -304,16 +322,30 @@ public partial class GameManager
                 stuck = 0f;
                 nextHint = UnknownHintTime;
                 holdTarget = -2;
-                Sfx.Play("build", 0.9f);
                 NovaSayNow(lit >= towerN ? lastTowerLine : towerLines[Mathf.Min(lit - 1, towerLines.Length - 1)], 2.4f);
                 GameLog.Write("미지의 행성: 신호탑 " + lit + "/" + towerN);
-                if (lit >= towerN) RevealUnknownWreck();
+                if (lit >= towerN)
+                {
+                    // 마지막 탑: 클라이맥스. 올라가는 음 + 한 번의 번쩍임 + 흔들림, 빛 기둥이 크게 번진 뒤 잔해 위에 빛이 선다
+                    tw.final = true;
+                    Sfx.Play("tower_final", 1f);
+                    if (UseNewUi) HbUiKit.HbScreenFx.Flash(new Color(0.75f, 1f, 0.98f), UnknownFinalFlashTime, UnknownFinalFlashPeak);
+                    unknownShakeLeft = UnknownFinalShakeTime;
+                    StartCoroutine(RevealUnknownWreckLater(UnknownRevealDelay));
+                }
+                else Sfx.Play("tower_on", 0.9f);
             }
 
             // 카메라: 우주인의 눈 (누르는 동안 살짝 떨린다)
             UnknownCamPose(camYaw, camPitch, out Vector3 cp, out Quaternion cr);
             cp.y += headBob;
             if (pressing) cp += Random.insideUnitSphere * 0.03f * HbShakeMul;
+            if (unknownShakeLeft > 0f)   // 마지막 탑 흔들림: 세게 시작해 잦아든다
+            {
+                unknownShakeLeft -= dt;
+                float sk = Mathf.Clamp01(unknownShakeLeft / UnknownFinalShakeTime);
+                cp += Random.insideUnitSphere * UnknownFinalShake * sk * sk * HbShakeMul;
+            }
             cam.transform.position = cp;
             cam.transform.rotation = cr;
 
@@ -321,7 +353,7 @@ public partial class GameManager
             Vector3 goal;
             if (!allLit)
             {
-                int gi = UnknownNearestUnlit(p);
+                int gi = UnknownNextUnlitInOrder();   // 땅 위 금빛 화살표(UnknownArrow.cs)와 같은 탑: 배열 순서대로 다음 꺼진 탑
                 goal = gi >= 0 ? unknownTowers[gi].t.position : UnknownWreckWorld();
             }
             else goal = UnknownWreckWorld();
@@ -342,8 +374,8 @@ public partial class GameManager
                 nextHint = stuck + UnknownHintRepeat;
                 unknownHintBoost = 10f;
                 string side = Mathf.Abs(rel) < 45f ? "앞" : Mathf.Abs(rel) > 135f ? "뒤" : rel > 0f ? "오른쪽" : "왼쪽";
-                string what = allLit ? "빛 기둥" : "아직 꺼진 탑";
-                NovaSayNow("길 잃었어요? 가장 가까운 " + what + "은 " + side + " 쪽으로 " + Mathf.RoundToInt(goalD) + "m쯤이에요. 위쪽 화살표를 따라가요.", 3.4f);
+                string what = allLit ? "빛 기둥" : "켤 탑";
+                NovaSayNow("길 잃었어요? 다음 " + what + "은 " + side + " 쪽으로 " + Mathf.RoundToInt(goalD) + "m쯤이에요. 화살표를 따라가요.", 3.4f);
             }
 
             UpdateUnknownFx();
@@ -365,9 +397,12 @@ public partial class GameManager
         yield return UnknownGlide(near0, wp + Vector3.up * 1.5f, 2.2f);
 
         // 4) 옛 기록 → 노바
-        NovaSayNow("[기록] 탐사선 하모니 호. 연료 0%. 이름 없는 행성에 비상 착륙.", 2.6f);
-        NovaEnqueue("[기록] 지구까지 갈 연료는 끝내 못 모았다. 대신 신호탑을 세운다.");
-        NovaEnqueue("[기록] 이 성계의 광물 지도를 신호에 실어 보낸다. 다음에 오는 누군가는 집에 돌아가기를.");
+        // 하모니 호 정사: 성계에서 연료를 절반쯤 모았지만 엔진이 망가져 지구엔 못 가고, 남은 연료로 성계 바깥 이 행성까지만 와서
+        // 연료 0%로 비상 착륙했다. 그 전에 광물 지도를 신호로 보냈다. 고장·지도·성계 바깥으로 간 이야기는 기록 조각 4·7·8(HarmonyLogs.cs)이
+        // 이미 했으므로, 여기서는 그 뒤(착륙, 연료 0%, 마지막 기록, 지도를 누가 받아 주기를)만 잇는다. 화자는 노바가 아니라 기록 장치다
+        NovaSayNowAs(HarmonyLogSpeaker, "하모니 호, 마지막 기록. 성계 바깥 이름 없는 행성에 비상 착륙했다. 연료 0%.", 2.8f);
+        NovaEnqueueAs(HarmonyLogSpeaker, "더는 날 수 없다. 남은 전력은 모두 신호탑에 돌린다.");
+        NovaEnqueueAs(HarmonyLogSpeaker, "보낸 지도가 누군가에게 닿았기를. 그 사람은 꼭 집에 돌아가기를.");
         NovaEnqueue("…그 광물 지도, 우리가 처음 불시착했을 때 받은 그 데이터예요. 우리를 살린 게 이 사람들이었어요.");
         NovaEnqueue("이번엔 우리가 이 사람들 이야기를 지구에 전해 줄 차례예요.");
         NovaEnqueue("자, 진짜 집으로 가요. 같이요.");
@@ -389,7 +424,8 @@ public partial class GameManager
         }
         HideNova();
 
-        // 5) 하늘로: 신호 줄기 사이로 카메라가 떠오르며 검게
+        // 5) 하늘로: 신호 줄기 사이로 카메라가 떠오르며 검게 (앰비언스도 함께 줄어든다. 지구에 닿으면 엔딩 곡이 시작한다, Travel.cs)
+        Sfx.StopScore(UnknownAmbFadeOut, "unknown_amb");
         Vector3 up0 = cam.transform.position;
         Sfx.Play("takeoff", 0.9f);
         var fade = StartCoroutine(Fade(0f, 1f, 2.6f));
@@ -458,6 +494,14 @@ public partial class GameManager
         Vector3 d = goal - cam.transform.position; d.y = 0f;
         if (f.sqrMagnitude < 0.0001f || d.sqrMagnitude < 0.0001f) return 0f;
         return Vector3.SignedAngle(f, d, Vector3.up);
+    }
+
+    float unknownShakeLeft;   // 마지막 탑 흔들림 남은 시간
+
+    IEnumerator RevealUnknownWreckLater(float delay)
+    {
+        for (float t = 0f; t < delay; t += Time.deltaTime) yield return null;
+        if (unknownRoot != null) RevealUnknownWreck();   // 무대가 이미 치워졌으면 하지 않는다
     }
 
     // 탑을 다 켜면: 잔해 위로 빛 기둥이 서고 둘레가 밝아진다
@@ -578,6 +622,7 @@ public partial class GameManager
             sun.color = new Color(0.72f, 0.95f, 1f);
             sun.intensity = 0.95f;
             sun.transform.rotation = Quaternion.Euler(24f, 150f, 0f);
+            SyncSkySun();   // 엔딩 무대에서는 UpdatePlanetFx가 돌지 않으므로 하늘의 해를 여기서 맞춘다 (SkyProcedural.cs)
         }
         RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
         RenderSettings.ambientSkyColor = new Color(0.26f, 0.36f, 0.42f);
@@ -1017,8 +1062,10 @@ public partial class GameManager
             if (tw.lit)
             {
                 tw.litT += dt;
-                float pop = Mathf.Clamp01(1f - tw.litT / 0.9f);   // 켜진 순간 크게 번졌다가 가라앉는다
-                tw.beam.startWidth = 4.5f + breathe * 0.8f + pop * 6f;
+                float popT = tw.final ? UnknownFinalPopTime : 0.9f;
+                float pop = Mathf.Clamp01(1f - tw.litT / popT);   // 켜진 순간 크게 번졌다가 가라앉는다 (마지막 탑은 더 크고 길게)
+                pop *= pop * (3f - 2f * pop);
+                tw.beam.startWidth = 4.5f + breathe * 0.8f + pop * (tw.final ? UnknownFinalPopWidth : 6f);
                 tw.beam.endWidth = 1.4f;
                 tw.beam.startColor = new Color(0.45f, 1f, 0.95f, 0.85f);
                 tw.beam.endColor = new Color(0.45f, 1f, 0.95f, 0f);
@@ -1058,7 +1105,36 @@ public partial class GameManager
     };
 
     // 크레딧 배경 한 장: 지나온 행성의 하늘 → 마지막은 지구로 가는 탐사선
-    class CreditSlide { public RectTransform rt; public Image img; public float aspect; public string caption; }
+    class CreditSlide
+    {
+        public RectTransform rt; public Image img; public float aspect; public string caption;
+        public RectTransform planetRt; public Image planetImg; public float planetAspect;   // 하늘 위에 떠서 천천히 흐르는 행성 사진 (없으면 null)
+    }
+
+    // 하늘 그림 위에 얹는 행성 사진 (Art/UI/ui_planet_*.png). 순서는 Balance.Planets와 같고, 마지막은 지구
+    static readonly string[] CreditPlanetArt =
+        { "Art/UI/ui_planet_rock.png", "Art/UI/ui_planet_ice.png", "Art/UI/ui_planet_crystal.png", "Art/UI/ui_planet_lava.png" };
+    const string CreditEarthArt = "Art/UI/ui_planet_earth.png";
+    const float CreditPlanetSize = 0.46f;     // 행성 사진 지름 (화면 높이 대비)
+    const float CreditPlanetDrift = 0.07f;    // 한 장이 머무는 동안 옆으로 흐르는 거리 (화면 폭 대비)
+    const float CreditPlanetSpin = 5f;        // 그동안 도는 각도 (도)
+
+    void AddCreditPlanet(CreditSlide slide, Transform parent, string file)
+    {
+        var sp = string.IsNullOrEmpty(file) ? null : LoadSpriteCached(file);
+        if (sp == null) return;
+        var go = new GameObject("CreditsPlanet", typeof(RectTransform), typeof(Image));
+        go.transform.SetParent(parent, false);
+        var img = go.GetComponent<Image>();
+        img.sprite = sp;
+        img.raycastTarget = false;
+        img.preserveAspect = true;
+        img.color = new Color(1f, 1f, 1f, 0f);
+        img.rectTransform.anchorMin = img.rectTransform.anchorMax = img.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+        slide.planetRt = img.rectTransform;
+        slide.planetImg = img;
+        slide.planetAspect = sp.rect.width / Mathf.Max(1f, sp.rect.height);
+    }
 
     void AddCreditSlide(List<CreditSlide> list, Transform parent, string file, string caption)
     {
@@ -1075,7 +1151,7 @@ public partial class GameManager
         list.Add(new CreditSlide { rt = srt, img = img, aspect = sp.rect.width / Mathf.Max(1f, sp.rect.height), caption = caption });
     }
 
-    // 글이 천천히 올라가고, 뒤로 지나온 행성의 하늘이 차례로 겹쳐 흐른다 (약 24초, 아무 키나 누르면 넘어간다)
+    // 글이 천천히 올라가고, 뒤로 지나온 행성의 하늘과 행성 사진이 차례로 겹쳐 흐른다 (약 24초, 아무 키나 1초 누르고 있으면 넘어간다)
     IEnumerator CreditsRoll()
     {
         var canvasGo = new GameObject("CreditsCanvas", typeof(Canvas), typeof(CanvasScaler));
@@ -1095,8 +1171,17 @@ public partial class GameManager
 
         // 배경: 암석 → 얼음 → 크리스탈 → 용암 행성의 하늘, 마지막은 지구로 가는 탐사선. 천천히 확대·이동하며 다음 장이 위로 겹쳐 온다
         var slides = new List<CreditSlide>();
-        for (int i = 0; i < Balance.Planets.Length; i++) AddCreditSlide(slides, canvasGo.transform, Balance.Planets[i].sky, Balance.Planets[i].name);
-        AddCreditSlide(slides, canvasGo.transform, "Art/UI/loading_bg.png", "그리고, 지구");
+        for (int i = 0; i < Balance.Planets.Length; i++)
+        {
+            int before = slides.Count;
+            AddCreditSlide(slides, canvasGo.transform, Balance.Planets[i].sky, Balance.Planets[i].name);
+            if (slides.Count > before && i < CreditPlanetArt.Length) AddCreditPlanet(slides[slides.Count - 1], canvasGo.transform, CreditPlanetArt[i]);
+        }
+        {
+            int before = slides.Count;
+            AddCreditSlide(slides, canvasGo.transform, "Art/UI/loading_bg.png", "그리고, 지구");
+            if (slides.Count > before) AddCreditPlanet(slides[slides.Count - 1], canvasGo.transform, CreditEarthArt);
+        }
         var dim = new GameObject("CreditsDim", typeof(RectTransform), typeof(Image));   // 글이 잘 읽히게 어둡게 덮는다
         dim.transform.SetParent(canvasGo.transform, false);
         var dimImg = dim.GetComponent<Image>();
@@ -1118,6 +1203,30 @@ public partial class GameManager
         t.text = string.Join("\n", CreditLines);
         t.lineSpacing = 1.25f;
         AddReadable(t);   // 밝은 하늘 그림 위에서도 읽히게
+
+        // 건너뛰기 안내: 아무 키나 길게(CreditsSkipHold초) 누르면 넘어간다. 누르는 동안 밑줄이 찬다 (한 번 눌러서 실수로 넘기지 않게)
+        var skipText = MakeText(canvasGo.transform, 18, TextAnchor.LowerRight);
+        skipText.text = "아무 키나 길게 눌러 건너뛰기";
+        skipText.color = new Color(0.75f, 0.82f, 0.9f, 0f);
+        var skRt = skipText.rectTransform;
+        skRt.anchorMin = skRt.anchorMax = skRt.pivot = new Vector2(1f, 0f);
+        skRt.anchoredPosition = new Vector2(-48f, 52f);
+        skRt.sizeDelta = new Vector2(420f, 30f);
+        AddReadable(skipText);
+        var skipBar = new GameObject("CreditsSkipBar", typeof(RectTransform), typeof(Image));
+        skipBar.transform.SetParent(canvasGo.transform, false);
+        var skipImg = skipBar.GetComponent<Image>();
+        skipImg.raycastTarget = false;
+        skipImg.color = new Color(0.5f, 0.95f, 1f, 0.9f);
+        var sbRt = skipImg.rectTransform;
+        sbRt.anchorMin = sbRt.anchorMax = new Vector2(1f, 0f);
+        sbRt.pivot = new Vector2(1f, 0.5f);
+        sbRt.anchoredPosition = new Vector2(-48f, 46f);
+        sbRt.sizeDelta = new Vector2(0f, 3f);
+        float skipHeld = 0f, skipShow = 5f;   // 처음 몇 초는 안내를 보여 준다
+
+        // 엔딩 곡: 지구 도착 때 작게 시작했다(Travel.cs). 크레딧과 함께 제 크기로 (안 틀어져 있으면 여기서 시작한다)
+        Sfx.PlayScore("ending", 1f, CreditsMusicUp, false);
         var rt = t.rectTransform;
         rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0f);
         rt.pivot = new Vector2(0.5f, 1f);
@@ -1154,11 +1263,32 @@ public partial class GameManager
                 s.rt.anchoredPosition = new Vector2(Mathf.Lerp(slack * 0.5f, -slack * 0.5f, life), 0f);
                 float next = i + 1 < slides.Count ? Mathf.Clamp01((k - (i + 1) * seg) / Cross) : 0f;
                 if (sa * (1f - next) > capA) { capA = sa * (1f - next); capText = s.caption; }
+                // 행성 사진: 하늘 위에 떠서 천천히 옆으로 흐르며 돈다. 짝수 장은 오른쪽, 홀수 장은 왼쪽 (가운데 크레딧 글과 겹치지 않게)
+                if (s.planetImg != null)
+                {
+                    float side = i % 2 == 0 ? 1f : -1f;
+                    float d = cs.y * CreditPlanetSize * (0.94f + 0.08f * life);
+                    s.planetRt.sizeDelta = new Vector2(d * s.planetAspect, d);
+                    float x = side * cs.x * (0.31f - CreditPlanetDrift * life);
+                    float y = cs.y * (0.04f + 0.03f * life);
+                    s.planetRt.anchoredPosition = new Vector2(x, y);
+                    s.planetRt.localEulerAngles = new Vector3(0f, 0f, -side * CreditPlanetSpin * life);
+                    s.planetImg.color = new Color(1f, 1f, 1f, sa * (1f - next) * end);
+                }
             }
             cap.text = capText ?? "";
             cap.color = new Color(0.62f, 0.91f, 1f, capA * 0.85f * end);   // 색 태그를 쓰면 투명도가 먹지 않아 글자색으로 준다
 
-            if (k > 1.5f && Input.anyKeyDown) break;
+            // 길게 눌러 건너뛰기 (시작 직후에 눌려 있던 키는 1.5초 동안 무시한다)
+            bool holding = k > 1.5f && Input.anyKey;
+            if (holding && Input.anyKeyDown) skipShow = 3f;
+            skipHeld = holding ? skipHeld + Time.unscaledDeltaTime : Mathf.Max(0f, skipHeld - Time.unscaledDeltaTime * 2f);
+            skipShow = Mathf.Max(0f, skipShow - Time.unscaledDeltaTime);
+            float showA = Mathf.Clamp01(Mathf.Max(skipShow, skipHeld > 0f ? 1f : 0f)) * end;
+            skipText.color = new Color(0.75f, 0.82f, 0.9f, 0.85f * showA);
+            sbRt.sizeDelta = new Vector2(300f * Mathf.Clamp01(skipHeld / CreditsSkipHold), 3f);
+            skipImg.enabled = skipHeld > 0f;
+            if (skipHeld >= CreditsSkipHold) { GameLog.Write("크레딧 건너뜀 (길게 누름)"); break; }
             yield return null;
         }
         Destroy(canvasGo);

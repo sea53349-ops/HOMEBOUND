@@ -242,7 +242,7 @@ public partial class GameManager
     // 매 프레임 (강화 창이 보일 때만): 칸 높이·바탕·글자·비용·게이지
     void UpdateUpgradeRows(bool visible, bool textDue)
     {
-        if (!visible) { upPanelShown = false; return; }
+        if (!visible || UseNewUi) { upPanelShown = false; return; }   // 새 UI: 옛 강화 창은 띄우지 않는다 (키트 강화 창, HbMenus.cs)
         if (!upPanelShown) { upPanelShown = true; textDue = true; }   // 창이 막 열렸으면 글자를 바로 새로 쓴다
 
         int n = Balance.Upgrades.Length;
@@ -447,7 +447,7 @@ public partial class GameManager
 
     void UpdateFuelRowText()
     {
-        if (fuelRowLabel == null) return;
+        if (fuelRowLabel == null || UseNewUi) return;   // 새 UI: 연료 줄 글자는 꺼져 있다 (키트 HUD의 연료 칸이 대신한다, HbBridgeAccess.cs)
         bool full = fuelShown >= 99.5f;
         fuelRowLabel.text = state.Data.expedition > 1 ? "에너지" : "연료";
         fuelRowLabel.color = HudLabelColor;

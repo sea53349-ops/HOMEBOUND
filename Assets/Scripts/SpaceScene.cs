@@ -18,7 +18,7 @@ public partial class GameManager
             // 카메라 뒤쪽 위에서 앞(+Z, 목적지 행성 쪽)으로 비춘다: 다가오는 행성의 보이는 면이 밝다
             sun.color = earthReturn ? new Color(1f, 0.98f, 0.94f) : new Color(0.96f, 0.97f, 1f);
             sun.intensity = earthReturn ? 1.35f : 1.15f;
-            sun.transform.rotation = Quaternion.Euler(18f, -28f, 0f);
+            sun.transform.rotation = Quaternion.Euler(SpaceSunEuler);
         }
         RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
         if (earthReturn)

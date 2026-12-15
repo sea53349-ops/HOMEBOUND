@@ -12,7 +12,8 @@ public partial class GameManager
     // 새 UI 전체 스위치. 게임을 켜기 전에 정한다 (실행 중에 바꾸는 값이 아니다).
     //  true : 키트 HUD·알림·말풍선·타이틀 메뉴·이동 띠를 쓰고, 그것이 대신하는 옛 UI 조각을 끈다
     //  false: 다리를 만들지 않는다. 예전 UI만 보인다
-    public static bool UseNewUi = true;
+    // 상수로 고정했다: 실행 중에 바꾸는 곳이 없고, 옛 UI 경로가 섞여 켜지는 일을 컴파일 단계에서 막는다 (2026-12-15)
+    public const bool UseNewUi = true;
 
     internal static GameManager Hb;   // 다리가 읽는 게임 본체 (Awake에서 넣는다)
 
@@ -143,7 +144,7 @@ public partial class GameManager
         hbNovaLine = novaCur;
         // 남은 시간보다 조금 길게 잡아 둔다: 원본 타이머가 먼저 끝나 말풍선을 닫는다 (HideNova)
         float left = novaCur.Length / NovaCharsPerSec + novaHold - novaT;
-        HbDialogue.Say("NOVA", novaCur, null, Mathf.Max(1f, left + 1.5f));
+        HbDialogue.Say(novaSpeaker ?? "NOVA", novaCur, null, Mathf.Max(1f, left + 1.5f));
         // 앞 대사가 아직 떠 있으면(NovaSayNow로 바꿔 말할 때) 기다리지 않고 바로 이 대사로 넘긴다
         if (replace) { HbDialogue.Skip(); HbDialogue.Skip(); }
     }
@@ -205,6 +206,49 @@ public partial class GameManager
                                  && !settingsOpen && !HbSettings.IsVisible && slotMode == SlotMode.None;
 
     internal bool HbInTitle => inTitle;
+
+    // 화면을 덮는 창(모달)이 하나라도 떠 있는가. 다리의 ShowWhenNoModal이 이 값이 false가 될 때까지 다음 창을 미룬다.
+    // 갈림길·오프라인 보상·회차 기록·도전 과제(KitModalUp), 원본 보상·다음 탐사 창, 일시정지·설정·칸 선택, 강화 창·이동 목록
+    internal bool HbModalUp => forkOpen || rewardOpen || expeditionOpen || KitModalUp || paused || settingsOpen
+                               || HbSettings.IsVisible || HbPause.IsVisible || slotMode != SlotMode.None
+                               || upPanelOpen || travelPanelOpen || hbBuildShown;
+    internal bool HbBusyScene => traveling || endingFlight || openingPlaying;
+
+    // 기지·탐사선 앞에서 상호작용 키가 지금 하는 일 (Tutorial.cs UpdateInteractPrompt가 정한다). 없으면 null.
+    // 새 UI에서는 커서 옆 옛 안내 대신 키트의 아래 가운데 행동 안내로 띄운다 (HomeboundUiBridge.PushPrompts)
+    internal string HbInteractHint => hbInteractHint;
+    string hbInteractHint;
+
+    // ---------- 테마 색·숫자 표기 (화면마다 값을 직접 적지 않는다) ----------
+
+    // 리치 텍스트용 "#rrggbb". HbTheme 색을 그대로 쓴다
+    internal static string ThemeHex(Color c) => "#" + ColorUtility.ToHtmlStringRGB(c);
+    internal static string TcText => ThemeHex(HbTheme.Text);
+    internal static string TcDim => ThemeHex(HbTheme.TextDim);
+    internal static string TcMuted => ThemeHex(HbTheme.TextMuted);
+    internal static string TcGold => ThemeHex(HbTheme.Gold);
+    internal static string TcGood => ThemeHex(HbTheme.Good);
+    internal static string TcWarn => ThemeHex(HbTheme.Warn);
+    internal static string TcBad => ThemeHex(HbTheme.Danger);
+    internal static string TcAccent => ThemeHex(HbTheme.Accent);
+
+    // 화면에 적는 광물·비용 숫자. 1,000 이상은 모두 K/M/B… 로 줄여, 같은 줄에 "2,390"과 "2.5M"이 섞이지 않게 한다.
+    // 1만 이상은 Balance.Format과 같은 글자, 1천~1만은 같은 규칙으로 "2.39K"
+    internal static string HbNum(double v)
+    {
+        v = System.Math.Round(v);
+        double a = System.Math.Abs(v);
+        if (a >= 1000 && a < 10000) return (v / 1000).ToString("0.##") + "K";
+        return Balance.Format(v);
+    }
+
+    // 알림 종류를 부르는 쪽이 정한다 (문구 낱말로 짐작하지 않는다). caption이 없으면 종류의 기본 제목(알림·확인·보상)
+    void ShowFeedbackAs(string msg, HbToastKind kind, string caption = null)
+    {
+        if (!UseNewUi) { ShowFeedback(msg); return; }
+        feedbackTimer = 2.5f;   // 원본 ShowFeedback과 같다 (시추 알림이 이 값을 보고 차례를 기다린다)
+        HomeboundUiBridge.Feedback(msg, kind, caption);
+    }
     internal bool HbTutorialDone => state.Data.tutorialStep >= TutorialDone;   // 튜토리얼 카드를 모두 지났다 (Tutorial.cs)
     // 강화 창·이동 목록이 떠 있는가. 이때 생긴 큰 제목 배너(단계 완료·귀환 준비)는 창이 닫힌 뒤에 띄운다 (HomeboundUiBridge)
     internal bool HbPanelUp => upPanelOpen || travelPanelOpen;
@@ -277,7 +321,8 @@ public partial class GameManager
         {
             title = runTag + "모든 행성 탐사기지 완성";
             // 귀환 조건(용암 결정 채굴)을 다 채웠다: 지구로 출발하라는 한 줄
-            rows.Add(HbGoalOf("지구 귀환 준비 완료", 1, 1, "5 키로 출발"));
+            // 실제 흐름: 탐사선 앞에서 상호작용 키로 행성 목록을 열고 5 (GameManager EndingKeyNumber)
+            rows.Add(HbGoalOf("지구 귀환 준비 완료", 1, 1, "탐사선 앞 " + KeyLabel(KeyInteract, "F") + " → 5"));
         }
         else
         {

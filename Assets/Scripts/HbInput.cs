@@ -96,7 +96,7 @@ public partial class GameManager
         HbInteractKeycap();
         HomeboundUiBridge.OnKeysChanged();   // 상황별 안내와 오른쪽 아래 조작 요약
         // 로딩 화면의 팁: 처음 한 줄은 키 목록을 읽기 전에 적혔다. 바꾼 키 이름으로 다시 적는다
-        if (loadingTip != null) loadingTip.text = "<color=#5fe6ff><b>NOVA</b></color>  " + HbLoadingTip(loadingTipIdx);
+        if (loadingTip != null) loadingTip.text = LoadingTipLine(loadingTipIdx);
     }
 
     // 로딩 화면의 노바 팁 (TitleScreen.cs LoadingTips). 키 이름이 든 팁은 바꾼 키로 적고, 새 강화 창에 없는 '클릭'은 뺀다
@@ -106,7 +106,8 @@ public partial class GameManager
         if (!UseNewUi || !hbKeysReady) return LoadingTips[i];
         switch (i)
         {
-            case 0: return KeyLabel(KeyScan, "E") + " 스캔으로 숨어 있는 광물을 찾아요. 찾은 광물은 계속 보여요.";
+            // 크리스탈 행성(2회차부터)은 찾은 광물이 잠깐만 보이고(CrystalRule.cs), 다시 자란 매장지는 스캔해야 다시 보인다(Prestige.cs)
+            case 0: return KeyLabel(KeyScan, "E") + " 스캔으로 숨은 광물을 찾아요. 찾은 광물은 계속 보이지만, 크리스탈 행성에선 잠깐만 보여요. 다시 자란 매장지는 다시 스캔해요.";
             case 1: return "'광역 채굴'을 강화하면 " + KeyWith(KeyArea, "R", "로", "로") + " 주변 광물을 한꺼번에 캘 수 있어요.";
             case 2: return "화물칸이 차면 기지로 돌아가 " + KeyWith(KeyInteract, "F", "로", "로") + " 제출해요. 드론이 있으면 밖에서도 돼요.";
             case 3: return "강화 창은 방향키나 마우스 휠로 고르고, Enter로 강화해요.";
@@ -164,9 +165,9 @@ public partial class GameManager
 
             new HbKeyHint(KeyLabel(KeyArea, "R"), "광역 채굴"),
             new HbKeyHint(f, "기지: 제출 · 강화 창"),
-            new HbKeyHint(f, "탐사선 앞: 행성 이동"),
+            new HbKeyHint(f, "탐사선 앞: 행성 목록"),
             new HbKeyHint(f, "기지 밖: 드론 호출"),
-            new HbKeyHint("1~4 · 5", "행성 · 지구 귀환"),
+            new HbKeyHint("1~4 · 5", "행성 목록에서 행성 · 지구"),   // 숫자는 탐사선 앞에서 상호작용 키로 연 목록에서만 쓴다
 
             new HbKeyHint(KeyLabel(KeyBuild, "B"), "기지 건설"),
             new HbKeyHint(KeyLabel(KeyInv, "I"), "인벤토리"),
@@ -203,7 +204,8 @@ public partial class GameManager
     string HbBasePromptText()
     {
         // 새 UI의 강화 창은 마우스로 누르지 않는다 (↑↓·휠로 고르고 Enter)
-        return UseNewUi ? "<b>제출 · 강화 창 열기</b>\n<size=17><color=#9fb4c8>화물을 창고에 넣고 Enter로 강화</color></size>" : BasePromptText;
+        // 새 UI에서는 이 커서 옆 안내를 띄우지 않는다 (키트의 아래 가운데 행동 안내가 대신한다, Tutorial.cs UpdateInteractPrompt)
+        return UseNewUi ? "<b>제출 · 강화 창 열기</b>\n<size=24><color=" + TcDim + ">화물을 창고에 넣고 Enter로 강화</color></size>" : BasePromptText;
     }
 
     // 튜토리얼 카드 글 (예전 UI: TutorialTexts 그대로)
@@ -214,7 +216,7 @@ public partial class GameManager
         {
             case 0:
                 string move = MoveKeysLabel();
-                return "<b>" + move + "</b>" + (move == "WASD" ? "로" : " 키로") + " 탐사선을 움직이고, " + KeyBold(KeyJump, "Space", "로", "로") + " 뛰어 보세요.";
+                return "<b>" + move + "</b>" + (move == "WASD" ? "로" : " 키로") + " 걸어 보고, " + KeyBold(KeyJump, "Space", "로", "로") + " 뛰어 보세요.";
             case 1: return KeyBold(KeyScan, "E", "를", "를") + " 누르면 주변의 광물 매장지가 드러납니다.";
             case 2: return "광물 가까이 가서 " + KeyBold(KeyMine, "좌클릭", "을", "를") + " 누르고 있으면 캐져요. 캔 광석은 화물칸에 쌓입니다.";
             case 3: return "행성 중앙(착륙 지점)에서 " + KeyBold(KeyBuild, "B", "를", "를") + " 누르세요. 같은 행성 광석 5개가 필요합니다.";
@@ -234,7 +236,7 @@ public partial class GameManager
         {
             case 0:
                 string move = MoveKeysLabel();
-                return "먼저 몸부터 풀어 볼까요? " + move + (move == "WASD" ? "로" : " 키로") + " 저를 움직여 보세요. 방향은 당신이 정하는 거예요.";
+                return "먼저 몸부터 풀어 볼까요? " + move + (move == "WASD" ? "로" : " 키로") + " 걸어 보세요. 방향은 당신이 정하는 거예요.";
             case 1: return "지도는 대충이에요. 정확한 자리는 스캔해야 보여요. " + KeyWith(KeyScan, "E", "를", "를") + " 누르면 펄스가 퍼지면서 매장지가 드러나요.";
             case 2: return "지도대로 있네요. 누가 보냈든 우리 은인이에요. 광물 가까이 가서 " + KeyWith(KeyMine, "좌클릭", "을", "를") + " 누르고 있으면 캐요. 캔 건 화물칸에 쌓여요.";
             case 3: return "화물칸에 광석 다섯 개가 모이면 행성 중앙, 착륙 지점에서 " + KeyWith(KeyBuild, "B", "", "") + ". 거기에 기지를 세워요.";

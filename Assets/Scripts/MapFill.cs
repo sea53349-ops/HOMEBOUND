@@ -4,6 +4,8 @@ using UnityEngine;
 // 맵 빈 공간 채우기 (레벨 디자인 제안 1·3·4번)
 //  - 지평선 실루엣: 맵 밖 둘레에 큰 바위산을 둘러서 세계가 이어진 느낌을 준다 (걸을 수 없음, 장애물 아님)
 //  - 랜드마크 2종: 탐사선 잔해·신호 탑을 행성마다 한 개씩 놓아 탐험 목표가 된다 (장애물)
+//  - 행성 고유 랜드마크: landmark_<행성>_1.glb (암석 아치·얼음 아치·쪼개진 정동석·현무암 기둥, VARCO 3D) 하나씩
+//  - 지평선 바위산·잔해·신호탑은 한 모델을 모든 행성이 같이 쓰므로, 행성 색을 곱해 물들인다 (재질 복제 없이 MaterialPropertyBlock)
 //  - 지형 능선은 GameManager.Bumps에서 처리한다
 // 모델 파일이 없으면 그 요소만 건너뛴다.
 public partial class GameManager
@@ -15,12 +17,62 @@ public partial class GameManager
     GameObject horizonTemplate;
     GameObject wreckTemplate;
     GameObject towerTemplate;
+    readonly GameObject[] landmarkTemplates = new GameObject[4];
+    static readonly string[] PlanetKey = { "rock", "ice", "crystal", "lava" };
+    // 행성 고유 랜드마크 크기(가장 긴 변, m)와 놓을 각도(튜토리얼 소품 HeroAngle 기준)·반경(맵 반경 배율)
+    static readonly float[] LandmarkSize = { 16f, 15f, 11f, 17f };
+    static readonly float[] LandmarkAngle = { 175f, -160f, 160f, 185f };
+    static readonly float[] LandmarkRadius = { 0.68f, 0.62f, 0.6f, 0.66f };
+
+    // 행성별 물들이기 색 (재질 색에 곱한다). 지평선: 행성 지면·하늘 톤 / 인공물(잔해·신호탑): 절반만 섞어 금속 느낌은 남긴다
+    //  암석: 푸른 회색 (키아트 톤), 얼음: 옅은 하늘색, 크리스탈: 어두운 보라 (흰 첨탑이 튀던 문제), 용암: 검붉은 현무암
+    static readonly Color[] HorizonTint = { new Color(0.56f, 0.6f, 0.68f), new Color(0.78f, 0.9f, 1.05f), new Color(0.46f, 0.36f, 0.62f), new Color(0.36f, 0.24f, 0.21f) };
 
     async System.Threading.Tasks.Task LoadMapFillAssets()
     {
         horizonTemplate = await LoadGlbTemplate(HorizonModel, 22f);
         wreckTemplate = await LoadGlbTemplate(WreckModel, 6f);
         towerTemplate = await LoadGlbTemplate(TowerModel, 9f);
+        // 행성 고유 랜드마크: 없으면 그 행성만 건너뛴다 (로딩 진행률 수에는 넣지 않는다)
+        for (int i = 0; i < landmarkTemplates.Length; i++)
+            landmarkTemplates[i] = await LoadGlbTemplateRaw("Models/landmark_" + PlanetKey[i] + "_1.glb", LandmarkSize[i]);
+    }
+
+    // 재질을 복제하지 않고 렌더러마다 색만 곱한다 (Standard: _Color, glTFast: baseColorFactor).
+    // 템플릿 재질은 모든 행성이 같이 쓰므로 직접 바꾸면 안 된다
+    static MaterialPropertyBlock tintMpb;
+    static void TintRenderers(GameObject go, Color tint)
+    {
+        if (tintMpb == null) tintMpb = new MaterialPropertyBlock();
+        foreach (var r in go.GetComponentsInChildren<Renderer>())
+        {
+            var mats = r.sharedMaterials;
+            for (int i = 0; i < mats.Length; i++)
+            {
+                var m = mats[i];
+                if (m == null) continue;
+                tintMpb.Clear();
+                if (m.HasProperty("baseColorFactor")) tintMpb.SetColor("baseColorFactor", m.GetColor("baseColorFactor") * tint);
+                if (m.HasProperty("_Color")) tintMpb.SetColor("_Color", m.GetColor("_Color") * tint);
+                if (m.HasProperty("_BaseColor")) tintMpb.SetColor("_BaseColor", m.GetColor("_BaseColor") * tint);
+                r.SetPropertyBlock(tintMpb, i);
+            }
+        }
+    }
+
+    // 발밑에서 가장 낮은 땅에 맞춰 놓는다: 맵 가장자리 언덕 경사에 놓인 큰 바위산·첨탑이 낮은 쪽에서 떠 보이지 않게
+    void PlaceOnLowestGround(GameObject go, float x, float z, float sink)
+    {
+        go.transform.position = new Vector3(x, SurfaceY(x, z), z);
+        var rs = go.GetComponentsInChildren<Renderer>();
+        if (rs.Length == 0) return;
+        Bounds b = rs[0].bounds;
+        foreach (var r in rs) b.Encapsulate(r.bounds);
+        float low = float.MaxValue;
+        for (int i = -2; i <= 2; i++)
+            for (int j = -2; j <= 2; j++)
+                low = Mathf.Min(low, SurfaceY(x + i * b.extents.x * 0.45f, z + j * b.extents.z * 0.45f));
+        go.transform.position += new Vector3(x - b.center.x, low + sink - b.min.y, z - b.center.z);
     }
 
     // 지평선 실루엣과 랜드마크를 놓는다. 전용 난수를 써서 기존 바위·광물 배치는 그대로 둔다.
@@ -43,14 +95,21 @@ public partial class GameManager
                 float s = 0.8f + (float)rng.NextDouble() * 0.6f;
                 go.transform.localScale = horizonTemplate.transform.localScale * s;
                 go.transform.rotation = Quaternion.Euler(0, (float)(rng.NextDouble() * 360.0), 0);
-                PlaceBottomOnGround(go, x, z, SinkDepth);
+                PlaceOnLowestGround(go, x, z, SinkDepth);
+                TintRenderers(go, HorizonTint[Mathf.Clamp(p, 0, 3)]);
             }
         }
 
         // 랜드마크: 착륙 지점(0°)과 튜토리얼 소품(HeroAngle)을 피해 다른 각도에 놓는다
         float heroA = HeroAngle[p];
-        SpawnPoi(wreckTemplate, heroA + 75f, def.half * 0.55f, 0.9f);
-        SpawnPoi(towerTemplate, heroA - 95f, def.half * 0.42f, 1f);
+        Color manTint = Color.Lerp(Color.white, HorizonTint[Mathf.Clamp(p, 0, 3)], 0.5f);
+        var wreck = SpawnPoi(wreckTemplate, heroA + 75f, def.half * 0.55f, 0.9f, 2f);
+        if (wreck != null) TintRenderers(wreck, manTint);
+        var tower = SpawnPoi(towerTemplate, heroA - 95f, def.half * 0.42f, 1f, 2f);
+        if (tower != null) TintRenderers(tower, manTint);
+        // 행성 고유 랜드마크 (모델 자체가 행성 색이라 물들이지 않는다)
+        if (p >= 0 && p < landmarkTemplates.Length)
+            SpawnPoi(landmarkTemplates[p], heroA + LandmarkAngle[p], def.half * LandmarkRadius[p], 1f, LandmarkSize[p] * 0.4f);
 
         // 기지 주변 잔돌: 기지 밖 빈 바닥에 작은 바위를 드문드문 흩는다 (충돌 없음)
         SpawnBasePebbles(p);
@@ -145,18 +204,21 @@ public partial class GameManager
         go.transform.localScale = new Vector3(worldRadius * 2f / Mathf.Max(0.0001f, Mathf.Abs(ls.x)), worldRadius * 2f / Mathf.Max(0.0001f, Mathf.Abs(ls.y)), 1f);
     }
 
-    void SpawnPoi(GameObject t, float angleDeg, float radius, float scale)
+    // 장애물·기지와 겹치지 않는 자리를 6번(바깥으로 3m씩) 찾는다. 끝내 못 찾으면 놓지 않는다 (예전엔 마지막 자리에 겹쳐 놓았다)
+    GameObject SpawnPoi(GameObject t, float angleDeg, float radius, float scale, float clearR = 0f)
     {
-        if (t == null) return;
+        if (t == null) return null;
         float a = angleDeg * Mathf.Deg2Rad;
         Vector3 pos = Vector3.zero;
-        for (int k = 0; k < 6; k++)
+        bool found = false;
+        for (int k = 0; k < 6 && !found; k++)
         {
             float r = radius + k * 3f;
             float x = Mathf.Cos(a) * r, z = Mathf.Sin(a) * r;
             pos = new Vector3(x, SurfaceY(x, z), z);
-            if (ClearOfObstacles(pos) && r > BaseMaxR(planetIndex) + 10f) break;
+            found = r - clearR > BaseMaxR(planetIndex) + 10f && PoiAreaClear(pos, clearR);
         }
+        if (!found) return null;
         var go = Instantiate(t);
         go.SetActive(true);
         go.transform.SetParent(planetRoot, false);
@@ -164,5 +226,19 @@ public partial class GameManager
         go.transform.rotation = Quaternion.Euler(0, angleDeg + 180f, 0);
         PlaceBottomOnGround(go, pos.x, pos.z, SinkDepth);
         AddObstacle(go);
+        return go;
+    }
+
+    // 중심과 둘레 8곳(반경 clearR)이 모두 비었는지: 큰 랜드마크가 바위·장식과 겹치지 않게
+    bool PoiAreaClear(Vector3 c, float clearR)
+    {
+        if (!ClearOfObstacles(c)) return false;
+        if (clearR <= 0f) return true;
+        for (int i = 0; i < 8; i++)
+        {
+            float a = i * Mathf.PI * 0.25f;
+            if (!ClearOfObstacles(c + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * clearR)) return false;
+        }
+        return true;
     }
 }

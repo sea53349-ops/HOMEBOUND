@@ -47,8 +47,17 @@ public partial class GameManager
     // 낮음·보통은 점 조명(광물 빛·번개·용암 분출구·크리스탈 도깨비불 등)을 픽셀 단위로 그리는 수를 줄인다.
     // 땅이 한 덩어리 메시라 점 조명 하나마다 땅 전체를 한 번 더 그린다. 낮음은 부드러운 입자(깊이 텍스처를 한 번 더 그린다)와 MSAA도 끈다.
     // 높음(기본값)은 줄이지 않는다
+    // 지금 그래픽 품질 (0 낮음, 1 보통, 2 높음). 환경 효과(잔돌·대기 파티클·크리스탈 빛 점광원 등)가 생성할 때 읽는다.
+    // 바꾼 값은 다음 행성 진입부터 적용된다
+    static int gfxQualityNow = QualityDefault;
+    public static int GfxQuality() => gfxQualityNow;
+
+    // 품질별 배율: 낮음 = low, 보통 = mid, 높음 = 1
+    public static float GfxScale(float low, float mid) => gfxQualityNow <= 0 ? low : gfxQualityNow == 1 ? mid : 1f;
+
     void ApplyQuality()
     {
+        gfxQualityNow = Mathf.Clamp(optQuality, 0, QualityNames.Length - 1);
         if (qualityDefPixelLights < 0)
         {
             qualityDefPixelLights = QualitySettings.pixelLightCount;

@@ -109,7 +109,7 @@ namespace HbUiKit
         static Transform[] dust;
         static Material[] dustMat;
         static float[] dustSeed;
-        static readonly System.Collections.Generic.List<Material> glowMats = new System.Collections.Generic.List<Material>();
+        static readonly System.Collections.Generic.List<Material> glowMats = new System.Collections.Generic.List<Material>();   // 이 장면이 만든 재질 (빛 번짐 + 대신할 도형). Teardown이 지운다
         static float launch = 1f, launchTime, shipHalfHeight, launchPlanetY;
         static bool launching, launchLook;
         static readonly System.Random rng = new System.Random(11);
@@ -495,6 +495,7 @@ namespace HbUiKit
             if (tex != null) mat.mainTexture = tex.texture;
             else mat.color = PlanetTints[index];
             if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", 0.08f);
+            glowMats.Add(mat);   // 대신할 도형의 재질도 장면을 닫을 때(Teardown) 함께 지운다
             go.GetComponent<MeshRenderer>().sharedMaterial = mat;
         }
 
@@ -504,6 +505,7 @@ namespace HbUiKit
             var white = new Material(sh) { color = new Color(0.93f, 0.95f, 0.97f) };
             var teal = new Material(sh) { color = new Color(0.10f, 0.62f, 0.66f) };
             var dark = new Material(sh) { color = new Color(0.10f, 0.12f, 0.16f) };
+            glowMats.Add(white); glowMats.Add(teal); glowMats.Add(dark);   // 장면을 닫을 때(Teardown) 함께 지운다
             Part(fit, PrimitiveType.Capsule, new Vector3(0f, 0f, 0f), new Vector3(90f, 0f, 0f), new Vector3(1f, 1.2f, 1f), white);
             Part(fit, PrimitiveType.Capsule, new Vector3(0f, -0.22f, -0.05f), new Vector3(90f, 0f, 0f), new Vector3(1.02f, 1.05f, 0.7f), teal);
             Part(fit, PrimitiveType.Cylinder, new Vector3(-0.62f, -0.1f, -0.85f), new Vector3(90f, 0f, 0f), new Vector3(0.42f, 0.4f, 0.42f), dark);

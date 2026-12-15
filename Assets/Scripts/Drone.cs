@@ -7,8 +7,8 @@ using UnityEngine;
 // 가슴 앞에서 작게 나타나 떠올라 기지로 가고, 돌아올 때는 매 프레임 지금 캐릭터의 몸(가슴 앞)을 향해 날아와
 // 작아지며 몸으로 들어간다. 나는 동안 아래로 뿜는 추진 불티 · 꼬리 빛줄기 · 배 밑 빛 번짐이 보이고,
 // 출발·기지 도착·귀환 순간에 빛이 번쩍인다.
-// 재해가 이어지는 동안(경고 뒤 진행 단계)에는 드론이 뜨지 못한다:
-// 경고 10초 안에 미리 보내 두거나, 기지로 돌아가거나, 피해 가며 버텨야 한다. 이미 날고 있는 드론은 그대로 간다.
+// 재해 경고가 뜬 순간부터 끝날 때까지 드론이 뜨지 못한다 (경고를 보고 F 한 번으로 피해를 0으로 만들던 것을 막는다):
+// 화물이 쌓이면 경고 전에 미리 보내 두거나, 기지로 돌아가거나, 피해 가며 버텨야 한다. 이미 날고 있는 드론은 그대로 간다.
 public partial class GameManager
 {
     GameObject droneTemplate;     // 드론 모델 (scout_drone.glb, 가장 긴 변 2.5m)
@@ -161,7 +161,7 @@ public partial class GameManager
         if (!state.HasDrone) why = "탐사기지 근처에서 " + KeyWith(KeyInteract, "F", "로", "로") + " 제출할 수 있습니다 (드론을 강화하면 어디서나 " + KeyWith(KeyInteract, "F", "로", "로") + " 화물을 보낼 수 있습니다)";
         else if (!state.IsBaseBuilt(planetIndex)) why = "이 행성엔 기지가 없어 드론을 보낼 수 없습니다";
         else if (droneBusy) why = "드론이 화물을 나르는 중입니다";
-        else if (HazardActive) why = DroneGroundedNote();
+        else if (DroneGrounded) why = DroneGroundedNote();
         else if (droneTimer > 0f) why = "드론 준비 중: " + Mathf.CeilToInt(droneTimer) + "초";
         else if (state.CargoTotal <= 0) why = "드론으로 보낼 화물이 없습니다";
         if (why != null)
@@ -179,27 +179,25 @@ public partial class GameManager
     {
         if (!DroneCanUse()) return "";
         if (droneBusy) return "   <color=#8a93a0>드론 운반 중</color>";
-        if (HazardActive) return "   <color=#ff8a70>드론 대기 (" + Balance.HazardNames[HazardKind] + ")</color>";
+        if (DroneGrounded) return "   <color=#ff8a70>드론 대기 (" + Balance.HazardNames[HazardKind] + ")</color>";
         if (droneTimer > 0f) return "   <color=#8a93a0>드론 " + Mathf.CeilToInt(droneTimer) + "초</color>";
         return "   <color=#ffd76a>" + KeyLabel(KeyInteract, "F") + "</color> 드론";   // 키 글자는 다른 안내와 같은 금색
     }
 
-    // 재해 중 드론을 부르면: "유성우 중에는 드론이 뜨지 못합니다 (14초 남음) · 기지로 돌아가 F로 제출하세요"
+    // 재해 경고·진행 중 드론을 부르면: "유성우 동안 드론이 뜨지 못합니다 (24초 남음) · 기지로 돌아가 F로 제출하세요"
     string DroneGroundedNote()
     {
-        int sec = Mathf.CeilToInt(Mathf.Max(0f, hazardT));
-        return Balance.HazardNames[HazardKind] + " 중에는 드론이 뜨지 못합니다" + (sec > 0 ? " (" + sec + "초 남음)" : "")
+        int sec = Mathf.CeilToInt(HazardLeftTotal);
+        return Balance.HazardNames[HazardKind] + " 동안 드론이 뜨지 못합니다" + (sec > 0 ? " (" + sec + "초 남음)" : "")
                + "  ·  기지로 돌아가 " + KeyWith(KeyInteract, "F", "로", "로") + " 제출하세요";
     }
 
-    // 재해 경고가 뜬 순간 (Hazard.cs): 드론을 보낼 수 있고 화물이 있으면, 지금 보내 두라고 알린다
+    // 이미 겪은 재해의 경고가 뜬 순간 (Hazard.cs, 처음 만난 재해에는 부르지 않는다):
+    // 드론이 묶였고, 다음에는 경고 전에 미리 보내 두라고 짧게 알린다 (화물이 화물칸의 1/3 이상일 때만)
     void DroneHazardWarn()
     {
-        if (!DroneCanUse() || droneBusy || state.CargoTotal <= 0) return;
-        string key = KeyWith(KeyInteract, "F", "로", "로");
-        ShowFeedback(droneTimer <= 0f
-            ? "재해가 시작되면 드론이 뜨지 못합니다. 화물을 지키려면 지금 " + key + " 보내 두세요"
-            : "재해가 시작되면 드론이 뜨지 못합니다. 드론 준비까지 " + Mathf.CeilToInt(droneTimer) + "초");
+        if (!DroneCanUse() || droneBusy || state.CargoTotal < state.CargoCap / 3.0) return;
+        ShowFeedback("재해가 끝날 때까지 드론이 묶였습니다  ·  화물이 쌓이면 경고 전에 미리 보내 두세요");
     }
 
     // 화물을 전부 싣는다
