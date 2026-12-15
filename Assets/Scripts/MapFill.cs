@@ -36,6 +36,7 @@ public partial class GameManager
         // 행성 고유 랜드마크: 없으면 그 행성만 건너뛴다 (로딩 진행률 수에는 넣지 않는다)
         for (int i = 0; i < landmarkTemplates.Length; i++)
             landmarkTemplates[i] = await LoadGlbTemplateRaw("Models/landmark_" + PlanetKey[i] + "_1.glb", LandmarkSize[i]);
+        await LoadHarmonyRelicAssets();   // 하모니 호 잔해 (HarmonyLogs.cs)
     }
 
     // 재질을 복제하지 않고 렌더러마다 색만 곱한다 (Standard: _Color, glTFast: baseColorFactor).
@@ -114,6 +115,8 @@ public partial class GameManager
             if (landmarkTemplates[p] == null) GameLog.Write("[맵] 랜드마크 모델 없음: landmark_" + PlanetKey[p] + "_1.glb");
             else SpawnPoi(landmarkTemplates[p], heroA + LandmarkAngle[p], def.half * LandmarkRadius[p], 1f, LandmarkSize[p] * 0.45f, true, true, "랜드마크");   // 비움 반경 = 모델 크기 45% (예전 40%)
         }
+        // 하모니 호 잔해: 행성마다 하나. 스캔하면 신호가 잡히고 가까이 가서 조사하면 기록 조각 (HarmonyLogs.cs)
+        SpawnHarmonyRelic(def, p);
 
         // 기지 주변 잔돌: 기지 밖 빈 바닥에 작은 바위를 드문드문 흩는다 (충돌 없음)
         SpawnBasePebbles(p);

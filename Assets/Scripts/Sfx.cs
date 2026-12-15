@@ -86,7 +86,7 @@ public static class Sfx
         for (int i = 0; i < 16; i++) { spotClips[i] = null; spotTried[i] = false; stepClips[i] = null; stepTried[i] = false; }
         hum = null; humGain = 0f; stepLast = -1; harvestClips = null;
         loggedErrors.Clear();
-        score = null; scoreClip = null; scoreFile = scoreWant = null; scoreLoading = false; scoreGain = scoreTarget = 0f; scoreLoop = false;
+        score = null; scoreClip = null; scoreFile = scoreWant = null; scoreLoading = false; scoreGain = scoreTarget = 0f; scoreLoop = false; scoreJumpAge = 99f;
         loopSrc = null; loopId = null; loopGain = loopTarget = 0f; loopVol = 1f;
     }
 
@@ -465,8 +465,10 @@ public static class Sfx
 
     // ---------------- 장면 음악: 엔딩 곡·미지의 행성 앰비언스 ----------------
     // 행성 배경음악(MusicFor)과 따로 도는 소스 하나. StreamingAssets/Audio/music/{file}.mp3 를 읽어 튼다.
-    //  - ending.mp3 (약 3분 7초): 지구 도착(Travel.cs)부터 크레딧(UnknownPlanet.cs)까지. 타이틀로 가면 줄어든다(TitleMusic.cs)
-    //  - unknown_amb.mp3 (약 3분 18초, 반복): 미지의 행성 무대 (UnknownPlanet.cs)
+    //  - ending.mp3 (약 3분 7초): 미지의 행성 착륙(UnknownPlanet.cs)부터 탑·잔해·지구 귀환(Travel.cs)·노바 마지막 대사·크레딧까지
+    //    한 소스에서 끊기지 않고 이어진다 (중간에 크기만 ScoreTo/PlayScore로 바꾼다). 곡 끝까지 가지 않고 숨 고르는 자리에서
+    //    앞쪽 숨 자리로 돌아가 반복한다 (EndingLoopEnd → EndingLoopStart). 타이틀로 가면 숨 자리에 맞춰 줄어든다(TitleMusic.cs)
+    //  - unknown_amb.mp3: 예전 미지의 행성 앰비언스. 지금은 쓰지 않는다 (파일은 남겨 둔다)
     // 다른 곡을 부르면 지금 곡을 ScoreSwapFade초에 줄인 뒤 바꾼다. 다 줄어 멈추면 곡을 메모리에서 내린다
     const float ScoreSwapFade = 1.2f;
     static float ScoreLevel(string file)
@@ -474,7 +476,7 @@ public static class Sfx
         switch (file)
         {
             case "ending": return 0.34f;        // 행성 음악(0.16)보다 크게: 이 곡이 장면의 주인공이다
-            case "unknown_amb": return 0.30f;   // 걷는 동안 깔리는 소리 (노바 대사·발걸음 아래)
+            case "unknown_amb": return 0.30f;   // (지금은 쓰지 않는다)
         }
         return 0.3f;
     }
@@ -483,6 +485,17 @@ public static class Sfx
     static string scoreFile, scoreWant;   // 지금 소스에 걸린 곡 / 틀어야 할 곡 (null이면 끈다)
     static bool scoreLoading, scoreLoop;
     static float scoreGain, scoreTarget, scoreFadeIn = 3f, scoreFadeOut = 2f;
+    // 엔딩 곡 반복: EndingLoopEnd초(숨 자리 177초, -30.7dB)에 닿으면 EndingLoopStart초(숨 자리 28.5초, -31.7dB)로 돌아간다.
+    // 둘 다 곡이 가장 조용한 골짜기라 이음이 들리지 않게 하려는 것이고, 넘어가는 순간만 ScoreLoopDip초 동안 살짝 낮췄다 올린다(딸깍 소리 방지).
+    // 곡을 바꾸면 Tools/sound_levels.py로 숨 자리를 다시 재고 TitleMusic.cs EndingMusicBreaths와 함께 고친다 (Docs/사운드_크기표.md)
+    public static float EndingLoopStart = 28.5f, EndingLoopEnd = 177f;
+    public static float ScoreLoopDip = 0.25f, ScoreLoopDipLevel = 0.35f;
+    static float scoreJumpAge = 99f;   // 마지막으로 반복 지점을 넘어간 뒤 흐른 시간
+    static bool ScoreLoopRegion(string file, out float from, out float to)
+    {
+        from = EndingLoopEnd; to = EndingLoopStart;
+        return file == "ending" && EndingLoopEnd > EndingLoopStart + 5f;
+    }
 
     // 장면 음악을 튼다 (이미 같은 곡이면 크기만 바꾼다). level01: 이 곡 기본 크기에 곱하는 값
     public static void PlayScore(string file, float level01 = 1f, float fadeIn = 3f, bool loop = false)
@@ -583,8 +596,23 @@ public static class Sfx
             scoreGain = Mathf.MoveTowards(scoreGain, scoreTarget, dt / rate);
             score.loop = scoreLoop;
         }
+        // 반복 구간: 끝 숨 자리에 닿으면 앞 숨 자리로 넘어간다 (AudioSource.loop는 곡 맨 끝 → 맨 앞이라 쓰지 않는다)
+        float dip = 1f;
+        scoreJumpAge += dt;
+        if (scoreFile != null && score.isPlaying && ScoreLoopRegion(scoreFile, out float jumpAt, out float jumpTo))
+        {
+            float tm = score.time;
+            if (tm >= jumpAt)
+            {
+                score.time = jumpTo;
+                scoreJumpAge = 0f;
+                GameLog.Write("[Sfx] 엔딩 곡 반복: " + jumpAt.ToString("0.#") + "초 → " + jumpTo.ToString("0.#") + "초");
+            }
+            else if (tm > jumpAt - ScoreLoopDip) dip = Mathf.Lerp(1f, ScoreLoopDipLevel, (tm - (jumpAt - ScoreLoopDip)) / ScoreLoopDip);
+            if (scoreJumpAge < ScoreLoopDip * 2f) dip = Mathf.Min(dip, Mathf.Lerp(ScoreLoopDipLevel, 1f, scoreJumpAge / (ScoreLoopDip * 2f)));
+        }
         float g = Mathf.Sin(Mathf.Clamp01(scoreGain) * Mathf.PI * 0.5f);
-        score.volume = Mathf.Clamp01(g * ScoreLevel(scoreFile) * m * pauseMul);
+        score.volume = Mathf.Clamp01(g * dip * ScoreLevel(scoreFile) * m * pauseMul);
     }
 
     // ---------------- 계속 깔리는 효과음 하나 (예: 눈보라 바람 blizzard_wind) ----------------

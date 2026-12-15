@@ -33,17 +33,22 @@ public partial class GameManager
     const float UnknownGroundSize = 1600f;       // 지면 한 변 (m): 걷는 범위 끝에서도 안개 끝까지 땅이 이어지게
     static readonly Vector2 UnknownWalkCenter = new Vector2(0f, 140f);
     // 소리·마지막 탑 연출
-    const float UnknownAmbFadeIn = 4f, UnknownAmbFadeOut = 2.5f;   // 미지의 행성 앰비언스(unknown_amb.mp3)가 커지고 줄어드는 시간
+    // 음악: 미지의 행성에 착륙하는 순간 엔딩 곡(ending.mp3)이 시작해 크레딧까지 한 소스로 끊기지 않고 이어진다 (Sfx.cs 장면 음악).
+    // 걷는 시간이 길면 곡의 숨 자리(177초 → 28.5초)에서 반복한다. 무대가 끝나도 끄지 않는다 (지구 도착 Travel.cs가 크기만 0.6으로 바꾼다)
+    public static float UnknownMusicLevel = 0.7f;      // 무대 동안 엔딩 곡 크기 (곡 기본 크기에 곱한다. 노바·기록 대사와 발걸음 아래)
+    public static float UnknownMusicFadeIn = 4f;       // 착륙 때 엔딩 곡이 커지는 시간
     const float UnknownFinalFlashPeak = 0.42f, UnknownFinalFlashTime = 0.6f;   // 마지막 탑: 화면 번쩍임 (한 번, 짧게)
     const float UnknownFinalShake = 0.16f, UnknownFinalShakeTime = 1.1f;       // 마지막 탑: 흔들림 (화면 흔들림 설정을 따른다)
     const float UnknownFinalPopTime = 1.8f, UnknownFinalPopWidth = 14f;        // 마지막 탑: 빛 기둥이 크게 번졌다 가라앉는 시간·폭
     const float UnknownRevealDelay = 1.2f;                                     // 소리 정점(번쩍임) 뒤 잔해 위 빛 기둥이 서기까지 (번쩍임과 겹치지 않게)
     public static float UnknownFinalPeak = 2.55f;      // tower_final.wav의 정점 (파일 앞 1초를 잘라 3.55초 → 2.55초. 파일을 바꾸면 이 값도)
     public static float UnknownFinalChargeTop = 0.35f; // 정점 직전까지 빛 기둥이 차오르는 정도 (정점의 폭을 1로 볼 때)
-    public static float UnknownFinalDuck = 0.35f, UnknownFinalDuckHold = 0.9f, UnknownFinalDuckRelease = 1.6f;   // 정점에서 앰비언스를 잠깐 낮춘다 (크기 배율, 유지, 회복 초)
+    public static float UnknownFinalDuck = 0.35f, UnknownFinalDuckHold = 0.9f, UnknownFinalDuckRelease = 1.6f;   // 정점에서 엔딩 곡을 잠깐 낮춘다 (크기 배율, 유지, 회복 초)
     const float CreditsSkipHold = 1f;                                          // 크레딧 건너뛰기: 아무 키나 이만큼 누르고 있어야 한다
-    public static float CreditsMinDur = 24f, CreditsMaxDur = 40f;   // 크레딧 길이 (곡을 못 맞출 때 CreditsMinDur)
-    public static float CreditsFitMinDur = 18f;   // 곡의 숨 자리에 맞출 때는 이만큼까지 줄일 수 있다 (노바 대사가 길어 곡이 많이 흘렀을 때)
+    // 크레딧 길이: 감사 카드 두 장(약 14초)이 끝나 타이틀로 갈 때 엔딩 곡이 숨 고르는 자리에서 다 줄어들게 맞춘다 (CreditsFitToBreath).
+    // 곡은 미지의 행성부터 흘러 크레딧 시작 위치가 매번 다르므로, 반복 구간까지 따라가며 CreditsFitMinDur~CreditsMaxDur에 드는 첫 숨 자리를 고른다
+    public static float CreditsMinDur = 24f, CreditsMaxDur = 40f;   // 크레딧 길이 (숨 자리를 못 맞출 때 CreditsMinDur)
+    public static float CreditsFitMinDur = 18f;   // 숨 자리에 맞출 때는 이만큼까지 줄일 수 있다
     public static float CreditsBreathLead = 19f;  // 크레딧이 끝나고 숨 자리까지: 감사 카드 두 장 13.9초 + 타이틀로 줄어드는 약 5초
     const float CreditsMusicUp = 3f;                                           // 크레딧이 시작되면 엔딩 곡이 이 시간에 걸쳐 제 크기로
 
@@ -168,9 +173,8 @@ public partial class GameManager
             }
         }
 
-        // 정리: 어떤 경로로 끝나도 검은 화면 + 무대 제거 + 무대 소리 끄기
+        // 정리: 어떤 경로로 끝나도 검은 화면 + 무대 제거. 엔딩 곡은 끄지 않는다 (지구 귀환·크레딧까지 이어진다)
         if (fadeImage != null) fadeImage.color = Color.black;
-        Sfx.StopScore(UnknownAmbFadeOut, "unknown_amb");
         unknownShakeLeft = 0f;
         unknownFinalStartU = -1f;
         ClearUnknownStage();
@@ -197,7 +201,7 @@ public partial class GameManager
         cam.transform.rotation = rotFrom;
         StartCoroutine(Fade(1f, 0f, 2.2f));
         Sfx.Play("land", 0.8f);
-        Sfx.PlayScore("unknown_amb", 1f, UnknownAmbFadeIn, true);   // 미지의 행성 앰비언스 (걷는 내내 반복)
+        Sfx.PlayScore("ending", UnknownMusicLevel, UnknownMusicFadeIn, false);   // 엔딩 곡 시작: 여기서부터 크레딧까지 한 곡 (반복은 Sfx.cs)
         NovaSayNow("착륙 완료… 여기예요, 지도에 없는 그 행성.", 1.8f);
         for (float t = 0f; t < 5f; t += Time.deltaTime)
         {
@@ -433,8 +437,7 @@ public partial class GameManager
         }
         HideNova();
 
-        // 5) 하늘로: 신호 줄기 사이로 카메라가 떠오르며 검게 (앰비언스도 함께 줄어든다. 지구에 닿으면 엔딩 곡이 시작한다, Travel.cs)
-        Sfx.StopScore(UnknownAmbFadeOut, "unknown_amb");
+        // 5) 하늘로: 신호 줄기 사이로 카메라가 떠오르며 검게. 엔딩 곡은 그대로 이어진다 (지구 도착 때 Travel.cs가 크기만 낮춘다)
         Vector3 up0 = cam.transform.position;
         Sfx.Play("takeoff", 0.9f);
         var fade = StartCoroutine(Fade(0f, 1f, 2.6f));
@@ -518,7 +521,7 @@ public partial class GameManager
         return ct >= 0f ? ct : Time.unscaledTime - unknownFinalStartU;
     }
 
-    // 마지막 탑 소리의 정점: 번쩍임(옛 UI 포함) + 흔들림 + 앰비언스 덕킹
+    // 마지막 탑 소리의 정점: 번쩍임(옛 UI 포함) + 흔들림 + 엔딩 곡 덕킹 (Sfx.Duck은 장면 음악에도 걸린다)
     IEnumerator UnknownFinalPeakFx()
     {
         float guardU = Time.unscaledTime + UnknownFinalPeak + 2f;   // 시계가 멈춰도(소리 장치 문제) 무한히 기다리지 않게
@@ -1268,26 +1271,18 @@ public partial class GameManager
         sbRt.sizeDelta = new Vector2(0f, 3f);
         float skipHeld = 0f, skipShow = 5f;   // 처음 몇 초는 안내를 보여 준다
 
-        // 엔딩 곡: 지구 도착 때 작게 시작했다(Travel.cs). 크레딧과 함께 제 크기로 (안 틀어져 있으면 여기서 시작한다)
+        // 엔딩 곡: 미지의 행성 착륙 때 시작해 이어져 왔다. 크레딧과 함께 제 크기로 (안 틀어져 있으면 여기서 시작한다)
         Sfx.PlayScore("ending", 1f, CreditsMusicUp, false);
         var rt = t.rectTransform;
         rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0f);
         rt.pivot = new Vector2(0.5f, 1f);
         rt.sizeDelta = new Vector2(1400, 1500);
         GameLog.Write("크레딧 시작 (배경 " + slides.Count + "장)");
-        // 길이: 엔딩 곡 구조에 맞춘다. 크레딧(+감사 카드 두 장 약 14초)이 끝나 타이틀로 갈 때 곡이 숨 고르는 자리(TitleMusic.cs EndingMusicBreaths)에서
-        // 다 줄어들도록, 크레딧 길이가 CreditsFitMinDur~CreditsMaxDur에 드는 첫 숨 자리를 고른다. 못 고르면(곡이 없거나 읽기 전 포함) 기본 24초.
-        // 건너뛰면 TitleMusic.cs의 규칙(다음 숨 자리 또는 짧은 페이드)이 맡는다
+        // 길이: 엔딩 곡의 숨 자리에 맞춘다 (CreditsFitToBreath). 건너뛰면 TitleMusic.cs의 규칙(다음 숨 자리 또는 짧은 페이드)이 맡는다
         float songT = Sfx.ScoreTime("ending");
-        float Dur = CreditsMinDur, fitBreath = -1f;
-        if (songT >= 0f)
-            foreach (float b in EndingMusicBreaths)
-            {
-                float d = b - CreditsBreathLead - songT;
-                if (d >= CreditsFitMinDur && d <= CreditsMaxDur) { Dur = d; fitBreath = b; break; }
-            }
-        GameLog.Write("크레딧: 엔딩 곡 위치 " + (songT >= 0f ? songT.ToString("0.0") + "초" : "없음(곡 없음·읽는 중)") + ", 크레딧 " + Dur.ToString("0.0") + "초"
-            + (fitBreath >= 0f ? ", 맞춘 숨 자리 " + fitBreath.ToString("0.#") + "초" : ", 숨 자리 못 맞춤"));
+        float Dur = CreditsFitToBreath(songT, out float fitBreath);
+        GameLog.Write("크레딧 " + Dur.ToString("0.0") + "초 (엔딩 곡 " + (songT >= 0f ? songT.ToString("0.0") + "초" : "없음")
+            + (fitBreath >= 0f ? " → 숨 자리 " + fitBreath.ToString("0.#") + "초)" : ", 숨 자리 못 맞춤)"));
         const float Travel = 1080f + 1100f, Cross = 1.4f;
         float seg = slides.Count > 0 ? (Dur - 1.5f) / slides.Count : Dur;   // 한 장이 머무는 시간 (마지막 1.5초는 다 함께 어두워진다)
         var canvasRt = (RectTransform)canvasGo.transform;
@@ -1344,10 +1339,31 @@ public partial class GameManager
             skipText.color = new Color(0.75f, 0.82f, 0.9f, 0.85f * showA);
             sbRt.sizeDelta = new Vector2(300f * Mathf.Clamp01(skipHeld / CreditsSkipHold), 3f);
             skipImg.enabled = skipHeld > 0f;
-            if (skipHeld >= CreditsSkipHold) { GameLog.Write("크레딧 건너뜀 (길게 누름, 엔딩 곡 위치 " + Sfx.ScoreTime("ending").ToString("0.0") + "초)"); break; }
+            if (skipHeld >= CreditsSkipHold) { GameLog.Write("크레딧 건너뜀 (길게 누름)"); break; }
             yield return null;
         }
         Destroy(canvasGo);
+    }
+
+    // 곡 위치 songT에서 크레딧을 시작할 때 크레딧 길이와 맞춘 숨 자리(-1 = 못 맞춤).
+    // 곡은 EndingLoopEnd에서 EndingLoopStart로 돌아가므로(Sfx.cs) 반복 뒤의 숨 자리까지 앞으로 지나갈 순서대로 본다
+    static float CreditsFitToBreath(float songT, out float breath)
+    {
+        breath = -1f;
+        if (songT < 0f) return CreditsMinDur;
+        float ahead = 0f, pos = songT;   // ahead: 지금부터 pos(곡 위치)까지 흐를 시간
+        for (int lap = 0; lap < 3; lap++)
+        {
+            foreach (float b in EndingMusicBreaths)
+            {
+                if (b <= pos + 0.01f || b > Sfx.EndingLoopEnd + 0.01f) continue;
+                float d = ahead + (b - pos) - CreditsBreathLead;
+                if (d >= CreditsFitMinDur && d <= CreditsMaxDur) { breath = b; return d; }
+            }
+            ahead += Mathf.Max(0f, Sfx.EndingLoopEnd - pos);
+            pos = Sfx.EndingLoopStart;
+        }
+        return CreditsMinDur;
     }
 
     void ClearUnknownStage()

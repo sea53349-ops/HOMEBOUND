@@ -28,7 +28,7 @@ public partial class GameManager
         HbAchievements.Define(AchOneScan, "눈 감고도", "스캔 한 번에 광물 10곳을 새로 찾는다", 10);
         HbAchievements.Define(AchEvolveMax, "최종 강화", "기지·탐사선 강화를 Lv 9까지 올린다");
         HbAchievements.Define(AchSpeedrun, "20분", "한 번의 탐사를 " + (Balance.AchSpeedrunSeconds / 60) + "분 안에 끝낸다");
-        HbAchievements.Define(AchHarmony, "하모니 호의 기록", "하모니 호의 기록 조각을 모두 모은다", HarmonyLogCount);
+        DefineHarmonyAchievement();   // 조각을 하나도 찾기 전에는 이름을 ???로 (HarmonyLogs.cs)
         HbAchievements.Define(AchRuns, "다시, 또다시", "탐사를 5번 끝낸다", 5);
         // 무한 모드 (엔딩 뒤)
         HbAchievements.Define(AchFreeRuns, "끝없는 항로", "무한 모드 탐사를 3번 끝낸다", 3);

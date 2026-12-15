@@ -177,6 +177,73 @@ public static partial class AutoPlayBuild
             ok &= Check("도전 과제 보상: 최고 데이터의 " + (Balance.AchievementGainShare * 100) + "% (최소 " + Balance.AchievementStarDataMin + ")",
                 GameState.AchievementRewardOf(d) == Math.Round(50 * Balance.AchievementGainShare) && GameState.AchievementRewardOf(d0) == Balance.AchievementStarDataMin);
         }
+
+        // ---- 하모니 호 잔해: 스캔 전 조사 불가 → 스캔 → 조사하면 조각 하나 → 저장·불러오기, 옛 세이브 (HarmonyLogs.cs) ----
+        {
+            Func<SaveData, int, bool> catchSig = (sd, p) => (bool)NarrCall(null, "CatchHarmonySignalOf", sd, p);
+            Func<SaveData, int, int> investigate = (sd, p) => (int)NarrCall(null, "InvestigateHarmonyOf", sd, p);
+            Func<SaveData, int, bool> caught = (sd, p) => (bool)NarrCall(null, "HarmonySignalCaughtOf", sd, p);
+            Func<SaveData, bool> known = sd => (bool)NarrCall(null, "HarmonyNameKnownOf", sd);
+
+            var r1 = new GameState(); r1.ResetData();
+            ok &= Check("하모니 잔해: 첫 탐사에는 신호가 없음 (스캔해도 못 잡고 조사도 못 함)", !catchSig(r1.Data, 0) && investigate(r1.Data, 0) < 0 && r1.Data.harmonyLogs == 0);
+
+            var h = new GameState(); h.ResetData();
+            h.Data.expedition = 2;
+            ok &= Check("하모니 잔해: 스캔 전에는 조사 불가, 이름은 ???", investigate(h.Data, 1) < 0 && h.Data.harmonyLogs == 0 && !known(h.Data));
+            bool c1 = catchSig(h.Data, 1), c2 = catchSig(h.Data, 1);
+            ok &= Check("하모니 잔해: 스캔으로 신호를 한 번만 잡음", c1 && !c2 && caught(h.Data, 1) && !caught(h.Data, 0));
+            int idx = investigate(h.Data, 1);
+            int bits = 0; for (int i = 0; i < 8; i++) if ((h.Data.harmonyLogs & (1 << i)) != 0) bits++;
+            ok &= Check("하모니 잔해: 스캔 뒤 조사하면 조각 1개 (첫 조각), 이름이 밝혀짐", idx == 0 && bits == 1 && known(h.Data) && (h.Data.harmonyRunMask & (1 << 1)) != 0);
+            ok &= Check("하모니 잔해: 같은 회차에 같은 잔해는 다시 조사·스캔 불가", investigate(h.Data, 1) < 0 && !catchSig(h.Data, 1) && !caught(h.Data, 1));
+            ok &= Check("하모니 잔해: 다른 행성 잔해는 다음 조각", catchSig(h.Data, 3) && investigate(h.Data, 3) == 1);
+
+            string prevDir2 = GameState.SaveDirOverride;
+            int prevSlot2 = GameState.Slot;
+            string dir2 = Path.Combine(Path.GetTempPath(), "hb_harmonytest_" + System.Diagnostics.Process.GetCurrentProcess().Id + "_" + DateTime.Now.Ticks);
+            try
+            {
+                Directory.CreateDirectory(dir2);
+                GameState.SaveDirOverride = dir2;
+                GameState.Slot = 1;
+                string path = GameState.SlotPath(1);
+                catchSig(h.Data, 0);   // 신호만 잡고 조사하지 않은 채 저장
+                File.WriteAllText(path, JsonUtility.ToJson(h.Data));
+                var hl = new GameState(); hl.LoadSlot(1);
+                ok &= Check("하모니 잔해: 저장·불러오기 뒤에도 잡은 신호·조사 여부·조각이 남음",
+                    caught(hl.Data, 0) && !caught(hl.Data, 1) && hl.Data.harmonyLogs == 0b11 && investigate(hl.Data, 0) == 2 && investigate(hl.Data, 1) < 0);
+
+                // 옛 세이브: 새 필드(harmonySignalMask)가 없고, 예전 방식으로 조각 두 개를 받았다 (행성 0·2) → 조각·이름 유지, 그 행성은 다시 조사 불가
+                var old = new GameState(); old.ResetData();
+                old.Data.expedition = 2;
+                old.Data.harmonyLogs = 0b11;
+                old.Data.harmonyRunMask = 0b101;
+                string json = System.Text.RegularExpressions.Regex.Replace(JsonUtility.ToJson(old.Data), "\"harmonySignalMask\":[^,}]*,?", "");
+                File.WriteAllText(path, json);
+                var ol = new GameState(); ol.LoadSlot(1);
+                ok &= Check("하모니 잔해 옛 세이브: 받은 조각·이름 유지, 조사한 행성은 신호 없음, 남은 행성은 스캔부터",
+                    ol.Data.harmonyLogs == 0b11 && known(ol.Data) && ol.Data.harmonySignalMask == 0 && !catchSig(ol.Data, 2)
+                    && investigate(ol.Data, 1) < 0 && catchSig(ol.Data, 1) && investigate(ol.Data, 1) == 2);
+
+                // 회차가 바뀌면 잡은 신호·조사 여부는 비고 조각은 남는다 → 같은 잔해에서 다음 조각
+                ol.Data.runSeconds = 300;
+                ol.CompleteExpedition();
+                ok &= Check("하모니 잔해: 다음 탐사에는 같은 잔해에서 다음 조각", ol.Data.harmonySignalMask == 0 && ol.Data.harmonyRunMask == 0
+                    && ol.Data.harmonyLogs == 0b111 && catchSig(ol.Data, 1) && investigate(ol.Data, 1) == 3);
+            }
+            catch (Exception e)
+            {
+                ok &= Check("하모니 잔해 저장 테스트 중 예외: " + e.Message, false);
+            }
+            finally
+            {
+                GameState.FlushSaves();
+                GameState.SaveDirOverride = prevDir2;
+                GameState.Slot = prevSlot2;
+                try { if (Directory.Exists(dir2)) Directory.Delete(dir2, true); } catch { }   // 이 테스트가 만든 임시 폴더만 지운다
+            }
+        }
         return ok;
     }
 }

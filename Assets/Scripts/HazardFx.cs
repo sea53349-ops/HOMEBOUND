@@ -585,7 +585,7 @@ public partial class GameManager
         gust = 0.7f + 0.45f * Mathf.PerlinNoise(t * 0.35f, 3.1f) + 0.25f * Mathf.Max(0f, Mathf.Sin(t * 0.9f));
         float yaw = -110f + 25f * (Mathf.PerlinNoise(t * 0.05f, 9.7f) - 0.5f);
         var dir = Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
-        return dir * (BlizzardWindSpeed * gust) + Vector3.down * 3.2f;
+        return dir * (BlizzardWindSpeed * gust) + Vector3.down * 0.9f;   // 거의 옆으로 날린다 (땅에 닿기 전에 사라지게)
     }
 
     static int StochasticRound(float x) => Mathf.FloorToInt(x + Random.value);
@@ -628,22 +628,26 @@ public partial class GameManager
         Vector3 wind = BlizzardWind(t, out blizzardGust);
         EnsureBlizzardParticles();
 
-        // 카메라 주변 상자 (바람이 불어오는 쪽으로 밀어 둔다) 안에 눈발을 뿌린다
-        Vector3 c = cam.transform.position + cam.transform.forward * 7f;
+        // 카메라 주변 공중 상자 (바람이 불어오는 쪽으로 밀어 둔다) 안에 눈발을 뿌린다.
+        // 시선이 아래를 봐도 상자가 땅속으로 들어가지 않게 수평 앞쪽으로 두고, 송이는 땅 위 2.5m 아래에서 생기지 않는다
+        // (바람이 거의 옆으로 불고 수명 끝에 투명해지므로 땅에 닿기 전에 사라진다: 땅에 박힌 눈송이·눈 판이 보이지 않게)
+        Vector3 cf = cam.transform.forward; cf.y = 0f;
+        cf = cf.sqrMagnitude > 1e-4f ? cf.normalized : Vector3.forward;
+        Vector3 c = cam.transform.position + cf * 7f;
         Vector3 flat = new Vector3(wind.x, 0f, wind.z);
         Vector3 upwind = flat.sqrMagnitude > 1e-4f ? -flat.normalized : Vector3.zero;
         var ep = new ParticleSystem.EmitParams { applyShapeToPosition = false };
         int n = StochasticRound(BlizzardFineRate * kv * blizzardGust * dt);
         for (int i = 0; i < n; i++)
         {
-            ep.position = c + new Vector3(Random.Range(-16f, 16f), Random.Range(-3.5f, 8f), Random.Range(-16f, 16f)) + upwind * 6f;
+            ep.position = SnowInAir(c + new Vector3(Random.Range(-16f, 16f), Random.Range(-1f, 8f), Random.Range(-16f, 16f)) + upwind * 6f);
             ep.velocity = wind * Random.Range(0.85f, 1.2f) + Random.insideUnitSphere * 1.5f;
             blizzardSnow.Emit(ep, 1);
         }
         n = StochasticRound(BlizzardCoarseRate * kv * Mathf.Lerp(1f, blizzardGust, 0.5f) * dt);
         for (int i = 0; i < n; i++)
         {
-            ep.position = c + new Vector3(Random.Range(-12f, 12f), Random.Range(-3f, 6f), Random.Range(-12f, 12f)) + upwind * 5f;
+            ep.position = SnowInAir(c + new Vector3(Random.Range(-12f, 12f), Random.Range(-0.5f, 6f), Random.Range(-12f, 12f)) + upwind * 5f);
             ep.velocity = wind * Random.Range(0.5f, 0.75f) + Random.insideUnitSphere * 2.5f;
             blizzardSnowBig.Emit(ep, 1);
         }
@@ -655,7 +659,8 @@ public partial class GameManager
         RenderSettings.fogColor = Color.Lerp(RenderSettings.fogColor, new Color(0.76f, 0.83f, 0.92f), 0.25f * kv * Mathf.Clamp01(fp * 0.5f + 0.5f));
 
         UpdateBlizzardGusts(kv);
-        UpdateBlizzardMist(kv, flat, dt);
+        // 지면 눈안개 띠(UpdateBlizzardMist)는 쓰지 않는다: 땅에 붙은 판이 비탈에 박혀 보였다. 맵 전체 안개(Hazard.UpdateBlizzard)가 대신한다
+        UpdateBlizzardSkyVeil(kv);
         UpdateBlizzardFrost(kv);
 
         // 카메라 흔들림은 UpdateCamera 뒤에 얹는다 (ApplyBlizzardCamSway, PlanetFx.UpdatePlanetFx에서 부른다)
@@ -681,10 +686,15 @@ public partial class GameManager
             q.gameObject.SetActive(k > 0.01f);
             if (k <= 0.01f) continue;
             float ph = Mathf.Repeat(Time.time * (0.22f + 0.05f * i) * Mathf.Lerp(1f, blizzardGust, 0.6f) + i * 0.37f, 1f);
-            Vector3 right = cam.transform.right, up = cam.transform.up, fwd = cam.transform.forward;
-            q.position = cam.transform.position + fwd * (4f + i * 1.6f) + right * Mathf.Lerp(9f, -9f, ph) + up * ((i % 3) - 1) * 1.6f;
-            q.rotation = cam.transform.rotation * Quaternion.Euler(0f, 0f, -12f + i * 5f);
+            // 수평 앞쪽 공중에 둔다 (아래를 봐도 판이 땅을 뚫지 않게, 판 아래 끝이 땅 위 0.3m보다 내려가지 않게)
+            Vector3 fwd = cam.transform.forward; fwd.y = 0f;
+            fwd = fwd.sqrMagnitude > 1e-4f ? fwd.normalized : Vector3.forward;
+            Vector3 right = new Vector3(fwd.z, 0f, -fwd.x);
             float s = 6f + i * 1.5f;
+            Vector3 gp = cam.transform.position + fwd * (4f + i * 1.6f) + right * Mathf.Lerp(9f, -9f, ph) + Vector3.up * ((i % 3) - 1) * 1.6f;
+            gp.y = Mathf.Max(gp.y, SurfaceY(gp.x, gp.z) + 0.3f + s * 0.5f);
+            q.position = gp;
+            q.rotation = Quaternion.LookRotation(gp - cam.transform.position, Vector3.up) * Quaternion.Euler(0f, 0f, -12f + i * 5f);
             q.localScale = new Vector3(s * 1.8f, s, 1f);
             var mr = q.GetComponent<MeshRenderer>();
             gustMpb.SetColor("_TintColor", new Color(0.9f, 0.95f, 1f, 0.22f * k * blizzardGust * Mathf.Sin(ph * Mathf.PI)));
@@ -816,9 +826,97 @@ public partial class GameManager
         cam.transform.rotation = cam.transform.rotation * Quaternion.Euler(px * amp * 0.6f, py * amp, pr * amp * 1.2f);
     }
 
+    // 눈 송이 자리: 땅 위 2.5m 아래로 내려가지 않게 (땅에 박힌 눈송이가 보이지 않게)
+    Vector3 SnowInAir(Vector3 p)
+    {
+        float floor = SurfaceY(p.x, p.z) + 2.5f;
+        if (p.y < floor) p.y = floor + Random.value * 1.5f;
+        return p;
+    }
+
+    // ---------- 눈보라 하늘 가림 ----------
+    // 내장 파이프라인의 하늘(ProceduralSky)과 오로라(Aurora)는 안개를 받지 않는다. 눈보라 동안 하늘 재질 값을 안개색 쪽으로 옮겨
+    // 하늘·별·성운·큰 행성·오로라도 안개에 묻히게 하고, 끝나면 원래 값으로 되돌린다 (SkyProcedural.cs는 건드리지 않는다)
+    static readonly string[] VeilColorProps = { "_ZenithColor", "_HorizonColor", "_GroundColor", "_SunColor", "_PlanetColorA", "_PlanetColorB", "_PlanetRim", "_NebulaColorA", "_NebulaColorB" };
+    static readonly string[] VeilFadeProps = { "_StarBrightness", "_NebulaStrength", "_BandStrength" };
+    Material veilMat;
+    Color[] veilColors;
+    float[] veilFloats;
+    readonly List<Renderer> veilAurora = new List<Renderer>();
+    float[] veilAuroraBase;
+    Transform veilAuroraRoot;
+    MaterialPropertyBlock veilMpb;
+    bool veilOn;
+
+    void UpdateBlizzardSkyVeil(float kv)
+    {
+        if (skyMat != null && !ReferenceEquals(veilMat, skyMat))
+        {
+            RestoreBlizzardSky();
+            veilMat = skyMat;
+            veilColors = new Color[VeilColorProps.Length];
+            veilFloats = new float[VeilFadeProps.Length];
+            for (int i = 0; i < VeilColorProps.Length; i++) veilColors[i] = veilMat.HasProperty(VeilColorProps[i]) ? veilMat.GetColor(VeilColorProps[i]) : Color.clear;
+            for (int i = 0; i < VeilFadeProps.Length; i++) veilFloats[i] = veilMat.HasProperty(VeilFadeProps[i]) ? veilMat.GetFloat(VeilFadeProps[i]) : -1f;
+        }
+        if (planetFxRoot != veilAuroraRoot)
+        {
+            veilAuroraRoot = planetFxRoot;
+            veilAurora.Clear();
+            if (planetFxRoot != null)
+                foreach (var r in planetFxRoot.GetComponentsInChildren<Renderer>(true))
+                    if (r.name == "Aurora" && r.sharedMaterial != null && r.sharedMaterial.HasProperty("_Intensity")) veilAurora.Add(r);
+            veilAuroraBase = new float[veilAurora.Count];
+            for (int i = 0; i < veilAurora.Count; i++) veilAuroraBase[i] = veilAurora[i].sharedMaterial.GetFloat("_Intensity");
+        }
+        veilOn = true;
+        Color fog = RenderSettings.fogColor;
+        float k = Mathf.Clamp01(kv);
+        if (veilMat != null)
+        {
+            // 하늘은 안개색으로 거의 다 덮되 위아래 아주 옅은 차이는 남긴다. 해·행성·성운도 같은 색으로 녹는다
+            for (int i = 0; i < VeilColorProps.Length; i++)
+            {
+                if (veilColors[i].a <= 0f && veilColors[i] == Color.clear) continue;
+                float w = i == 0 ? 0.9f : i == 3 ? 0.97f : 0.96f;
+                veilMat.SetColor(VeilColorProps[i], Color.Lerp(veilColors[i], i == 0 ? fog * 0.93f : fog, k * w));
+            }
+            for (int i = 0; i < VeilFadeProps.Length; i++)
+                if (veilFloats[i] >= 0f) veilMat.SetFloat(VeilFadeProps[i], veilFloats[i] * (1f - k));
+        }
+        if (veilAurora.Count > 0)
+        {
+            if (veilMpb == null) veilMpb = new MaterialPropertyBlock();
+            for (int i = 0; i < veilAurora.Count; i++)
+            {
+                var r = veilAurora[i];
+                if (r == null) continue;
+                veilMpb.Clear();
+                veilMpb.SetFloat("_Intensity", veilAuroraBase[i] * (1f - k));
+                r.SetPropertyBlock(veilMpb);
+            }
+        }
+    }
+
+    void RestoreBlizzardSky()
+    {
+        if (!veilOn) return;
+        veilOn = false;
+        if (veilMat != null && veilColors != null)
+        {
+            for (int i = 0; i < VeilColorProps.Length; i++)
+                if (!(veilColors[i].a <= 0f && veilColors[i] == Color.clear)) veilMat.SetColor(VeilColorProps[i], veilColors[i]);
+            for (int i = 0; i < VeilFadeProps.Length; i++)
+                if (veilFloats[i] >= 0f) veilMat.SetFloat(VeilFadeProps[i], veilFloats[i]);
+        }
+        foreach (var r in veilAurora) if (r != null) r.SetPropertyBlock(null);
+        veilMat = null;   // 다음 눈보라에서 그때의 하늘 값을 다시 읽는다
+    }
+
     // 재해가 끝날 때마다 (EndHazardEffects). 이미 k가 0까지 내려온 뒤라 남은 것만 숨긴다
     void HideBlizzardFx()
     {
+        RestoreBlizzardSky();
         foreach (var q in gustQuads) if (q != null) q.gameObject.SetActive(false);
         foreach (var q in blizzardMist) if (q != null) q.gameObject.SetActive(false);
         blizzardSwayK = 0f;
@@ -896,7 +994,7 @@ public partial class GameManager
         if (!BigNoticeBlocked) hazardIntroUntil = Time.time + HazardIntroCardSecs + 0.6f;
         // 카드는 '무슨 일이 일어나는지'만. 어떻게 피하는지는 노바 대사와 뒤이은 경고 띠가 말한다 (같은 말을 두 번 하지 않는다).
         // 급한 카드: 줄 맨 앞에 선다. 경고가 끝나기 전에 못 띄웠으면 버린다 (원이 생긴 뒤에는 뜨지 않는다)
-        ShowBigNoticeKit(Balance.HazardNames[kind] + " 접근", Balance.HazardEffects[kind], null, 2, HazardIntroCardSecs,
+        ShowBigNoticeKit(Balance.HazardNames[kind] + " 접근", Balance.HazardEffectLine(kind), null, 2, HazardIntroCardSecs,
             urgent: true, validFor: Mathf.Max(1f, Balance.HazardWarnSeconds - HazardIntroCardSecs));
         hazardIntroCard = bigNotices.Count > 0 ? bigNotices[0] : null;
         hazardIntroCardShownAt = -1f;

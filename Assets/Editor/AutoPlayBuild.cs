@@ -727,6 +727,7 @@ public static partial class AutoPlayBuild
         ok &= TestsTech();
         ok &= TestsHazard();
         ok &= TestsUi();
+        ok &= TestsBalance();
 
         Debug.Log("[AutoPlayBuild] 게임 규칙 테스트: " + (ok ? "통과" : "실패"));
         if (!ok && Application.isBatchMode) EditorApplication.Exit(1);

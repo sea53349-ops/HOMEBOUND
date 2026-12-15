@@ -94,6 +94,7 @@ public partial class GameManager
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
         RefreshExpeditionUI();
+        if (harmonyArchiveLabel != null) harmonyArchiveLabel.text = HarmonyArchiveTitle;   // 기록 보관함 이름 (HarmonyLogs.cs)
         // 마지막 회차(3회차)는 지구 도착 때 이 화면을 거치지 않고 미지의 행성 엔딩으로 간다 (GameManager.EndingSequence). 엔딩 뒤 첫 이어하기에 Resume으로 연다
         departLabel.text = ExpDepartText;
         var es = UnityEngine.EventSystems.EventSystem.current;
@@ -206,7 +207,8 @@ public partial class GameManager
         var arch = ExpCard(top, "Archive", new Vector2(-(bw + ExpGap) * 0.5f, -y), new Vector2(bw, ExpBtnH));
         arch.onClick.AddListener(ShowHarmonyArchive);   // 찾은 기록 조각을 다시 읽는다 (HarmonyLogs.cs)
         var al = BText(arch.transform, BF(26), TextAnchor.MiddleCenter, true);
-        al.text = "하모니 호 기록 보관함";
+        al.text = HarmonyArchiveTitle;   // 이름이 밝혀지기 전에는 "??? 호 기록 보관함" (창을 열 때마다 다시 쓴다)
+        harmonyArchiveLabel = al;
         StretchFull(al.rectTransform);
         departBtn = ExpCard(top, "Depart", new Vector2((bw + ExpGap) * 0.5f, -y), new Vector2(bw, ExpBtnH));
         departBtn.onClick.AddListener(DepartNextExpedition);

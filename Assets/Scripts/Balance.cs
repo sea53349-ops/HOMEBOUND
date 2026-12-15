@@ -18,15 +18,38 @@ public static partial class Balance
         int k = (UnityEngine.Mathf.Clamp(run, 1, 4) - 1) * 4 + UnityEngine.Mathf.Clamp(ore, 0, 3);
         return 1.3f + (1.8f - 1.3f) * k / 15f;   // 1회차 파랑 1.3m → 4회차 빨강 1.8m
     }
-    // 회차별 단단함: 같은 채굴 속도라도 뒤 회차 광물은 더 오래 걸린다
-    public static readonly float[] RunHardness = { 1f, 1.8f, 2.8f, 4.0f };   // 회차별 단단함 (사용자: 회차마다 더 단단하게)
-    // 회차별 단단함 (표를 넘은 무한 모드는 회차마다 +1.2)
-    public static float RunHardnessAt(int run) => run <= RunHardness.Length ? RunHardness[UnityEngine.Mathf.Max(1, run) - 1] : RunHardness[RunHardness.Length - 1] + 1.2f * (run - RunHardness.Length);
+    // ---------- 광물 단단함과 채굴 팔 (2026-12-15 사용자: "곡괭이 강화를 할 이유를 못 느끼겠어. 후반 강도를 크게") ----------
+    // 광물 하나를 캐는 시간 = GameState.MineTime(= MineBaseTime ÷ MinePower(채굴 팔 레벨)) × OreHardness[광물] × RunHardnessAt(회차).
+    //   곡괭이는 0.5초마다 한 번 내리쳐서 타격 수 = 시간 ÷ 0.5 (HbStaging.HbMineHitsTotal, 최소 2).
+    // 예전(1.8·2.8·4.0, 채굴 팔 Lv8에서 0.25초 바닥)에는 2회차부터 모든 광물이 강화와 상관없이 2타였다.
+    // 지금: 그 행성을 캘 때의 적정 레벨이면 3~4타(1회차 첫 광물 4~5타와 비슷), 이번 회차에 채굴 팔을 안 올리면
+    //   그 회차 뒤 행성 광물이 3~4배(1회차 용암 12타, 2회차 용암 11타, 3회차 용암 11타 vs 적정 3~4타).
+    //   회차마다 채굴 팔 최대가 오르는 구간(1회차 0→8, 2회차 8→16, 3회차 16→20, 4회차 20→24)에 새 도구가 하나씩 들어 있어
+    //   도구가 바뀌는 순간 타격 수가 절반으로 준다 (MineToolBoost). 표는 Docs/GAME_DESIGN_v5.md 밸런스 장, 근거는 Tools/balance_sim.py
+    public static readonly float[] OreHardness = { 1.3f, 1.8f, 2.6f, 3.6f };   // 파랑 < 노랑 < 보라 < 용암 (예전 1.3·1.5·2.1·2.8)
+    public static readonly float[] RunHardness = { 1f, 4f, 16f, 48f };          // 회차별 단단함 (예전 1·1.8·2.8·4)
+    // 표를 넘은 무한 모드: 회차마다 ×1.46 (= 채굴 팔 회차 최대 +4레벨의 속도 1.1^4. 적정 강화면 타격 수가 회차마다 그대로)
+    public const float RunHardnessFreeGrowth = 1.46f;
+    public static float RunHardnessAt(int run) => run <= RunHardness.Length ? RunHardness[UnityEngine.Mathf.Max(1, run) - 1]
+        : RunHardness[RunHardness.Length - 1] * UnityEngine.Mathf.Pow(RunHardnessFreeGrowth, run - RunHardness.Length);
+    public const float MineBaseTime = 1.6f;       // 채굴 팔 Lv0, 단단함 1인 광물을 캐는 시간(초)
+    public const float MineLevelGrowth = 1.1f;    // 채굴 팔 레벨마다 채굴 속도 ×1.1
+    public const float MineToolBoost = 2f;        // 새 도구(Lv6·12·18·24, MiningTools)마다 채굴 속도 ×2
+    // 채굴 속도 배율: Lv0 1, Lv6 3.5, Lv8 4.3, Lv12 12.6, Lv16 18.4, Lv18 44.5, Lv20 54, Lv24 158
+    public static float MinePower(int miningLevel) => UnityEngine.Mathf.Pow(MineLevelGrowth, UnityEngine.Mathf.Max(0, miningLevel))
+        * UnityEngine.Mathf.Pow(MineToolBoost, MiningToolAt(miningLevel));
     public static readonly string[] OreModel = { "Models/ore_crystal_blue.glb", "Models/ore_crystal_gold.glb", "Models/ore_crystal_violet.glb", "Models/ore_crystal_lava.glb" };
 
     // 채굴 1회당 얻는 자원 양
-    // 광물 한 번 캘 때의 기본 양: 1회차 3, 2회차 6, 3회차 9 … 회차마다 +3. 채굴 팔 1레벨마다 이 기본 양만큼 더 나온다
-    public static double BaseYield(int run) => 3.0 * UnityEngine.Mathf.Max(1, run);
+    // 광물 한 번 캘 때의 기본 양: 1회차 3, 2회차 10, 3회차 14, 그 뒤 회차마다 +3. 채굴 팔 1레벨마다 이 기본 양만큼 더 나온다
+    //   예전 3·6·9: 2·3회차 광물이 단단해져(RunHardness) 한 곳에 드는 시간이 2배 남짓 늘어난 만큼 한 곳의 양을 올렸다 (balance_sim forks)
+    public static readonly double[] BaseYieldByRun = { 3, 10, 14 };
+    public static double BaseYield(int run)
+    {
+        int n = BaseYieldByRun.Length;
+        run = UnityEngine.Mathf.Max(1, run);
+        return run <= n ? BaseYieldByRun[run - 1] : BaseYieldByRun[n - 1] + 3.0 * (run - n);
+    }
     public const double CollectPerLevel = 0.25;   // 채집 증폭: 레벨마다 채집량 +25% (더하기)
     public const double DepositYield = 6;   // 매장지 1곳당 기준 채굴량 (암석 행성 320곳 × 6 = 1,920). 실제 회차 기본량은 BaseYield. 여기에 채집 증폭·보상·연구·항성 데이터 배율이 곱해진다 (GameState.DepositAt)
 
@@ -175,6 +198,10 @@ public static partial class Balance
     //   1회차 Lv8 (Lv7~8 용암), 2회차 Lv16 (Lv15~16 용암), 3회차 Lv20 (Lv20 용암), 그 뒤(무한 모드)는 4레벨마다 용암이라 회차마다 +4
     //   용암 다음 레벨에서 끊는다 (다시 파랑 광석으로 싸지면 한 회차 안에서 끝없이 오른다)
     public static int RunLevelCap(int run) => run <= 1 ? 8 : run == 2 ? 16 : 20 + 4 * (run - 3);
+    // 강화별 회차 최대: 엔진은 레벨당 효과를 절반으로 나눠 최대 레벨이 두 배(16)라 회차 최대도 두 배 (1회차 Lv16 = 예전 1회차 Lv8과 같은 최고 속도)
+    public static int RunLevelCapFor(int kind, int run) => kind == (int)Up.Engine ? 2 * RunLevelCap(run) : RunLevelCap(run);
+    // 엔진 이동 속도: EngineSpeedBase + EngineSpeedPerLevel × 레벨 (최대 Lv16 = 22m/s, 예전 6 + 2 × Lv8과 같은 최고 속도)
+    public const float EngineSpeedBase = 6f, EngineSpeedPerLevel = 1f;
 
     // (예전) 기지/탐사선 강화 보상: 강화할 때마다 셋 중 하나를 고르던 영구 배율. 지금은 강화 갈림길로 바뀌어 새로 얻지 않는다.
     //   예전 세이브에 남은 고른 횟수(SaveData.rewards)는 배율로 계속 쓴다 (GameState.RewardBonus)
@@ -268,7 +295,8 @@ public static partial class Balance
     public static readonly double[] ExpeditionGoalMul = { 1, 14, 200, 800 };       // 단계 목표 광물량 배율 (1~4회차)
     // 강화 비용 배율 (1~4회차). 늦게 열리는 기술(광역 채굴)도 그 회차에 Lv0 값으로 바로 살 수 있다 (광역 채굴은 runCostMul로 더 비싸게)
     //   4회차 1000/700 → 800/450: 무한 모드 첫 회차('기지 강화 먼저')의 강화 사이 공백이 156초였다 → 4~12회차 최장 114초
-    public static readonly double[] ExpeditionCostMul = { 1, 30, 160, 450 };
+    //   1회차 1 → 0.9 (2026-12-15 광물 단단함·엔진 Lv16 맞춤): 엔진 레벨당 속도가 절반이 되어 1회차가 2~4분 늘어난 만큼 1회차 강화 비용만 낮췄다
+    public static readonly double[] ExpeditionCostMul = { 0.9, 30, 160, 450 };
     // 높은 레벨의 비용 곡선: HighLevelFrom 레벨부터는 레벨마다 (성장률 × HighLevelCostGrowth)로 오른다 (1회차는 최대 Lv8이라 그대로)
     public const int HighLevelFrom = 8;
     public const double HighLevelCostGrowth = 1.1;    // 1.35 → 1.1: 2·3회차에 레벨마다 비용이 ×2씩 뛰어 강화 사이 공백이 3~5분까지 났다
@@ -499,8 +527,10 @@ public static partial class Balance
         // maxLevel의 뜻: 무한 강화(infinite)는 1회차 귀환 목표 레벨(그 뒤로도 계속 오른다), 나머지는 실제 최대 레벨 (귀환 목표는 FixedGoalLevel까지).
         // 비용 광물은 CostOreFor (Lv1~8 시작 광물 → 용암 계단, Lv9~16 2레벨마다, Lv17부터 1레벨마다 파랑 → 용암 순환. 기지/탐사선 강화는 파랑·노랑·보라 순환).
         // tierCost는 첫 칸만 쓰인다 (1레벨 기준 비용). 레벨별 비용 곡선은 GameState.CostAt
-        new UpgradeDef { name = "엔진",        desc = "탐사선 이동 속도",           maxLevel = 8,   ore = B, hasPrereq = false,
-                         tierCost = new double[] { 10, 12, 8, 10, 5, 6, 6, 8 } },
+        // 엔진: 최대 Lv8(레벨당 +2m/s) → Lv16(레벨당 +1m/s), 최고 속도 22m/s 그대로 (사용자: 이동 속도 강화 효율이 너무 좋다).
+        //   비용 성장 1.3 → 1.14(≈√1.3): 새 Lv2k의 비용이 예전 Lvk와 비슷해 같은 속도까지 드는 광물이 약 2배. 회차 최대는 RunLevelCapFor (1회차 16)
+        new UpgradeDef { name = "엔진",        desc = "탐사선 이동 속도",           maxLevel = 16,  ore = B, hasPrereq = false,
+                         tierCost = new double[] { 10 }, costGrowth = 1.14 },
         // 스캐너 최대 Lv16: 대기시간이 Lv16에서 최소(0.8초)에 닿아 Lv17~20은 비용만 들고 효과가 없었다 (GameState.ScanCooldown)
         new UpgradeDef { name = "스캐너",      desc = "스캔 재사용 대기시간 단축", maxLevel = 16,  ore = B, hasPrereq = false,
                          tierCost = new double[] { 15, 18, 10, 12, 6, 8, 6, 8 } },

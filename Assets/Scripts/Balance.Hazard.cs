@@ -19,6 +19,27 @@ public static partial class Balance
     public const float HazardOverlapIntervalMul = 1.6f;    // 겹친 재해의 원은 이만큼 드물게
     public const float HazardFrostWideDist = 70f;          // 서리 매장지 후보가 없으면 이 거리까지 넓혀 다시 찾는다
     public const int ForkDodgeMaxPerHazard = 3;            // '회피 반응' 보너스: 재해 한 번에 이 횟수까지, 합이 그 원의 피해 비율을 넘지 않게
+    // 눈보라 속 채굴 속도 배율 (안전 구역 밖). 곡괭이·드릴 타격 간격과 채굴 진행(직접·광역 채굴) 모두. 기지 시추 설비는 그대로.
+    // 갈림길 '회피 반응'은 이동 감속처럼 절반만 받는다 (0.6 → 0.8)
+    public const float BlizzardMineMul = 0.6f;
+    public static float BlizzardMineMulFor(bool blizzard, bool safe, bool dodgeFork)
+        => !blizzard || safe ? 1f : dodgeFork ? UnityEngine.Mathf.Lerp(BlizzardMineMul, 1f, 0.5f) : BlizzardMineMul;
+    public static int SlowPct(float mul) => UnityEngine.Mathf.RoundToInt((1f - mul) * 100f);
+    // 경고 띠 둘째 줄·첫 재해 카드의 '무슨 일이 일어나나'. 눈보라는 채굴 감속을 함께 적는다 (Balance.HazardEffects는 밸런스 파일)
+    public static string HazardEffectLine(int kind)
+    {
+        if (kind != 1) return HazardEffects[kind];
+        int mv = SlowPct(BlizzardSpeedMul), mn = SlowPct(BlizzardMineMul);
+        return "앞이 하얗게 막히고 " + (mv == mn ? "이동·채굴 속도가 " + mv + "% 느려집니다" : "이동 -" + mv + "% · 채굴 속도 -" + mn + "%") + ". 화물 피해는 없습니다";
+    }
+    // 눈보라 안개: 맵 전체를 덮어 가시거리 약 25m (지수제곱 안개 5% 남는 거리 = 1.73 / 농도). 평소 얼음 행성 0.006 (약 290m)
+    public const float BlizzardFogDensityFull = 0.068f;
+    public const float BlizzardFogInSec = 4f, BlizzardFogOutSec = 5f;   // 몇 초에 걸쳐 짙어지고, 끝날 때 천천히 걷힌다
+    public static readonly UnityEngine.Color BlizzardFogColor = new UnityEngine.Color(0.80f, 0.85f, 0.90f);   // 흰 푸른 회색
+    // 재해 경고 사이렌 최소 간격 (초). 정상 주기(간격 45초 이상 + 경고·진행 30초)에서는 걸리지 않고, 경고가 잘못 다시 들어오면 소리만 막는다
+    public const float HazardWarnSirenGap = 30f;
+    // 작은 경고가 날 때 왼쪽 재해 줄이 반짝이는 주기 (초). 광과민 배려로 1초에 한 번보다 빠르게 하지 않는다
+    public const float HazardLinePulsePeriod = 1.1f;
     public static int HazardRunIndex(int run) => UnityEngine.Mathf.Clamp(run - 1, 0, HazardRunIntervalMul.Length - 1);
 
     // 이번 재해가 겹치는가. sinceLast: 지난 겹침 뒤 겹치지 않고 지나간 재해 수, roll: 0~1 난수

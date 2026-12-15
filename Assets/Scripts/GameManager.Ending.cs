@@ -131,16 +131,10 @@ public partial class GameManager
         foreach (var em in earthMats) if (em != null) Destroy(em);
         hud.SetActive(false);
 
-        // 4) 검은 화면에서 노바의 마지막 대사 (노바 대화창은 페이드 위에 뜬다)
+        // 4) 노바의 마지막 대사 (NovaFarewell): 검은 화면 위로 지구 그림이 희미하게 비치고, 조각 사이마다 숨을 쉰다.
+        //    마지막 한 줄 동안 그 그림이 천천히 어두워져 완전한 검은 화면이 된 뒤 크레딧으로 넘어간다
         if (fadeImage != null && fadeImage.color.a < 0.99f) yield return Fade(fadeImage.color.a, 1f, 1.2f);
-        NovaEnqueue("하모니 호 이야기도 전했어요. 지구가 그 행성에 '귀향'이라는 이름을 붙이기로 했대요.");
-        NovaEnqueue("412일 동안 아무것도 못 찾던 탐사였는데, 집을 찾았네요. 같이 와 줘서 고마워요.");
-        float waited = 0f;
-        while ((novaCur != null || novaQueue.Count > 0) && waited < 90f)
-        {
-            waited += Time.unscaledDeltaTime;
-            yield return null;
-        }
+        yield return NovaFarewell();
         HideNova();
         state.Data.finalSeen = true;   // 엔딩을 끝까지 봤다
         // 엔딩 기록과 회차 넘기기를 한 번에 저장한다: 크레딧 중에 끄면 finalSeen만 남고 회차가 그대로라
@@ -161,6 +155,99 @@ public partial class GameManager
         endingReadyNotified = false;
         EnterPlanet(0);   // 타이틀 뒤 배경과 다음 '이어하기'를 새 회차 상태로 맞춘다
         ReturnToTitle();  // 여기서 저장한다
+    }
+
+    // ---------- 노바의 마지막 대사 (크레딧 직전) ----------
+    // 해요체, 조각마다 두 문장 이하. NovaNext로 나눈 조각을 하나씩 말하고 조각 사이에 FarewellBreath초 침묵을 둔다.
+    // 412일·귀향·하모니 호의 마지막 기록("그 사람은 꼭 집에 돌아가기를", UnknownPlanet.cs)을 받는다
+    static readonly string FarewellLines =
+        "하모니 호 이야기도 전했어요. 지구가 그 행성에 '귀향'이라는 이름을 붙이기로 했대요."
+        + NovaNext + "412일 동안 아무것도 못 찾던 탐사였는데, 결국 집을 찾았네요."
+        + NovaNext + "'그 사람은 꼭 집에 돌아가기를.' …그 부탁, 우리가 들어준 거예요."
+        + NovaNext + "같이 와 줘서 고마워요. 어서 와요, 집에.";
+    // 조정 값
+    public static float FarewellStartDelay = 1.2f;      // 검은 화면이 된 뒤 첫 조각까지의 정적
+    public static float FarewellBreath = 1.6f;          // 조각 사이 침묵 (초)
+    public static float FarewellLastBreath = 2.2f;      // 마지막 한 줄 앞의 침묵은 조금 더 길게
+    public static float FarewellHold = 3.2f;            // 조각이 다 찍힌 뒤 머무는 시간
+    public static float FarewellLastHold = 7f;          // 마지막 한 줄이 머무는 시간
+    public static float FarewellDimTime = 6f;           // 마지막 한 줄 동안 뒤의 지구 그림이 어두워지는 시간
+    public static float FarewellAfter = 2f;             // 마지막 대사가 닫힌 뒤 크레딧까지의 정적
+    public static float FarewellBackdropAlpha = 0.4f;   // 대사 뒤로 비치는 지구 그림의 세기 (0이면 그림 없이 검은 화면)
+    public static float FarewellMusicLevel = 0.55f;     // 이 동안 엔딩 곡 크기 (크레딧에서 1로 커진다)
+    const string FarewellBackdropArt = "Art/UI/ui_planet_earth.png";
+
+    Image farewellBackdrop;
+    float farewellStartU;
+
+    System.Collections.IEnumerator NovaFarewell()
+    {
+        Sfx.ScoreTo(FarewellMusicLevel, 3f);
+        MakeFarewellBackdrop();
+        try
+        {
+            string[] parts = NovaFormat(FarewellLines).Split(NovaNext[0]);
+            for (float w = 0f; w < FarewellStartDelay; w += Time.unscaledDeltaTime) { FarewellBackdropTick(w / 2.5f, 1f); yield return null; }
+            float shown = FarewellStartDelay;
+            for (int i = 0; i < parts.Length; i++)
+            {
+                bool last = i == parts.Length - 1;
+                NovaSayNow(parts[i].Trim(), last ? FarewellLastHold : FarewellHold);
+                float dimT = 0f;
+                for (float w = 0f; novaCur != null && w < 30f; w += Time.unscaledDeltaTime)
+                {
+                    shown += Time.unscaledDeltaTime;
+                    if (last) dimT += Time.unscaledDeltaTime;
+                    FarewellBackdropTick(shown / 2.5f, last ? 1f - Mathf.SmoothStep(0f, 1f, dimT / Mathf.Max(0.1f, FarewellDimTime)) : 1f);
+                    yield return null;
+                }
+                HideNova();
+                float gap = last ? FarewellAfter : i == parts.Length - 2 ? FarewellLastBreath : FarewellBreath;
+                for (float w = 0f; w < gap; w += Time.unscaledDeltaTime)
+                {
+                    shown += Time.unscaledDeltaTime;
+                    FarewellBackdropTick(shown / 2.5f, last ? 0f : 1f);
+                    yield return null;
+                }
+            }
+        }
+        finally
+        {
+            if (farewellBackdrop != null) Destroy(farewellBackdrop.gameObject);
+            farewellBackdrop = null;
+        }
+    }
+
+    // 검은 화면(fadeImage) 바로 위, 노바 대화창 아래에 지구 그림을 둔다
+    void MakeFarewellBackdrop()
+    {
+        if (farewellBackdrop != null) Destroy(farewellBackdrop.gameObject);
+        farewellBackdrop = null;
+        if (FarewellBackdropAlpha <= 0f || fadeImage == null) return;
+        var sp = LoadSpriteCached(FarewellBackdropArt);
+        if (sp == null) return;
+        var go = new GameObject("FarewellEarth", typeof(RectTransform), typeof(Image));
+        go.transform.SetParent(fadeImage.transform.parent, false);
+        go.transform.SetSiblingIndex(fadeImage.transform.GetSiblingIndex() + 1);
+        farewellBackdrop = go.GetComponent<Image>();
+        farewellBackdrop.sprite = sp;
+        farewellBackdrop.preserveAspect = true;
+        farewellBackdrop.raycastTarget = false;
+        farewellBackdrop.color = new Color(1f, 1f, 1f, 0f);
+        farewellStartU = Time.unscaledTime;
+        var rt = farewellBackdrop.rectTransform;
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = new Vector2(0f, 60f);
+        rt.sizeDelta = new Vector2(620f, 620f);
+    }
+
+    // fadeIn: 0→1로 서서히 보인다, dim: 1 = 제 세기, 0 = 완전히 어둡게. 아주 천천히 커진다
+    void FarewellBackdropTick(float fadeIn, float dim)
+    {
+        if (farewellBackdrop == null) return;
+        float a = FarewellBackdropAlpha * Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(fadeIn)) * Mathf.Clamp01(dim);
+        farewellBackdrop.color = new Color(1f, 1f, 1f, a);
+        farewellBackdrop.rectTransform.localScale = Vector3.one * (1f + 0.05f * Mathf.Clamp01((Time.unscaledTime - farewellStartU) / 30f));
     }
 
     // 엔딩 끝의 글자 카드 (페이드 인 → 유지 → 페이드 아웃). 키를 누르면 유지 중에도 넘어간다
@@ -190,7 +277,7 @@ public partial class GameManager
         {
             float a = k < FadeIn ? k / FadeIn : k < FadeIn + hold ? 1f : 1f - (k - FadeIn - hold) / FadeOut;
             t.color = new Color(1f, 0.92f, 0.7f, a);
-            if (k > 1.5f && Input.anyKeyDown) { GameLog.Write("엔딩 카드 건너뜀 (엔딩 곡 위치 " + Sfx.ScoreTime("ending").ToString("0.0") + "초)"); break; }
+            if (k > 1.5f && Input.anyKeyDown) { GameLog.Write("엔딩 카드 건너뜀"); break; }
             yield return null;
         }
         Destroy(canvasGo);

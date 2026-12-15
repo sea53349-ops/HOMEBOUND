@@ -52,8 +52,10 @@ public partial class GameManager
     {
         if (KeyDown(KeyInteract, KeyCode.F))   // 새 UI에서는 설정에서 바꾼 '상호작용' 키 (HbInput.cs)
         {
+            // 하모니 호 잔해 곁: 신호를 잡았으면 조사, 아직이면 스캔하라고 알린다 (HarmonyLogs.cs). 잔해는 기지·탐사선에서 멀리 떨어져 있다
+            if (TryHarmonyInteract()) { }
             // 탐사선 앞: 행성 목록 (기지를 조준하고 있으면 기지가 우선)
-            if (AimingAtParked()) ToggleTravelPanel();   // 실제로 탐사선 면을 조준했을 때만 (기지보다 가까운 쪽이 이긴다)
+            else if (AimingAtParked()) ToggleTravelPanel();   // 실제로 탐사선 면을 조준했을 때만 (기지보다 가까운 쪽이 이긴다)
             // 기지가 없으면 무엇을 해야 하는지 알려 준다 (B 키를 모르면 2단계에서 막혔다)
             else if (!state.IsBaseBuilt(planetIndex))
                 ShowFeedback("이 행성엔 아직 기지가 없습니다. 착륙 지점에서 " + KeyWith(KeyBuild, "B", "로", "로") + " 탐사기지를 세우세요 (" + Balance.OreName[Balance.Planets[planetIndex].ore] + " " + Balance.BaseBuildCost + "개)");

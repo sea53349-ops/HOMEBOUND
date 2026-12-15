@@ -79,7 +79,7 @@ public partial class GameManager
 
     void MineStep(Deposit target, float dt)
     {
-        target.progress += dt / (state.MineTime * OreHardness[Mathf.Clamp(target.ore, 0, OreHardness.Length - 1)]
+        target.progress += dt * HazardMineMul / (state.MineTime * OreHardness[Mathf.Clamp(target.ore, 0, OreHardness.Length - 1)]
                                  * Balance.RunHardnessAt(state.Data.expedition));
         // 캘수록 광물이 조금씩 줄어든다 (진행이 눈에 보이게)
         if (target.revealT < 0f && target.t != null && !HbSquashing(target))   // 새 UI: 타격으로 찌그러지는 0.12초 동안은 건드리지 않는다

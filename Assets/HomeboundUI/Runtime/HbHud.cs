@@ -913,10 +913,14 @@ namespace HbUiKit
         static string hzName, hzTime, hzTip;
         static bool hzOngoing, hzSafe, hzOn;
         const float HazardTextX = 26f;
+        // 작은 경고 반짝임 (PulseHazard): 남은 시간·주기·번쩍임 끔
+        static float hzPulseT = -1f, hzPulseDur, hzPulsePeriod = 1.1f;
+        static bool hzPulseCalm;
+        static Color hzHead = HbTheme.Warn;
 
         static void BuildHazard()
         {
-            hazardPanel = HbUI.Panel("hazard", root);
+            hazardPanel = HbUI.Panel("hazard", root, false, true);   // glow: 작은 경고 반짝임 (PulseHazard)
             hazardRt = hazardPanel.rt;
             HbUI.Place(hazardRt, HbUI.TL, HbUI.TL, new Vector2(M, -M - ObjHead - 16f), new Vector2(ObjW, 48f));
             hazardGroup = hazardPanel.group;
@@ -949,8 +953,9 @@ namespace HbUiKit
             hzName = name; hzTime = time; hzTip = tip; hzOngoing = ongoing; hzSafe = safe;
 
             Color head = ongoing ? HbTheme.Danger : HbTheme.Warn;
+            hzHead = head;
             hazardBar.color = head;
-            hazardPanel.line.color = HbUI.A(head, 0.55f);
+            if (hzPulseT < 0f) hazardPanel.line.color = HbUI.A(head, 0.55f);   // 반짝이는 동안은 TickHazardPulse가 칠한다
             string s = "<b><color=#" + ColorUtility.ToHtmlStringRGB(head) + ">" + (name ?? "") + "</color></b>";
             if (!string.IsNullOrEmpty(time)) s += "  " + time;
             if (!string.IsNullOrEmpty(tip))
@@ -963,6 +968,34 @@ namespace HbUiKit
             hazardText.rectTransform.sizeDelta = new Vector2(textW, h);
             hazardRt.sizeDelta = new Vector2(ObjW, Mathf.Max(48f, h + 16f));
             if (kindChanged) HbUI.Punch(hazardBar.transform, 0.3f, 0.3f);
+        }
+
+        /// <summary>
+        /// 재해 줄을 느리게 반짝여 눈에 띄게 합니다 (경고음이 날 때). times번, period초마다 한 번 밝아졌다 돌아온다.
+        /// calm: 번쩍임을 끈 설정이면 반짝이지 않고 그동안 색만 강조합니다. 1초에 한 번보다 빠르게 반짝이지 않습니다.
+        /// </summary>
+        public static void PulseHazard(int times = 3, float period = 1.1f, bool calm = false)
+        {
+            Ensure();
+            hzPulsePeriod = Mathf.Clamp(period, 0.8f, 2f);
+            hzPulseDur = Mathf.Max(1, times) * hzPulsePeriod;
+            hzPulseT = 0f;
+            hzPulseCalm = calm;
+        }
+
+        static void TickHazardPulse(float dt)
+        {
+            if (hazardPanel == null) { hzPulseT = -1f; return; }
+            hzPulseT += dt;
+            bool end = hzPulseT >= hzPulseDur || !hzOn;
+            // 0 → 1 → 0을 부드럽게 (코사인). 번쩍임 끔: 그동안 고르게 0.6
+            float s = end ? 0f : hzPulseCalm ? 0.6f : 0.5f - 0.5f * Mathf.Cos(hzPulseT / hzPulsePeriod * Mathf.PI * 2f);
+            if (hazardPanel.glow != null) hazardPanel.glow.color = HbUI.A(hzHead, (hzPulseCalm ? 0.35f : 0.6f) * s);
+            hazardPanel.line.color = HbUI.A(Color.Lerp(hzHead, Color.white, 0.35f * s), 0.55f + 0.45f * s);
+            if (hazardPanel.fill != null) hazardPanel.fill.color = Color.Lerp(HbTheme.PanelFill, HbUI.A(hzHead * 0.45f, HbTheme.PanelFill.a), 0.5f * s);
+            hazardText.color = Color.Lerp(HbTheme.Text, Color.Lerp(HbTheme.Text, hzHead, 0.6f), s);
+            hazardRt.localScale = Vector3.one * (hzPulseCalm ? 1f : 1f + 0.035f * s);
+            if (end) { hzPulseT = -1f; hazardRt.localScale = Vector3.one; }
         }
 
         /// <summary>재해 줄을 서서히 내립니다.</summary>
@@ -990,6 +1023,7 @@ namespace HbUiKit
         {
             if (canvas == null) return;
             if (hzOn) PlaceHazard();
+            if (hzPulseT >= 0f) TickHazardPulse(dt);
             if (cargoFull && cargoPanel != null && cargoPanel.glow != null)
             {
                 float a = 0.3f + 0.25f * Mathf.Sin(HbRuntime.Now * 6f);
@@ -1010,7 +1044,7 @@ namespace HbUiKit
             cargoCur = -1; cargoMax = -1; cargoFull = false;
             navCache = null; navCurrent = int.MinValue;
             promptCache = new HbKeyHint[0]; legendCache = new HbKeyHint[0];
-            hzName = hzTime = hzTip = null; hzOngoing = false; hzSafe = false; hzOn = false;
+            hzName = hzTime = hzTip = null; hzOngoing = false; hzSafe = false; hzOn = false; hzPulseT = -1f;
             for (int i = 0; i < sections.Length; i++) sections[i] = null;
         }
 

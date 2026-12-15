@@ -150,7 +150,7 @@ public partial class GameManager
             return;
         }
 
-        swingT += dt;
+        swingT += dt * HazardMineMul;   // 눈보라 속에서는 곡괭이·드릴 타격도 느려진다 (Hazard.cs, 채굴 진행과 같은 배율)
         float k = SwingCurve(Mathf.Repeat(swingT, 0.5f) / 0.5f);   // 0 = 들어 올림, 1 = 내리침 (0.5초에 한 번)
 
         var tr = pickaxeInstance.transform;

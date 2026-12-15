@@ -52,6 +52,26 @@ public static partial class AutoPlayBuild
         }
         ok &= Check("재해: 재해 12번에 겹침 수 (1회차 0 · 2회차 1+ · 3회차 3+): " + got[0] + " · " + got[1] + " · " + got[2],
                     got[0] == 0 && got[1] >= 1 && got[2] >= 3);
+
+        // 4) 눈보라 채굴 감속: 안전 구역 밖 ×0.6, 안전 구역·평시는 그대로, '회피 반응'은 절반(×0.8). 안내 글에 "채굴 속도 40%"가 보인다
+        ok &= Check("재해: 눈보라 채굴 배율 0.6", Mathf.Approximately(Balance.BlizzardMineMul, 0.6f)
+                                               && Mathf.Approximately(Balance.BlizzardMineMulFor(true, false, false), 0.6f));
+        ok &= Check("재해: 눈보라라도 안전 구역·평시는 채굴 그대로", Balance.BlizzardMineMulFor(true, true, false) == 1f && Balance.BlizzardMineMulFor(false, false, false) == 1f);
+        ok &= Check("재해: '회피 반응'은 채굴 감속 절반", Mathf.Approximately(Balance.BlizzardMineMulFor(true, false, true), 0.8f));
+        ok &= Check("재해: 눈보라 안내에 채굴 감속 % 표시", Balance.HazardEffectLine(1).Contains("채굴") && Balance.HazardEffectLine(1).Contains(Balance.SlowPct(Balance.BlizzardMineMul) + "%"));
+        ok &= Check("재해: 다른 재해 안내는 그대로", Balance.HazardEffectLine(0) == Balance.HazardEffects[0]);
+        // 눈보라 안개: 가시거리(5% 남는 거리) 20~30m, 짙어지고 걷히는 데 몇 초
+        float vis = 1.73f / Balance.BlizzardFogDensityFull;
+        ok &= Check("재해: 눈보라 가시거리 20~30m (" + vis.ToString("0") + "m)", vis >= 20f && vis <= 30f && Balance.BlizzardFogInSec >= 2f && Balance.BlizzardFogOutSec >= Balance.BlizzardFogInSec);
+
+        // 5) 버그 재발 방지 ('얼음 행성에서 알람이 계속'): 정상 주기의 재해 경고는 사이렌 간격 제한에 걸리지 않고(가장 짧은 3회차 간격 + 경고 + 진행 > 간격),
+        //    로그 줄에는 행성 이름과 캡처 표시가 붙어 다른 프로세스(-uishots 캡처)의 기록과 섞여도 구분된다
+        float shortest = Balance.HazardMinGap * Balance.HazardRunGapMul[n - 1] + Balance.HazardWarnSeconds + Balance.HazardDuration[1];
+        ok &= Check("재해: 사이렌 간격 제한 < 가장 짧은 정상 주기 (" + shortest.ToString("0") + "초)", Balance.HazardWarnSirenGap > 2f * Balance.HazardOverlapStagger && Balance.HazardWarnSirenGap < shortest);
+        string line = GameManager.HazardLogLine("재해 경고: 눈보라", Balance.Planets[1].name, false);
+        ok &= Check("재해: 경고 로그에 행성 이름", line.Contains(Balance.Planets[1].name) && !line.StartsWith("[캡처]"));
+        ok &= Check("재해: 캡처 실행 로그는 [캡처] 표시", GameManager.HazardLogLine("재해 경고: 유성우", Balance.Planets[0].name, true).StartsWith("[캡처]"));
+        ok &= Check("재해: 작은 경고 반짝임 주기 0.8초 이상 (광과민 배려)", Balance.HazardLinePulsePeriod >= 0.8f);
         return ok;
     }
 }

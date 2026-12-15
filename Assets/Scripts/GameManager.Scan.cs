@@ -72,6 +72,7 @@ public partial class GameManager
                     scanFound++;
                 }
             }
+            HarmonyScanTick(scanOrigin, rr);   // 2회차부터: 파동이 하모니 호 잔해에 닿으면 신호가 잡힌다 (HarmonyLogs.cs)
             if (scanFound > foundBefore)   // 한 프레임에 여러 개를 찾아도 한 번만
             {
                 // 새 UI: 같은 발견음을 찾을수록 반음씩 올려 낸다 (원본 소리 대신, 한 프레임에 한 번인 것은 같다)
@@ -83,10 +84,11 @@ public partial class GameManager
                 // 새 UI: 새로 찾은 수와 이미 보이던 수를 나눠 알린다 (광물이 보이는데 "근처에 자원이 없습니다"가 뜨던 문제)
                 HbUiKit.HomeboundUiBridge.OnScanSummary(scanFound, HbScanAlreadyVisible());
                 HbUiKit.HbAchievements.Report(AchOneScan, scanFound);   // 도전 과제 '눈 감고도' (최고 기록)
-                TryFindHarmonyLog(scanFound);   // 2·3회차: 행성마다 하모니 호 기록 조각 하나 (HarmonyLogs.cs)
+                ForkScanEcho();   // 갈림길 '메아리 스캔': 범위 밖 가까운 매장지 몇 곳을 더 드러낸다 (Forks.cs)
             }
         }
 
+        UpdateHarmonyMark(dt);   // 잡은 하모니 신호가 조사할 때까지 반짝인다 (HarmonyLogs.cs)
         AnimateReveals(dt);
         PulseDepositGlow();
         UpdateBeams(dt);

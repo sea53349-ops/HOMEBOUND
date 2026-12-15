@@ -32,6 +32,11 @@
 #     행성 이동 12초(탐사선까지 걷기 + 비행 3.4초 + 착륙), 기지까지 왕복 50m×2
 #   - 연구: 항성 데이터로 싼 것부터 (채굴·정제·시추·화물·정밀 착륙), 회차 보상으로 연구 1레벨 거저 (차례로)
 #     정밀 착륙: 행성에 내리면 2곳/Lv이 바로 보여 처음 그만큼의 찾는 시간을 줄인다
+#   - 채굴 (2026-12-15): 광물 하나 = 1.6초 ÷ (1.1^채굴 팔 × 2^도구 단계) × 광물 단단함 × 회차 단단함 (Balance.MinePower·OreHardness·RunHardness).
+#     숙련자는 지금 단계 광물이 arm_react타(0.5초에 한 번)를 넘으면 구매 순서와 상관없이 채굴 팔부터 산다 (단단해진 뒤 생긴 반응)
+#     엔진은 최대 Lv16·레벨당 +1m/s·비용 성장 1.14·1회차 최대 Lv16
+#     예전 규칙으로 돌리기: '{"mine_rule":"old","hard":[1,1.8,2.8,4],"hard_free":null,"ore_hard":[1.3,1.5,2.1,2.8],"yield_run":null,
+#       "arm_react":0,"eng_max":8,"eng_step":2,"eng_growth":1.3,"eng_cap_mul":1,"cost_mul":[1,30,160,450]}'
 # 빠진 것: 오프라인 보상(꺼 둠), 광역 채굴의 정확한 범위(매장지 시간 ×area_per로 대략), 재해 대응 갈림길의 개별 효과
 #
 # 쓰는 법: python -I -X utf8 Tools/balance_sim.py                   기본 구매 순서·갈림길로 3회차
@@ -48,11 +53,18 @@ import math, sys, json, statistics
 
 P = dict(
     goal_mul=[1, 14, 200, 800],       # Balance.ExpeditionGoalMul (예전 1/18/120/1000)
-    cost_mul=[1, 30, 160, 450],       # Balance.ExpeditionCostMul (예전 1/20/130/700)
+    cost_mul=[0.9, 30, 160, 450],     # Balance.ExpeditionCostMul (예전 1/30/160/450, 그 전 1/20/130/700)
     stage=[200, 1200, 1600, 1500],    # Balance.Stages[].oreAmount (예전 200/1200/3000/600)
     free_stage=[4, 1.3, 1, 1],        # Balance.FreeRunStageMul (무한 모드 단계별 목표 배율)
-    hard=[1.0, 1.8, 2.8, 4.0],        # Balance.RunHardness
-    base_yield_per_run=3.0,           # Balance.BaseYield
+    hard=[1, 4, 16, 48],              # Balance.RunHardness (예전 1/1.8/2.8/4.0). 표를 넘은 회차는 hard_free배씩
+    hard_free=1.46,                   # Balance.RunHardnessFreeGrowth (None = 예전 규칙: 회차마다 +1.2)
+    ore_hard=[1.3, 1.8, 2.6, 3.6],    # Balance.OreHardness (파랑·노랑·보라·용암, 예전 1.3/1.5/2.1/2.8)
+    mine_rule='tool',                 # 'old' 예전 채굴 시간 / 'tool' 새 규칙 (Balance.MinePower: 레벨마다 ×mine_g, 새 도구마다 ×mine_tool)
+    mine_g=1.1, mine_tool=2.0,        # Balance.MineLevelGrowth, Balance.MineToolBoost
+    arm_react=5,                      # 숙련자 반응: 지금 단계 광물 하나가 이 타격 수(0.5초마다 한 번)보다 많으면 채굴 팔을 맨 앞에 산다 (0 = 끔)
+    eng_max=16, eng_step=1.0, eng_growth=1.14, eng_cap_mul=2,   # 엔진: 최대 레벨, 레벨당 m/s, 비용 성장률, 회차 최대 배율(Balance.RunLevelCapFor). 예전 8 / 2.0 / 1.3 / 1
+    base_yield_per_run=3.0,           # Balance.BaseYield (회차마다 +3)
+    yield_run=[3, 10, 14],                   # Balance.BaseYieldByRun 표 (None = 회차 × base_yield_per_run). 표를 넘으면 회차마다 +base_yield_per_run
     cargo_g=1.5, refine_g=1.45, collect_pl=0.25,
     cost_scale=0.65,
     run1_gold=1.8,      # Balance.Run1GoldPlusCostMul
@@ -112,10 +124,10 @@ for a in sys.argv[1:]:
 
 B, G, V, L = 0, 1, 2, 3
 ORE_MUL = [1.0, 1.5, 2.0, 3.0]       # Balance.OreCostMul
-ORE_HARD = [1.3, 1.5, 2.1, 2.8]
+ORE_HARD = P['ore_hard']
 # name: (예전 tierOre, 시작 광물, tierCost0, growth, maxLevel, infinite, minExp, runCostMul)
 UP = {
- 'Engine':  ([B,B,G,G,V,V,L,L], B, 10, 1.3, 8, False, 0, None),
+ 'Engine':  ([B,B,G,G,V,V,L,L], B, 10, P['eng_growth'], P['eng_max'], False, 0, None),
  'Scanner': ([B,B,G,G,V,V,L,L], B, 15, 1.3, 16, False, 0, None),
  'Deep':    ([G,G,G,V,V,V,L,L], G, 60, 1.3, 20, False, 0, None),
  'Signal':  ([G,G,G,V,V,V,L,L], G, 60, 1.6, 20, False, 3, [1, 1, 9]),
@@ -172,7 +184,7 @@ def max_now(s, k):
     if k == 'Evolve': return evo_cap(s.run)
     t, st, c0, g, mx, inf, me, rcm = UP[k]
     if k == 'Drone': return 2
-    cap = run_cap(s.run)
+    cap = run_cap(s.run) * (P['eng_cap_mul'] if k == 'Engine' else 1)   # Balance.RunLevelCapFor
     return cap if inf else min(mx, cap)
 
 def is_open(s, k): return UP[k][6] <= s.run
@@ -202,9 +214,13 @@ def fork(s, slot):   # 이번 회차에 고른 카드 ('A'/'B'/'C' 또는 None)
 def has_fork(s, slot, c):   # 이 카드 효과가 붙었는지 (유물 '두 갈래': 캐는 방식은 두 장, GameState.ForkIs)
     return s.fork[slot] == c or (slot == 1 and s.twin == c)
 
+def base_yield(run):
+    t = P['yield_run']
+    if not t: return P['base_yield_per_run'] * run
+    return t[run - 1] if run <= len(t) else t[-1] + P['base_yield_per_run'] * (run - len(t))
 def yield_dep(s):
     f = P['fork_deep'] if has_fork(s, 1, 'A') else 1.0
-    return max(1, round(P['base_yield_per_run'] * s.run * (1 + s.lv['Mining']) * (1 + P['collect_pl'] * s.lv['Collect'])
+    return max(1, round(base_yield(s.run) * (1 + s.lv['Mining']) * (1 + P['collect_pl'] * s.lv['Collect'])
                         * perk(s, 0, .25) * star_mul(s) * f))
 def cargo_cap(s):
     lv = s.lv['Cargo']
@@ -214,15 +230,24 @@ def cargo_cap(s):
 def refine(s):
     lv = s.lv['Refine']; f = P['high_from']
     return P['refine_g'] ** min(lv, f) * P['refine_hi'] ** max(0, lv - f) * milestone(lv) * perk(s, 1, .25)
-def hardness(run):
+def hardness(run):   # Balance.RunHardnessAt
     h = P['hard']
-    return h[run - 1] if run <= len(h) else h[-1] + 1.2 * (run - len(h))
-def mine_time(s, ore):
+    if run <= len(h): return h[run - 1]
+    return h[-1] * P['hard_free'] ** (run - len(h)) if P['hard_free'] else h[-1] + 1.2 * (run - len(h))
+TOOL_AT = [0, 6, 12, 18, 24]   # Balance.MiningTools minLevel
+def mine_power(ml):   # Balance.MinePower: 채굴 팔 레벨마다 ×mine_g, 새 도구(Lv6·12·18·24)마다 ×mine_tool
+    return P['mine_g'] ** ml * P['mine_tool'] ** (sum(1 for x in TOOL_AT if ml >= x) - 1)
+def mine_base(s):   # GameState.MineTime (광물 단단함을 곱하기 전)
     ml = s.lv['Mining']
+    if P['mine_rule'] == 'tool':
+        t = 1.6 / mine_power(ml)
+        if has_fork(s, 1, 'B'): t *= P['fork_fast']
+        return t
     t = max(0.25, 1.6 - 0.17 * min(ml, 8)) * 0.93 ** max(0, ml - 8)
     if has_fork(s, 1, 'B'): t *= P['fork_fast']
-    return max(0.03, t) * ORE_HARD[ore] * hardness(s.run)
-def speed(s): return 6 + 2 * min(s.lv['Engine'], 8)
+    return max(0.03, t)
+def mine_time(s, ore): return mine_base(s) * ORE_HARD[ore] * hardness(s.run)
+def speed(s): return 6 + P['eng_step'] * min(s.lv['Engine'], P['eng_max'])
 def drill_amt(s):
     lv = s.lv['Drill']; f = P['high_from']
     if lv < 1: return 0
@@ -255,11 +280,17 @@ def pick_fork(s, slot):
         s.twin = c2 if c2 != c else None
 
 FORK_STEP = {0: (0, 3), 1: (1, 4), 2: (2,)}
+def prio_now(s):
+    # 단단한 광물을 오래 두드리게 되면 숙련자는 구매 순서와 상관없이 채굴 팔부터 산다 (P['arm_react'])
+    if P['arm_react'] and 'Mining' in PRIO:
+        o = min(min(cur_stage(s), 3), top_ore(s))
+        if mine_time(s, o) / 0.5 > P['arm_react']: return ['Mining'] + [k for k in PRIO if k != 'Mining']
+    return PRIO
 def buy_all(s, t):
     bought = True
     while bought:
         bought = False
-        for k in PRIO:
+        for k in prio_now(s):
             if not buyable(s, k): continue
             c, o = cost(s, k)
             if s.wh[o] >= c:

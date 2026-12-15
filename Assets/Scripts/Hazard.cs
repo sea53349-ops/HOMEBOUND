@@ -10,7 +10,7 @@ using HbUiKit;
 // 2회차부터 확률로 다른 재해의 원(유성 또는 번개)이 함께 온다(겹침: 2회차 가끔, 3회차 자주, 연달아 안 겹치면 보장). 그 경고·원은 2초 늦게 시작한다.
 // 2회차부터 원이 터진 직후 그 옆(탐사선 쪽)에 연쇄 원이 하나 더 생길 수 있다: 피한 뒤에도 멈추면 맞는다.
 //   암석 = 유성우 (붉은 원이 뜬 뒤 충돌, 맞으면 화물 10% 손실)
-//   얼음 = 눈보라 (시야가 좁아지고 이동 속도 -40%. 안개를 뚫는 푸른 빛 기둥 = 서리 매장지, 채굴량 ×2)
+//   얼음 = 눈보라 (맵 전체 안개로 가시거리 약 25m, 이동·채굴 속도 -40%. 안개를 뚫는 푸른 빛 기둥 = 서리 매장지, 채굴량 ×2)
 //   크리스탈 = 방전 폭풍 (스캔 불가, 빛 기둥이 꺼진다, 크리스탈 숨김 시계가 멈춘다. 푸른 원에 번개, 맞으면 화물 5%)
 //   용암 = 분출 지대 (균열이 달아오른 뒤 분출, 밟으면 화물 20% 손실 + 밀려남)
 // 회차 변주(Balance.HazardRun*, Balance.Hazard.cs): 2회차부터 원이 잦고 커지고 연쇄·겹침이 생긴다. 3회차 이상은 재해 중에만 금빛 희귀 매장지(×3)가 드러난다.
@@ -105,6 +105,16 @@ public partial class GameManager
     float HazardSpeedMul => BlizzardActive && !InHazardSafeZone()
         ? (state.ForkIs(Balance.ForkHazard, 1) ? Mathf.Lerp(Balance.BlizzardSpeedMul, 1f, 0.5f) : Balance.BlizzardSpeedMul) : 1f;
     float dodgeCd;   // '회피 반응' 화물 보너스 사이 간격
+    // 눈보라 속 채굴 속도 배율 (MineStep 채굴 진행·UpdatePickaxe 타격 간격에서 곱한다). 이동 감속과 같은 규칙: 안전 구역 밖, '회피 반응'은 절반
+    float HazardMineMul => BlizzardActive ? Balance.BlizzardMineMulFor(true, InHazardSafeZone(), state.ForkIs(Balance.ForkHazard, 1)) : 1f;
+    // 작은 줄 안내: "이동·채굴 -40%" (갈림길 '회피 반응'이면 절반 값)
+    string BlizzardSlowTip()
+    {
+        bool fork = state.ForkIs(Balance.ForkHazard, 1);
+        int mv = Balance.SlowPct(fork ? Mathf.Lerp(Balance.BlizzardSpeedMul, 1f, 0.5f) : Balance.BlizzardSpeedMul);
+        int mn = Balance.SlowPct(Balance.BlizzardMineMulFor(true, false, fork));
+        return mv == mn ? "이동·채굴 -" + mv + "%" : "이동 -" + mv + "% · 채굴 -" + mn + "%";
+    }
 
     // 1회차 암석 행성의 튜토리얼이 끝나기 전에는 재해가 오지 않는다
     bool HazardAllowed => !(state.Data.expedition == 1 && planetIndex == 0 && state.Data.tutorialStep < TutorialDone);
@@ -349,10 +359,11 @@ public partial class GameManager
             if (hazardPhase == HazardPhase.Grace) ClearHazardBonuses();
             hazardPhase = HazardPhase.Warning;
             hazardT = Balance.HazardWarnSeconds;
-            HazardSfx("hazard_warn", "scan_cooldown");
+            // 사이렌은 HazardWarnSirenGap초 안에 다시 울리지 않는다 (경고가 잘못 다시 들어와도 알람이 연달아 울리지 않게)
+            HazardSfx("hazard_warn", "scan_cooldown", 1f, Balance.HazardWarnSirenGap);
             // 이번 재해의 안내 문구 (서리 매장지가 없으면 진행 시작 때 바뀐다)
-            hazardTipNow = Balance.HazardTips[kind];
-            hazardEffectNow = Balance.HazardEffects[kind];
+            hazardTipNow = kind == 1 ? BlizzardSlowTip() + " · " + Balance.HazardTips[kind] : Balance.HazardTips[kind];
+            hazardEffectNow = Balance.HazardEffectLine(kind);
             hazardAvoidNow = Balance.HazardAvoid[kind];
             hazardNameNow = Balance.HazardNames[kind];
             bannerKey = int.MinValue;
@@ -375,14 +386,18 @@ public partial class GameManager
                 if (novaCur == null && novaQueue.Count == 0) NovaSayNow(Balance.HazardWarnLines[kind], 4f);   // 다른 대사 중이면 끼어들지 않는다
                 HazardIntro(kind);   // 처음 만나면 무엇이 일어나고 어떻게 피하는지 크게 알린다 (HazardFx.cs)
             }
-            else DroneHazardWarn();   // 이미 겪은 재해: 드론이 묶였음을 짧게 알린다 (Drone.cs)
+            else
+            {
+                DroneHazardWarn();   // 이미 겪은 재해: 드론이 묶였음을 짧게 알린다 (Drone.cs)
+                HazardLinePulse(3);  // 사이렌과 함께 왼쪽 재해 줄이 느리게 세 번 반짝인다
+            }
             if (firstTime)
             {
                 state.Data.hazardSeen[kind] = true;
                 hazardSeenMemo[kind] = true;
                 state.Save();
             }
-            GameLog.Write("재해 경고: " + Balance.HazardNames[kind]);
+            GameLog.Write(HazardLogLine("재해 경고: " + Balance.HazardNames[kind], Balance.Planets[planetIndex].name, HazardCaptureRun));
         }
 
         if (hazardPhase == HazardPhase.Warning)
@@ -412,7 +427,8 @@ public partial class GameManager
                 SetBeamsVisible(false);
                 if (CrystalRuleOn) ShowFeedback("방전 폭풍 동안에는 드러난 광물이 숨지 않습니다");   // 크리스탈 숨김 시계가 멈춘다 (CrystalRule.cs)
             }
-            HazardSfx("hazard_start", "fail");   // 호출 배율 1: 기본 믹스(Sfx.BaseVol 0.8) 그대로 실효 약 -20dB (예전 0.6 호출로 -24.4dB였다)
+            HazardSfx("hazard_start", "fail");
+            if (!hazardBig) HazardLinePulse(2);   // 호출 배율 1: 기본 믹스(Sfx.BaseVol 0.8) 그대로 실효 약 -20dB (예전 0.6 호출로 -24.4dB였다)
             if (kind == 1) Sfx.SetLoop("blizzard_wind", true, 0.8f);   // 눈보라 바람: 끝날 때(EndHazardEffects)·리셋 때 끈다
             // 재해 매장지: 눈보라는 서리 매장지, 3회차 이상은 어느 재해든 금빛 희귀 매장지
             ClearHazardBonuses();
@@ -426,8 +442,8 @@ public partial class GameManager
                 if (frostSpawned == 0)
                 {
                     // 그래도 없다 (다 캤거나 기지 근처뿐): 없는 빛 기둥을 찾게 하지 않는다
-                    hazardTipNow = "기지 근처에서는 느려지지 않습니다";
-                    hazardEffectNow = "앞이 하얗게 막히고 이동이 40% 느려집니다. 근처에 서리 매장지가 없습니다";
+                    hazardTipNow = BlizzardSlowTip() + " · 기지 근처에서는 느려지지 않습니다";
+                    hazardEffectNow = Balance.HazardEffectLine(1).Replace("화물 피해는 없습니다", "근처에 서리 매장지가 없습니다");
                     hazardAvoidNow = "기지 근처에서는 느려지지 않습니다 · 화물 피해는 없습니다";
                     bannerKey = int.MinValue;
                     ShowFeedback("근처에 서리 매장지가 없습니다. 찾아 둔 광물을 캐거나 기지 근처에서 기다리세요");
@@ -444,7 +460,7 @@ public partial class GameManager
             // 경고 단계를 거치지 않고 진행된 경우 (연출 캡처 FxClip 등)
             hazardNameNow = Balance.HazardNames[kind];
             hazardTipNow = Balance.HazardTips[kind];
-            hazardEffectNow = Balance.HazardEffects[kind];
+            hazardEffectNow = Balance.HazardEffectLine(kind);
             hazardAvoidNow = Balance.HazardAvoid[kind];
         }
         hazardT -= dt;
@@ -505,8 +521,9 @@ public partial class GameManager
         hazardNameNow = Balance.HazardNames[HazardKind] + " + " + other;
         bannerKey = int.MinValue;
         HazardSfx("hazard_warn", "scan_cooldown", 0.7f);
+        if (!hazardBig) HazardLinePulse(2);
         ShowFeedback(other + "도 함께 옵니다  ·  " + (overlapType == 2 ? "푸른 원" : "붉은 원") + "도 피하세요");
-        GameLog.Write("재해 겹침: " + hazardNameNow);
+        GameLog.Write(HazardLogLine("재해 겹침: " + hazardNameNow, Balance.Planets[planetIndex].name, HazardCaptureRun));
     }
 
     // 큰 경고 띠 (처음 만난 재해·예전 UI): 초·안전 여부·겹침이 바뀔 때만 문자열을 새로 만든다
@@ -531,9 +548,13 @@ public partial class GameManager
     void UpdateBlizzard(float dt, float left)
     {
         float total = hazardDurTotal > 0f ? hazardDurTotal : Balance.HazardDuration[1];
-        float k = Mathf.Clamp01(Mathf.Min((total - left) / 2.5f, left / 2.5f));   // 2.5초에 걸쳐 짙어지고 걷힌다
-        RenderSettings.fogDensity = Mathf.Lerp(hazardFogDensity, Balance.BlizzardFogDensity, k);
-        RenderSettings.fogColor = Color.Lerp(hazardFogColor, new Color(0.86f, 0.9f, 0.95f), k * 0.8f);
+        // 맵 전체 안개: 몇 초에 걸쳐 가시거리 약 25m까지 짙어지고, 끝날 때 천천히 걷힌다 (Balance.Hazard.cs BlizzardFog*)
+        float k = Mathf.Clamp01(Mathf.Min((total - left) / Balance.BlizzardFogInSec, left / Balance.BlizzardFogOutSec));
+        float ke = k * k * (3f - 2f * k);
+        // 지수제곱 안개라 농도를 그대로 섞으면 앞부분이 너무 빨리 막힌다: 가시거리(1/농도)를 섞는다
+        float far0 = 1f / Mathf.Max(0.0005f, hazardFogDensity), far1 = 1f / Balance.BlizzardFogDensityFull;
+        RenderSettings.fogDensity = 1f / Mathf.Lerp(far0, far1, ke);
+        RenderSettings.fogColor = Color.Lerp(hazardFogColor, Balance.BlizzardFogColor, ke);
         UpdateBlizzardFx(k);   // 날리는 눈발 + 눈바람 판 (HazardFx.cs)
     }
 
@@ -881,6 +902,23 @@ public partial class GameManager
     // Sfx.Play는 파일도 합성음도 없는 이름이면 조용히 넘어가므로, 파일이 있는지 한 번만 보고 기억해 둔다
     static readonly Dictionary<string, bool> hazardSfxHas = new Dictionary<string, bool>();
     static readonly Dictionary<string, float> hazardSfxLast = new Dictionary<string, float>();
+
+    // 화면 검수 캡처(-uishots, 개발 빌드)는 재해를 25초마다 억지로 일으킨다. 그 창이 플레이 중인 게임 옆에서 함께 돌면
+    // 사이렌이 계속 들려 '얼음 행성에서 알람이 계속 온다'로 보였다 (2026-12-15 game_log: 두 프로세스가 같은 로그에 섞여 적힘).
+    // 로그에는 행성 이름과 [캡처] 표시를 붙여 두 실행의 기록을 구분한다 (캡처도 소리는 낸다: 사용자 결정 2026-12-15)
+    static int hazardCaptureRun = -1;
+    static bool HazardCaptureRun
+    {
+        get { if (hazardCaptureRun < 0) hazardCaptureRun = UiShotsRequested() ? 1 : 0; return hazardCaptureRun == 1; }
+    }
+    public static string HazardLogLine(string what, string planet, bool capture)
+        => (capture ? "[캡처] " : "") + what + " (" + (planet ?? "?") + ")";
+
+    // 작은 경고(사이렌·시작음)가 날 때 왼쪽 재해 줄을 느리게 반짝인다. 흔들림·번쩍임을 끈 설정이면 반짝임 없이 색만 바꾼다
+    void HazardLinePulse(int times)
+    {
+        HbHud.PulseHazard(times, Balance.HazardLinePulsePeriod, HbShakeOff);
+    }
 
     // minGap: 같은 소리를 이 간격(초) 안에 다시 내지 않는다 (3~4초짜리 파일이 겹쳐 소리 풀을 다 차지하지 않게)
     static void HazardSfx(string id, string fallback, float vol = 1f, float minGap = 0f)

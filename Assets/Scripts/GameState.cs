@@ -49,7 +49,8 @@ public class SaveData
     public int runEndUpgrades;                                       // 끝낸 회차에 산 강화 수
     public int[] runEndForks = new int[Balance.ForkCount];           // 끝낸 회차에 고른 갈림길 (forks 그대로)
     public double runEndGain;                                        // 끝낸 회차에 받은 항성 데이터
-    public int harmonyRunMask;                                       // 이번 회차에 기록 조각을 찾은 행성 (비트). 회차가 바뀌면 비운다 (HarmonyLogs.cs)
+    public int harmonyRunMask;                                       // 이번 회차에 기록 조각을 찾은(잔해를 조사한) 행성 (비트). 회차가 바뀌면 비운다 (HarmonyLogs.cs)
+    public int harmonySignalMask;                                    // 이번 회차에 스캔으로 하모니 신호를 잡은 행성 (비트, 옛 세이브는 0). 회차가 바뀌면 비운다 (HarmonyLogs.cs)
     // ---- 세이브 형식 2 (메타 재채점): 옛 세이브는 모두 기본값(0·false)으로 시작한다 ----
     public int runEndHarmony;                                        // 끝낸 회차에 찾은 하모니 호 기록 조각 수 (기록 화면용. 누적이 아니라 그 회차 몫)
     public double runEndPrevSeconds, runEndPrevGain;                 // 그 앞 회차의 걸린 시간·항성 데이터 (기록 화면의 '지난 탐사 대비'. 0 = 없음)
@@ -69,7 +70,7 @@ public class SaveData
     public double runEndLadderGain;                                  // 그때 받은 항성 데이터 (기록 화면용)
     public int metaSeed;                                             // 유물 뽑기 시드 (세이브마다 다르게. 0이면 Load가 정한다)
     public int saveVersion;                                         // 세이브 형식 번호. 0 = 이 필드가 생기기 전의 옛 세이브 (Load에서 처리)
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;   // 3: 엔진 레벨 ×2 (GameState.MigrateEngineLevels)
 
     // 새 게임 시작 레벨: 엔진과 스캐너는 1레벨로 시작한다
     static int[] StartingLevels()
@@ -584,7 +585,7 @@ public class GameState
     {
         if (i == (int)Balance.Up.BaseEvolve) return EvolveCap;
         var d = Balance.Upgrades[i];
-        int cap = Balance.RunLevelCap(Data.expedition);
+        int cap = Balance.RunLevelCapFor(i, Data.expedition);   // 엔진은 회차 최대가 두 배 (Lv16)
         return d.infinite ? cap : Math.Min(d.maxLevel, cap);
     }
     // 이번 회차 최대가 마지막 최대보다 낮은지 (다음 탐사에 더 올릴 수 있다)
@@ -759,7 +760,8 @@ public class GameState
 
     // 탐사선 수치
     // 강화 효과는 레벨마다 체감이 나도록 크게 잡았다 (엔진·스캐너·채굴·화물칸 모두 이전보다 강함)
-    public float MoveSpeed => 6f + 2.0f * Mathf.Min(Level(Balance.Up.Engine), 8);   // 엔진은 Lv8이 최대 (너무 빨라지지 않게)
+    // 엔진: Lv16이 최대 22m/s (레벨당 +1). 예전 Lv8 × 2m/s와 최고 속도는 같고 레벨당 효과는 절반 (옛 세이브는 Load에서 레벨 ×2)
+    public float MoveSpeed => Balance.EngineSpeedBase + Balance.EngineSpeedPerLevel * Mathf.Min(Level(Balance.Up.Engine), Balance.Upgrades[(int)Balance.Up.Engine].maxLevel);
     // 스캔 범위는 심층 스캐너만 늘린다. 스캐너는 재사용 대기시간만 줄인다.
     // 광역 채굴(R): 일정 시간 동안 범위 안의 광물을 한꺼번에 캔다. 스캔은 E
     // 광역 채굴은 Signal 칸의 강화로 연다 (Lv1부터 사용). 레벨마다 범위 +1m, 지속 +1초
@@ -776,20 +778,21 @@ public class GameState
     int Capped(Balance.Up u) => Math.Min(Level(u), Balance.Upgrades[(int)u].maxLevel);
     public double PerkBonus(int k) => Math.Pow(1 + Balance.Perks[k].perLevel, k < Data.perks.Length ? Data.perks[k] : 0);   // 연구도 곱으로 쌓인다
 
-    // 채굴 팔: Lv8까지 0.25초로 빨라지고, 그 뒤로는 레벨마다 7%씩 더 빨라진다 (최소 0.03초)
+    // 채굴 팔: 단단함 1인 광물을 캐는 시간 = 1.6초 ÷ Balance.MinePower(레벨) (레벨마다 ×1.1, 새 도구 Lv6·12·18·24마다 ×2).
+    //   실제 광물 하나의 시간은 여기에 광물·회차 단단함을 곱한다 (MineSecondsAt). 이 값만으로는 아주 작아진다 (Lv24 약 0.01초)
     public float MineTime
     {
         get
         {
-            // 채굴 팔: Lv8까지 0.25초로 빨라지고, Lv9~16은 레벨마다 7%씩 더 빨라진다 (최대 Lv16)
-            int ml = Level(Balance.Up.Mining);
-            float t = Mathf.Max(0.25f, 1.6f - 0.17f * Mathf.Min(ml, 8));
-            t *= Mathf.Pow(0.93f, Mathf.Max(0, ml - 8));
+            float t = Balance.MineBaseTime / Balance.MinePower(Level(Balance.Up.Mining));
             t *= Mathf.Pow(0.9f, Data.rewards[Balance.RewardMineSpeed]);   // 보상: 채굴 속도
             if (ForkIs(Balance.ForkDig, 2)) t *= Balance.ForkFastMineMul;   // 갈림길 '빠른 채굴'
-            return Mathf.Max(0.03f, t);
+            return Mathf.Max(1e-5f, t);
         }
     }
+    // 이 광물 하나를 캐는 데 걸리는 시간(초): GameManager.MineStep·HbMineSeconds와 같은 식 (재해 배율은 빼고)
+    public float MineSecondsAt(int ore) => MineTime * Balance.OreHardness[Mathf.Clamp(ore, 0, Balance.OreHardness.Length - 1)]
+        * Balance.RunHardnessAt(Data.expedition);
 
     // 인크리멘탈: 레벨마다 ×1.35 (30 → Lv12 1.1K → Lv25 54K ...)
     public double CargoCap => CargoCapAt(Level(Balance.Up.Cargo));
@@ -896,6 +899,15 @@ public class GameState
 
     // ---------- 프레스티지 ----------
     public double StarDataGain => Math.Floor(Balance.StarDataFor(Data.mined) * (HasRelic(Balance.RelicDataCore) ? Balance.RelicDataMul : 1));   // 유물 '데이터 코어'
+
+    // 세이브 이관 (형식 3 전): 엔진 레벨(지금 레벨·회차 시작 레벨)을 ×2 (최대 Lv16). 형식 3 이상은 건드리지 않는다
+    public static void MigrateEngineLevels(SaveData d)
+    {
+        if (d == null || d.saveVersion >= 3) return;
+        int e = (int)Balance.Up.Engine, max = Balance.Upgrades[e].maxLevel;
+        if (d.levels != null && e < d.levels.Length) d.levels[e] = Math.Min(max, d.levels[e] * 2);
+        if (d.runStartLevels != null && e < d.runStartLevels.Length) d.runStartLevels[e] = Math.Min(max, d.runStartLevels[e] * 2);
+    }
 
     // 세이브 이관 (형식 2 전, 정밀 착륙 칸이 '긴 정박'이던 세이브): 최대를 넘은 레벨을 최대로 내리고
     // 넘은 레벨들의 값(지금 정밀 착륙 비용 곡선 Balance.PerkCost 기준)을 항성 데이터로 돌려준다. 돌려준 양을 돌려준다.
@@ -1261,7 +1273,7 @@ public class GameState
                 Debug.LogWarning("세이브 로드 실패, 새로 시작합니다 (손상 파일은 .corrupt로 보관)");
             }
         }
-        Data = loaded ?? new SaveData();
+        Data = loaded ?? new SaveData { saveVersion = SaveData.CurrentVersion };   // 둘 다 깨져 새로 시작하면 이관(엔진 ×2 등)을 하지 않는다
 
         Data.levels = FixLength(Data.levels, Balance.Upgrades.Length);
         Data.warehouse = FixLength(Data.warehouse, Balance.OreName.Length);
@@ -1300,6 +1312,8 @@ public class GameState
             // 옛 세이브 (saveVersion이 생기기 전): 새 필드는 기본값(회차 끝 화면 없음, 이번 회차 기록 조각 없음)으로 시작한다.
             // 형식이 바뀌어 옮겨 담을 것이 생기면 여기에 버전별로 적는다
         }
+        // 형식 3 (엔진 최대 Lv8 → Lv16, 레벨당 +2 → +1m/s): 옛 엔진 레벨을 ×2로 옮겨 같은 속도를 지킨다 (Lv1 8m/s → Lv2 8m/s)
+        if (Data.saveVersion < 3) MigrateEngineLevels(Data);
         Data.saveVersion = SaveData.CurrentVersion;
         // 캔 매장지 기록은 그대로 불러온다. 다시 자라는 시간은 GameManager.ResetRunSession이 불러온 시점부터 새로 잰다.
         // (불러올 때 전부 다시 자란 것으로 치면 저장하고 이어하기만 해도 재생 대기 없이 광물이 가득 찬다)

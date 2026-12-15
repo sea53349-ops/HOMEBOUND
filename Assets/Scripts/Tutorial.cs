@@ -246,11 +246,13 @@ public partial class GameManager
         bool here = state.IsBaseBuilt(planetIndex);
         bool drone = free && !onBase && !onShip && here && hasCargo && !AtBase() && state.HasDrone && !droneBusy;
         bool lookBase = free && !onBase && !onShip && here && hasCargo && AtBase();
-        bool show = onBase || onShip || drone || lookBase;
+        bool relic = free && HarmonyInteractReady();   // 하모니 호 잔해 곁: 신호 조사 (F가 가장 먼저 잔해를 본다, HandleBaseInput)
+        bool show = relic || onBase || onShip || drone || lookBase;
         // 커서 옆 옛 안내는 끄고, 키트의 아래 가운데 행동 안내 한 곳에서 띄운다 (HomeboundUiBridge.PushPrompts).
         // 큰 안내 카드·말풍선과 화면 가운데에서 겹치지 않는다. 드론 남은 초는 매초 안내가 다시 튀지 않게 적지 않는다
         if (interactShown) { interactShown = false; HbUiKit.HbUI.SetShown(interactRoot, false); }
         hbInteractHint = !show ? null
+            : relic ? HarmonyInteractHint
             : onBase ? "제출 · 강화 창"
             : onShip ? "행성 이동 목록"
             : drone ? (droneTimer > 0f ? "드론 준비 중" : "드론 호출 · 화물을 창고로")

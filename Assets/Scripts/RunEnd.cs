@@ -30,7 +30,7 @@ public partial class GameManager
             new HbStat("갈림길", ForkSummaryOf(d.runEndForks, d.runEndRun)),
             new HbStat("항성 데이터", Balance.Format(d.runEndGain) + "개" + (prev && d.runEndPrevGain > 0 ? "  (지난 탐사 " + (d.runEndGain >= d.runEndPrevGain ? "+" : "−") + Balance.Format(System.Math.Abs(d.runEndGain - d.runEndPrevGain)) + ")" : "")),
             // 이번 탐사에 찾은 조각 (예전에는 모은 총수를 적어 이번 탐사 몫인지 알 수 없었다)
-            new HbStat("하모니 호 기록", "이번 탐사 " + d.runEndHarmony + "개  ·  모두 " + logs + " / " + HarmonyLogCount),
+            new HbStat(HarmonyName() + " 기록", "이번 탐사 " + d.runEndHarmony + "개  ·  모두 " + logs + " / " + HarmonyLogCount),
         };
         // 무한 모드 기록 (끝낸 회차가 무한 모드일 때)
         if (d.runEndRun > Balance.FinalExpedition && d.freeRuns > 0)

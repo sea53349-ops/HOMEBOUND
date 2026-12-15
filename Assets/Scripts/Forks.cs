@@ -78,7 +78,7 @@ public partial class GameManager
             case Balance.ForkDig:
             {
                 double dep = state.DepositAmount;
-                float mt = state.MineTime;
+                float mt = state.MineSecondsAt(Mathf.Max(0, planetIndex));   // 지금 행성 광물 하나의 시간 (MineTime만으로는 단단함이 빠져 0.01초처럼 보인다)
                 return new[] {
                     new HbChoiceCard("깊은 채굴",
                         ForkBody("같은 매장지에서 더 많이 캐요.",
@@ -86,7 +86,7 @@ public partial class GameManager
                         "채굴량 " + ForkPct(Balance.ForkDepositMul)),
                     new HbChoiceCard("빠른 채굴",
                         ForkBody("빨리 캐고 다음 매장지로 넘어가요.",
-                            "· 채굴 시간 " + ForkPct(Balance.ForkFastMineMul) + "\n  지금 " + ForkSec(mt) + " → " + ForkSec(Mathf.Max(0.03f, mt * Balance.ForkFastMineMul))),
+                            "· 채굴 시간 " + ForkPct(Balance.ForkFastMineMul) + "\n  지금 " + ForkSec(mt) + " → " + ForkSec(mt * Balance.ForkFastMineMul)),
                         "채굴 시간 " + ForkPct(Balance.ForkFastMineMul)),
                     new HbChoiceCard("재생 채굴",
                         ForkBody("캔 자리가 빨리 다시 자라 가까운 곳만 돌며 캐요.",
@@ -248,7 +248,7 @@ public partial class GameManager
         HbAchievements.Add(AchFullCargo);   // 가득 찬 순간이 자동 전송으로 바로 비워져도 '만선'은 센다
     }
 
-    // 갈림길 '메아리 스캔': 스캔이 끝나면 범위 밖에서 가장 가까운 매장지 몇 곳을 더 드러낸다 (HarmonyLogs.TryFindHarmonyLog에서 부른다)
+    // 갈림길 '메아리 스캔': 스캔이 끝나면 범위 밖에서 가장 가까운 매장지 몇 곳을 더 드러낸다 (GameManager.Scan.cs 스캔이 끝날 때 부른다)
     int ForkScanEcho()
     {
         if (!state.ForkIs(Balance.ForkScan, 3) || probe == null) return 0;

@@ -7,7 +7,7 @@ using UnityEngine.UI;
 //  - 연료 게이지: 회차 목표의 진행률(state.FuelProgress)을 % 로 보여 준다. 귀환 조건을 모두 채우면 100% → 탐사선 앞 목록에서 5로 출발
 //  - 탐사선 AI 노바(NOVA)의 대사: 화면 아래 대화창, 한 글자씩 찍힌다. 주요 순간에 한 번씩만. 한 번에 두 문장까지
 //    (더 길면 NovaNext로 나눠 차례로 말한다). 하모니 호 기록처럼 노바가 아닌 화자는 NovaSayNowAs/NovaEnqueueAs
-//  - 오프닝: 연료가 떨어져 암석 행성에 불시착하는 약 15초 컷신 ('처음부터'에서만, 아무 키로 건너뛰기)
+//  - 오프닝: 연료가 떨어져 암석 행성에 불시착하는 약 19초 컷신 ('처음부터'에서만, 아무 키로 건너뛰기)
 //  - 엔딩: 기지 옆 탐사선이 이륙하는 장면 + 노바의 마지막 대사 → 지구 귀환 비행 → 크레딧
 public partial class GameManager
 {
@@ -514,7 +514,11 @@ public partial class GameManager
         return go;
     }
 
-    // ---------- 오프닝: 연료가 떨어져 암석 행성에 불시착 (약 15초) ----------
+    // ---------- 오프닝: 연료가 떨어져 암석 행성에 불시착 (약 19초) ----------
+    // 0~12초 추락 → 12초 충돌 → OpeningAfterImpact초 검은 화면 정적 → 첫 시야가 OpeningEyesTime초에 걸쳐 열린다(눈을 뜨듯 한 번 깜박).
+    // 시야가 열리는 동안은 아직 컷신이다(조작·튜토리얼 카드 대기 시간이 흐르지 않는다). 건너뛰었으면 예전처럼 1초 페이드
+    public static float OpeningAfterImpact = 4.2f;   // 충돌 뒤 검은 화면 정적 (예전 2초)
+    public static float OpeningEyesTime = 3.4f;      // 첫 시야가 열리는 시간 (예전 1초)
     bool openingPlaying;
 
     IEnumerator OpeningSequence()
@@ -553,18 +557,41 @@ public partial class GameManager
         EnterPlanet(0);   // 하늘·조명·땅을 첫 행성 것으로 되돌린다
         ResetLook();      // 깨어난 첫 화면은 정해진 시선으로 (GameManager.Input.cs)
         UpdateCamera();
+        bool sawCrash = hbOpeningImpact;   // 충돌 장면까지 봤는가 (HbOpeningWake가 지운다)
+        NovaSayNow("…살았네요. 일단은요.", 1.6f);
+        HbOpeningWake();   // 새 UI: 충돌까지 봤다면 화면이 밝아질 즈음 약한 여진 (건너뛰었으면 없음)
+        if (fadeImage != null)
+        {
+            if (sawCrash) yield return OpeningEyesOpen();
+            else yield return Fade(1f, 0f, 1f);
+        }
         if (!inTitle && !paused) hud.SetActive(true);
         traveling = false;
         openingPlaying = false;
         GameLog.Write("오프닝 컷신 끝");
-        NovaSayNow("…살았네요. 일단은요.", 1.6f);
-        HbOpeningWake();   // 새 UI: 충돌까지 봤다면 화면이 밝아질 즈음 약한 여진 (건너뛰었으면 없음)
-        if (fadeImage != null) yield return Fade(1f, 0f, 1f);
         // 엔딩의 복선. 화면이 밝아지면 추락 직전에 잡힌 신호가 '이 성계 광물 지도'로 수신된다
         // (새 UI: '수신' 알림 카드, HomeboundUiBridge.cs). 바로 뒤 노바 첫 대사(NovaLines 0번)가 이 지도를 설명하고,
         // 엔딩에서 노바가 "우리가 처음 불시착했을 때 받은 그 데이터"라고 짚는 것이 이 알림이다.
         // 컷신을 건너뛰어도 이 정리 구간은 지나므로 새 게임마다 한 번 뜬다
         ShowFeedback("수신: 발신지 불명 신호 · 이 성계 광물 지도");
+    }
+
+    // 불시착 뒤 첫 시야: 반쯤 밝아졌다 한 번 감기듯 어두워지고 천천히 다 열린다. 아무 키나 누르면 0.3초에 연다
+    IEnumerator OpeningEyesOpen()
+    {
+        float T = Mathf.Max(0.5f, OpeningEyesTime);
+        for (float t = 0f; t < T; t += Time.unscaledDeltaTime)
+        {
+            if (fadeImage == null) yield break;
+            if (t > 0.4f && Input.anyKeyDown) { yield return Fade(fadeImage.color.a, 0f, 0.3f); yield break; }
+            float k = t / T;
+            float a = k < 0.32f ? Mathf.Lerp(1f, 0.5f, Mathf.SmoothStep(0f, 1f, k / 0.32f))
+                    : k < 0.45f ? Mathf.Lerp(0.5f, 0.82f, Mathf.SmoothStep(0f, 1f, (k - 0.32f) / 0.13f))
+                    : Mathf.Lerp(0.82f, 0f, Mathf.SmoothStep(0f, 1f, (k - 0.45f) / 0.55f));
+            fadeImage.color = new Color(0f, 0f, 0f, a);
+            yield return null;
+        }
+        if (fadeImage != null) fadeImage.color = new Color(0f, 0f, 0f, 0f);
     }
 
     IEnumerator OpeningInner()
@@ -637,7 +664,7 @@ public partial class GameManager
         }
 
         Sfx.TravelLoop(true);
-        const float Total = 14f;
+        float Total = 12f + Mathf.Max(0.5f, OpeningAfterImpact);   // 12초 충돌 뒤 검은 화면 정적
         int said = -1;
         float nextAlarm = 3f;
         bool engineOff = false, flashed = false;
