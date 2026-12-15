@@ -10,6 +10,8 @@ using UnityEngine;
 //  2) 떠난 행성의 지표 텍스처 캐시 해제 (GameManager.Terrain.cs ReleaseGroundTextures → GroundSurface.cs ReleaseGroundCache)
 //  3) 회차 끝 재개 단계: 실제 저장 경로(GameState.Save)로 단계마다 저장·불러오기, .bak 복구 때 보상을 건너뛰지 않음,
 //     runEndStep이 없는 옛 세이브·음수 값, 무한 모드 회차 끝은 '귀향'이 아님
+//  4) 튜토리얼 첫 카드: 노바 첫 대사가 늦거나 안 나와도 시간 제한 뒤에는 뜬다 (Tutorial.cs TutCardReady)
+//  5) 시선 초기화: 새 게임·불러오기·오프닝 끝·다음 회차·타이틀로 갈 때 yaw/pitch·흔들림이 처음 값으로 (GameManager.Input.cs ResetLook)
 // GameManager의 private 멤버는 리플렉션으로 부른다. 플레이 모드가 아니라 Awake·UI 생성은 돌지 않는다 (빈 GameManager 하나만 만든다)
 public static partial class AutoPlayBuild
 {
@@ -19,6 +21,8 @@ public static partial class AutoPlayBuild
         ok &= TechNovaFirstHold();
         ok &= TechGroundRelease();
         ok &= TechRunEndResume();
+        ok &= TechTutorialFirstCard();
+        ok &= TechResetLook();
         return ok;
     }
 
@@ -222,6 +226,87 @@ public static partial class AutoPlayBuild
             GameState.SaveDirOverride = prevDir;
             GameState.Slot = prevSlot;
             try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { }   // 이 테스트가 만든 임시 폴더만 지운다
+        }
+        return ok;
+    }
+
+    // 4) 튜토리얼 첫 카드 조건 (Tutorial.cs TutCardReady): 노바 첫 대사가 안 나와도 시간 제한 뒤에는 반드시 뜬다
+    static bool TechTutorialFirstCard()
+    {
+        bool ok = true;
+        try
+        {
+            var m = typeof(GameManager).GetMethod("TutCardReady", BindingFlags.Static | BindingFlags.NonPublic);
+            if (m == null) throw new MissingMethodException("GameManager.TutCardReady");
+            var fMax = typeof(GameManager).GetField("TutCardMaxWait", BindingFlags.Static | BindingFlags.NonPublic);
+            if (fMax == null) throw new MissingFieldException("GameManager.TutCardMaxWait");
+            float max = (float)fMax.GetValue(null);
+            bool Ready(int step, bool[] said, bool pending, float waited) => (bool)m.Invoke(null, new object[] { step, said, pending, waited });
+            bool[] none = new bool[SaveData.NovaLineCount], first = new bool[SaveData.NovaLineCount];
+            first[0] = true;
+            ok &= Check("튜토리얼 첫 카드: 첫 대사 전(새 게임 직후)에는 기다림", !Ready(0, none, true, 0f));
+            ok &= Check("튜토리얼 첫 카드: 첫 대사 뒤 단계 대사를 꺼내면 뜸", Ready(0, first, false, 0f));
+            ok &= Check("튜토리얼 첫 카드: 단계 대사가 대기열에 밀려 있으면 기다림", !Ready(0, first, true, 1f));
+            ok &= Check("튜토리얼 첫 카드: 첫 대사 표시가 꺼진 세이브도 시간 제한 뒤 뜸", Ready(0, none, true, max));
+            ok &= Check("튜토리얼 첫 카드: 단계 대사가 계속 밀려도 시간 제한 뒤 뜸", Ready(0, first, true, max));
+            ok &= Check("튜토리얼 첫 카드: 대사 기록이 없는(null·빈) 세이브도 시간 제한 뒤 뜸", Ready(0, null, false, max) && Ready(0, new bool[0], false, max) && !Ready(0, null, false, 0f));
+            ok &= Check("튜토리얼 카드: 2단계부터는 대사와 상관없이 뜸", Ready(1, none, true, 0f) && Ready(5, null, true, 0f));
+            ok &= Check("튜토리얼 첫 카드: 시간 제한은 정상 흐름(약 12초)보다 길고 1분보다 짧음", max > 12f && max <= 60f);
+        }
+        catch (Exception e)
+        {
+            ok &= Check("튜토리얼 첫 카드 테스트 중 예외: " + (e.InnerException ?? e).Message, false);
+        }
+        return ok;
+    }
+
+    // 5) 시선 초기화 (GameManager.Input.cs ResetLook): 직전 판의 시선·흔들림·돌아보기 연출이 새 판에 남지 않는다.
+    //    새 게임·불러오기(SaveSlots.cs)·오프닝 끝(Story.cs)·다음 회차 출발(Prestige.cs)·타이틀로(GameManager.Menu.cs)가 모두 부르는지도 본다
+    static bool TechResetLook()
+    {
+        bool ok = true;
+        GameObject go = null;
+        try
+        {
+            var gm = TechMakeGm(out go);
+            float yaw0 = (float)TechField("yaw").GetValue(gm), pitch0 = (float)TechField("pitch").GetValue(gm);
+            ok &= Check("시선 초기화: 처음 값은 yaw 180 · pitch 0", Mathf.Approximately(yaw0, 180f) && Mathf.Approximately(pitch0, 0f));
+            // 직전 판: 하늘을 올려다보며 옆을 보고, 흔들림·채굴 반동·기지 돌아보기가 도는 중
+            TechField("yaw").SetValue(gm, 37f);
+            TechField("pitch").SetValue(gm, -75f);
+            TechField("shakeT").SetValue(gm, 0.3f);
+            TechField("camPunch").SetValue(gm, 0.8f);
+            TechField("hbLookT").SetValue(gm, 0.2f);
+            TechCall(gm, "ResetLook");
+            ok &= Check("시선 초기화: yaw·pitch가 처음 값으로",
+                Mathf.Approximately((float)TechField("yaw").GetValue(gm), yaw0) && Mathf.Approximately((float)TechField("pitch").GetValue(gm), pitch0));
+            ok &= Check("시선 초기화: 흔들림·채굴 반동이 0, 돌아보기 연출이 멈춤",
+                (float)TechField("shakeT").GetValue(gm) == 0f && (float)TechField("camPunch").GetValue(gm) == 0f && (float)TechField("hbLookT").GetValue(gm) < 0f);
+
+            // 부르는 곳: 해당 함수 본문에 ResetLook()이 있어야 한다 (소스에서 함수 머리부터 다음 함수 머리 전까지)
+            string dir = Path.Combine(Application.dataPath, "Scripts");
+            bool Calls(string file, string func)
+            {
+                string src = File.ReadAllText(Path.Combine(dir, file));
+                int at = src.IndexOf(func, StringComparison.Ordinal);
+                if (at < 0) return false;
+                var next = Regex.Match(src.Substring(at + func.Length), @"\n    (?:static |public |private |protected |internal )*[\w<>\[\],\.]+ \w+\(");
+                string body = next.Success ? src.Substring(at, func.Length + next.Index) : src.Substring(at);
+                return body.Contains("ResetLook();");
+            }
+            ok &= Check("시선 초기화 호출: 새 게임·불러오기 (SaveSlots.cs OnSlotChosen 두 곳)",
+                Regex.Matches(File.ReadAllText(Path.Combine(dir, "SaveSlots.cs")), @"ResetLook\(\);").Count >= 2 && Calls("SaveSlots.cs", "void OnSlotChosen("));
+            ok &= Check("시선 초기화 호출: 오프닝 끝 (Story.cs)", File.ReadAllText(Path.Combine(dir, "Story.cs")).Contains("ResetLook();"));
+            ok &= Check("시선 초기화 호출: 다음 회차 출발 (Prestige.cs DepartNextExpedition)", Calls("Prestige.cs", "void DepartNextExpedition("));
+            ok &= Check("시선 초기화 호출: 타이틀로 (GameManager.Menu.cs ReturnToTitle)", Calls("GameManager.Menu.cs", "void ReturnToTitle("));
+        }
+        catch (Exception e)
+        {
+            ok &= Check("시선 초기화 테스트 중 예외: " + (e.InnerException ?? e).Message, false);
+        }
+        finally
+        {
+            if (go != null) UnityEngine.Object.DestroyImmediate(go);
         }
         return ok;
     }

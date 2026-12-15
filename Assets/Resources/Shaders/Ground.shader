@@ -4,6 +4,9 @@
 //  - 정점 색: 땅은 수십 m 크기의 넓은 얼룩, 잔돌은 돌마다 다른 밝기 (0.5 기준, 2배 곱).
 //  - 정점 알파 x _EmissionColor: 결정 싹·불씨 돌의 빛.
 //  - _BumpMap: 지표 그림의 밝기를 높이로 보고 코드로 만든 요철(노멀) 지도. 햇빛이 알갱이마다 그늘을 만든다.
+//    얼음·크리스탈은 이 요철 + 정반사가 3~11m 바닥에 물결처럼 보여 세기·매끈함을 낮췄다 (GroundSurface.cs).
+//  - _BumpFade: 낮은 각도로 보이는 2~4m 밖 바닥에서 위 요철과 정반사를 줄인다. 원근으로 세로가 눌려 결이 물결로 읽히기 때문.
+//    발밑(0~2m)은 그대로. 행성별 값은 GroundSurface.cs (크리스탈만 크게). 잔돌은 0.
 //  - _GrainBump: 잔자갈 무늬로 만든 잔요철 (발밑 2~10m에만). 2.4m 한 주기만 쓰면 물결처럼 줄지어 보여서
 //    돌리고 키운 둘째 좌표(주기 약 4.5m)와 반씩 섞어 줄무늬를 깬다.
 //  - _AntiTile: 같은 그림을 돌리고 키운 두 번째 사본을 잡음(_NoiseTex)으로 섞어 24m마다 같은 무늬가 반복되는 느낌을 깬다.
@@ -24,6 +27,7 @@ Shader "Homebound/Ground"
         _EmissionColor ("Emission (x vertex alpha x2)", Color) = (0,0,0,0)
         [Normal] _BumpMap ("Normal (from albedo)", 2D) = "bump" {}
         _BumpScale ("Normal Strength", Range(0, 2)) = 1
+        _BumpFade ("Normal Fade at Grazing (m 2~4+)", Range(0, 1)) = 0
         [Normal] _GrainBump ("Grain Normal", 2D) = "bump" {}
         _GrainBumpScale ("Grain Normal Strength", Range(0, 2)) = 0
         _GrainBumpNear ("Grain Normal Fade Start (m)", Float) = 2
@@ -37,7 +41,7 @@ Shader "Homebound/Ground"
         LOD 200
 
         CGPROGRAM
-        #pragma surface surf Standard fullforwardshadows
+        #pragma surface surf StandardSpecular fullforwardshadows
         #pragma target 3.0
 
         sampler2D _MainTex;
@@ -54,6 +58,7 @@ Shader "Homebound/Ground"
         half _Glossiness;
         fixed4 _EmissionColor;
         half _BumpScale;
+        half _BumpFade;
         half _GrainBumpScale;
         float _GrainBumpNear;
         float _GrainBumpFar;
@@ -66,9 +71,10 @@ Shader "Homebound/Ground"
             float2 uv_GrainTex;
             float4 color : COLOR;
             float3 worldPos;
+            float3 viewDir;   // o.Normal 을 쓰므로 접선 공간: z = 지면 노멀과 시선의 cos
         };
 
-        void surf (Input IN, inout SurfaceOutputStandard o)
+        void surf (Input IN, inout SurfaceOutputStandardSpecular o)
         {
             float2 uv = IN.uv_MainTex;
             // 반복 깨기: 37도 돌리고 0.61배로 키운 두 번째 좌표. 섞는 비율은 약 9m 크기의 잡음 얼룩
@@ -87,9 +93,14 @@ Shader "Homebound/Ground"
             c *= lerp(fixed3(1, 1, 1), g, _GrainStrength * fade);
             c *= lerp(fixed3(1, 1, 1), IN.color.rgb * 2.0, _MacroStrength);
 
+            // 스침각 감쇠: 거리 2~4m에서 켜지고, 시선이 눕을수록(cos 0.6→0.15) 세진다. 눈높이 1.5m면 3m≈0.3, 6m≈0.8, 10m 이후 1
+            half nv = saturate(normalize(IN.viewDir).z);
+            half fadeW = smoothstep(2.0, 4.0, camDist) * saturate((0.6 - nv) / 0.45);
+            half bumpAtt = 1 - _BumpFade * fadeW;
+
             // 요철: 지표 그림에서 만든 노멀(두 좌표를 같은 비율로 섞는다) + 가까운 곳의 잔자갈 노멀
-            half3 n1 = UnpackScaleNormal(tex2D(_BumpMap, uv), _BumpScale);
-            half3 n2 = UnpackScaleNormal(tex2D(_BumpMap, uv2), _BumpScale);
+            half3 n1 = UnpackScaleNormal(tex2D(_BumpMap, uv), _BumpScale * bumpAtt);
+            half3 n2 = UnpackScaleNormal(tex2D(_BumpMap, uv2), _BumpScale * bumpAtt);
             half3 n = normalize(lerp(n1, n2, mixT));
             half gb = _GrainBumpScale * saturate((_GrainBumpFar - camDist) / max(_GrainBumpFar - _GrainBumpNear, 0.01));
             if (gb > 0.001)
@@ -106,7 +117,9 @@ Shader "Homebound/Ground"
 
             o.Albedo = c;
             o.Normal = n;
-            o.Metallic = 0;
+            // 비금속과 같은 정반사색(감마 0.22). 같은 감쇠를 30%로 건다: 다 끄면 먼 바닥이 눈에 띄게 어두워진다 (근사 렌더 -19%)
+            // Specular 워크플로는 diffuse 를 (1 - 정반사 세기)로 줄이므로 감쇠 0 이면 예전 Metallic 0 과 같다
+            o.Specular = unity_ColorSpaceDielectricSpec.rgb * (1 - 0.3 * _BumpFade * fadeW);
             o.Smoothness = _Glossiness;
             o.Emission = _EmissionColor.rgb * (IN.color.a * 2.0);   // 잔돌 중 결정 싹·불씨 돌만 정점 알파로 빛난다 (땅은 발광색이 검정)
             o.Alpha = 1;

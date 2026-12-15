@@ -157,6 +157,7 @@ public partial class GameManager
         StartTitleMusic();
         ClearNova();
         ClearBigNotices();   // 기다리던 가운데 안내가 다음에 불러온 게임에서 뒤늦게 뜨지 않게 (Tutorial.cs 대기열)
+        ResetLook();   // 시선·흔들림·돌아보기 연출을 비운다 (다음 판에 이어지지 않게, GameManager.Input.cs)
         pausePanel.SetActive(false);
         hud.SetActive(false);
         controlsPanel.SetActive(false);

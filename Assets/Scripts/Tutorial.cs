@@ -359,7 +359,8 @@ public partial class GameManager
         }
     }
 
-    bool BigNoticeBlocked => upPanelOpen || travelPanelOpen || !HbExploring || HbUiKit.HomeboundUiBridge.BannerBusy;
+    // 키트의 고르기·받기 창(갈림길·보상 카드 등, Forks.cs KitModalUp)이 떠 있는 동안도 내려 둔다: 카드 사이로 안내 카드가 비치지 않게
+    bool BigNoticeBlocked => upPanelOpen || travelPanelOpen || !HbExploring || HbUiKit.HomeboundUiBridge.BannerBusy || KitModalUp;
 
     void UpdateBigNotice(float dt)
     {
@@ -584,7 +585,7 @@ public partial class GameManager
             if (hbTutTextDirty) hbTutCardDirty = true;   // 새 UI: 안내 카드의 키 이름도 다시 그린다
             hbTutTextDirty = false;
             tutShownStep = step;
-            if (newStep) tutNovaPending = HbTutorialNova(step);   // 노바 대사는 첫 대사 뒤에, 퍼센트 대사보다 먼저 한 줄씩 넣는다
+            if (newStep) { tutNovaPending = HbTutorialNova(step); tutCardWait = 0f; }   // 노바 대사는 첫 대사 뒤에, 퍼센트 대사보다 먼저 한 줄씩 넣는다
             tutText.text = "<color=#ffd76a><size=32><b>튜토리얼 " + (step + 1) + "/" + TutorialDone + " · " + TutorialTitles[step] + "</b></size></color>\n"
                 + HbTutorialText(step) + "\n<size=18><color=#9fb4c8>T: 튜토리얼 건너뛰기</color></size>";
             // 새 UI: 왼쪽 목표 패널과 오른쪽 알림 카드 사이에 들어가게 폭을 조금 줄인다
@@ -595,8 +596,23 @@ public partial class GameManager
         }
         // 새 UI: 안내 카드를 세이브의 단계에 맞춘다 (HbStaging.cs).
         // 첫 단계 카드는 노바의 첫 대사(광물 지도 설명 두 줄)가 끝나고 '몸부터 풀어 봐요'를 꺼낼 때 함께 띄운다.
-        // 화면이 밝아지는 순간 '수신' 알림 + 카드 + 말풍선 세 줄이 한꺼번에 몰리지 않게 한다 (0:17)
-        if (step > 0 || (d.novaSaid != null && d.novaSaid.Length > 0 && d.novaSaid[0] && tutNovaPending == null)) HbTutCardSync(step);
+        // 화면이 밝아지는 순간 '수신' 알림 + 카드 + 말풍선 세 줄이 한꺼번에 몰리지 않게 한다 (0:17).
+        // 대사가 늦거나 끝내 나오지 않아도(대기열이 계속 차 있음, 첫 대사 표시가 꺼진 세이브, 강화 순간 차례에 밀림 등)
+        // 탐사 화면에서 TutCardMaxWait초가 지나면 카드를 띄운다. 첫 단계에서 카드 없이 막히지 않게 한다
+        if (step == 0 && tutCardWait < TutCardMaxWait) tutCardWait += Time.deltaTime;
+        if (TutCardReady(step, d.novaSaid, tutNovaPending != null, tutCardWait)) HbTutCardSync(step);
+    }
+
+    // 첫 단계 카드를 대사 없이 띄우기까지 기다리는 최대 시간 (탐사 화면에 있던 시간, 초). 임시 값:
+    // 오프닝 뒤 정상 흐름(살았네요 → 첫 대사 두 줄 → '몸부터 풀어 봐요')은 약 12초라 그보다 넉넉히 둔다
+    const float TutCardMaxWait = 20f;
+    float tutCardWait;   // 지금 단계 카드를 기다린 시간 (단계가 바뀌면 0)
+
+    // 튜토리얼 카드를 띄울 때인지. 2단계부터는 늘, 첫 단계는 노바의 첫 대사 뒤 단계 대사를 꺼냈을 때 또는 오래 기다렸을 때
+    static bool TutCardReady(int step, bool[] novaSaid, bool novaPending, float waited)
+    {
+        if (step > 0 || waited >= TutCardMaxWait) return true;
+        return novaSaid != null && novaSaid.Length > 0 && novaSaid[0] && !novaPending;
     }
 
     // 튜토리얼을 마쳤거나 건너뛴 뒤 한 번, 귀환 목표를 '집으로 가는 길'로 크게 알린다.

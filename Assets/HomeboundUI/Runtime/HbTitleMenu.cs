@@ -46,6 +46,18 @@ namespace HbUiKit
         public static string Footnote;
 
         const float BtnW = 384f, BtnH = 70f, BtnGap = 14f;
+        // 기록 줄 아래 끝의 높이(화면 아래에서), 마지막 버튼과 기록 줄 사이의 최소 간격
+        const float FootY = 76f, FootGap = 16f;
+
+        // 메뉴 캔버스의 세로 길이 (CanvasScaler와 같은 셈: 기준 해상도와 CanvasMatch로 화면 크기를 나눈다)
+        static float CanvasHeight()
+        {
+            Vector2 r = HbTheme.ReferenceResolution;
+            float sw = Mathf.Max(0.01f, Screen.width / Mathf.Max(1f, r.x));
+            float sh = Mathf.Max(0.01f, Screen.height / Mathf.Max(1f, r.y));
+            float scale = Mathf.Pow(2f, Mathf.Lerp(Mathf.Log(sw, 2f), Mathf.Log(sh, 2f), HbTheme.CanvasMatch));
+            return Screen.height / Mathf.Max(0.01f, scale);
+        }
 
         sealed class Btn
         {
@@ -92,12 +104,28 @@ namespace HbUiKit
             srt.anchoredPosition = Vector2.zero; srt.sizeDelta = new Vector2(0f, 190f);
 
             int n = items == null ? 0 : items.Length;
+            // 기록 줄(Footnote) 높이. 버튼 묶음은 기록 줄과 FootGap 이상 떨어지게 둔다:
+            // 세로가 짧은 화면(21:9, 캔버스 높이 약 935)에서 마지막 '종료' 버튼이 기록 첫 줄에 3px까지 붙었다. 그만큼 묶음을 올린다
+            float fh = 0f;
+            if (!string.IsNullOrEmpty(Footnote))
+            {
+                int lines = 1;
+                for (int c = 0; c < Footnote.Length; c++) if (Footnote[c] == '\n') lines++;
+                fh = lines * Mathf.Ceil(HbTheme.SizeSmall * 1.3f);
+            }
+            float originY = Origin.y;
+            if (fh > 0f && n > 0)
+            {
+                float lastBottom = originY + (n - 1) * (BtnH + BtnGap) + BtnH * 0.5f;
+                float limit = CanvasHeight() - FootY - fh - FootGap;
+                if (lastBottom > limit) originY -= lastBottom - limit;
+            }
             for (int i = 0; i < n; i++)
             {
                 var b = new Btn { enabled = items[i].enabled };
                 b.panel = HbUI.Panel("button" + i, root, false, true);
                 b.rt = b.panel.rt;
-                HbUI.Place(b.rt, HbUI.TL, HbUI.ML, new Vector2(Origin.x, -Origin.y - i * (BtnH + BtnGap)), new Vector2(BtnW, BtnH));
+                HbUI.Place(b.rt, HbUI.TL, HbUI.ML, new Vector2(Origin.x, -originY - i * (BtnH + BtnGap)), new Vector2(BtnW, BtnH));
                 b.marker = HbUI.Img("marker", b.rt, HbSprites.IconTri, HbUI.A(HbTheme.Accent, 0f));
                 HbUI.Place(b.marker.rectTransform, HbUI.ML, HbUI.MC, new Vector2(28f, 0f), new Vector2(20f, 20f));
                 bool hasNote = !string.IsNullOrEmpty(items[i].note);
@@ -114,7 +142,7 @@ namespace HbUiKit
 
                 // 등장: 왼쪽에서 차례로 미끄러져 들어옴
                 Btn cb = b;
-                float baseX = Origin.x, y = -Origin.y - i * (BtnH + BtnGap);
+                float baseX = Origin.x, y = -originY - i * (BtnH + BtnGap);
                 float targetAlpha = b.enabled ? 1f : 0.38f;
                 cb.panel.group.alpha = 0f;
                 HbTween.Run(0.4f, k =>
@@ -125,15 +153,12 @@ namespace HbUiKit
             }
 
             // 기록 한 줄 (키 안내 위, 버튼 묶음과 같은 왼쪽 선). 금색 = '이 화면에서 자랑할 값'
-            if (!string.IsNullOrEmpty(Footnote))
+            if (fh > 0f)
             {
-                // 여러 줄이면 위로 쌓는다 (아래 줄이 키 안내 위 72px에 오게). 줄마다 색을 다르게 하려면 리치 텍스트를 쓴다
-                int lines = 1;
-                for (int c = 0; c < Footnote.Length; c++) if (Footnote[c] == '\n') lines++;
-                float fh = lines * Mathf.Ceil(HbTheme.SizeSmall * 1.3f);
+                // 여러 줄이면 위로 쌓는다 (아래 줄이 화면 아래에서 FootY에 오게). 줄마다 색을 다르게 하려면 리치 텍스트를 쓴다
                 var fn = HbUI.Label("footnote", root, Footnote, HbTheme.SizeSmall, HbUI.A(HbTheme.Gold, 0.92f), TextAnchor.LowerLeft);
                 fn.lineSpacing = 1.05f;
-                HbUI.Place(fn.rectTransform, HbUI.BL, HbUI.BL, new Vector2(Origin.x, 76f), new Vector2(1000f, fh));
+                HbUI.Place(fn.rectTransform, HbUI.BL, HbUI.BL, new Vector2(Origin.x, FootY), new Vector2(1000f, fh));
             }
 
             // 아래 키 안내

@@ -112,16 +112,17 @@ public partial class GameManager
     void BuildHazardBanner(Transform H)
     {
         // 두 줄: 이름·남은 시간·피하는 법 / 무슨 일이 일어나는지
-        // 둘째 줄을 22px로 키우며 틀을 960×104로 넓혔다 (세 줄로 넘쳐도 잘리지 않게 세로 넘침 허용)
+        // 자리·폭·높이는 띠를 켤 때 LayoutHazardBanner가 키트 HUD 패널 아래 끝과 글자 크기에 맞춰 정한다 (여기 값은 첫 자리)
         hazardBg = MakePanel(H, new Vector2(0, 322), new Vector2(960, 104), new Vector2(0.5f, 0.5f));
         HbHolo.Sliced(hazardBg, HbHolo.Warn()); hazardBg.pixelsPerUnitMultiplier = 1.2f;   // 홀로그램 경고 틀
         hazardBg.raycastTarget = false;
         hazardBg.gameObject.SetActive(false);
-        hazardText = MakeText(H, 24, TextAnchor.MiddleCenter);
+        hazardText = MakeText(H, 26, TextAnchor.MiddleCenter);
         hazardText.supportRichText = true;
         hazardText.verticalOverflow = VerticalWrapMode.Overflow;
         hazardText.lineSpacing = 0.95f;
         Place(hazardText.rectTransform, new Vector2(0, 322), new Vector2(1040, 104), new Vector2(0.5f, 0.5f));
+        hazardLayoutText = null;
         hazardText.gameObject.SetActive(false);
         hazardBannerOn = false;
         hazardArrowParent = H;   // 화면 밖 경고 원 화살표도 같은 캔버스에 (비행 중 HUD와 함께 숨는다)
@@ -181,12 +182,108 @@ public partial class GameManager
         if (hazardText == null) return;
         bool on = !string.IsNullOrEmpty(text) && Time.time >= hazardIntroUntil
                   && !(hazardIntroCard != null && bigCur == hazardIntroCard && !bigHidden);   // 카드가 띠 자리에 떠 있다
-        if (on) hazardText.text = text;
+        if (on)
+        {
+            if (!ReferenceEquals(text, hazardText.text)) hazardText.text = text;
+            LayoutHazardBanner();
+            if (HazardBannerHitsCard()) on = false;   // 다른 큰 안내 카드와 겹치면 카드가 내려갈 때까지 띠를 쉰다
+        }
         if (on == hazardBannerOn) return;
         hazardBannerOn = on;
         // 바로 끄지 않고 서서히 (키트 공통 도우미)
         HbUI.SetShown(hazardBg.gameObject, on, HbUI.FadeOutTime, HbUI.FadeInTime);
         HbUI.SetShown(hazardText.gameObject, on, HbUI.FadeOutTime, HbUI.FadeInTime);
+    }
+
+    // ── 경고 띠 자리 ─────────────────────────────────────────
+    // 키트 HUD의 목표(왼쪽 위)·연료(위 가운데)·광석(오른쪽 위) 패널 실제 끝을 화면 좌표로 읽어 그 아래로 12px 띄운다.
+    // 띠 폭은 글 길이에 맞추고, 좌우 패널 사이에 들어가지 않으면(글자 '크게'·좁은 화면) 그 패널들 아래로 내린다.
+    const float HazardBannerGap = 12f, HazardBannerPadX = 36f, HazardBannerPadY = 14f;
+    const float HazardBannerMinW = 640f, HazardBannerMaxW = 1120f, HazardBannerMinH = 88f;
+    static readonly Vector3[] hazardCorners = new Vector3[4];
+    string hazardLayoutText;   // 폭을 잰 글 (같은 글이면 다시 재지 않는다)
+    int hazardLayoutFont;
+    float hazardNeedW, hazardTextH = -1f;
+
+    // 키트 HUD 패널 하나의 사각형을 space 좌표로. 없거나 꺼져 있으면 false
+    // 찾은 패널은 기억한다 (HbHud.Rebuild로 새로 만들어지면 null이 되어 다시 찾는다)
+    readonly RectTransform[] hazardHudRts = new RectTransform[3];
+
+    bool HudRectIn(RectTransform space, int slot, string path, out Rect r)
+    {
+        r = default;
+        if (!HbHud.IsBuilt) return false;
+        var t = hazardHudRts[slot];
+        if (t == null) t = hazardHudRts[slot] = HbHud.Canvas.transform.Find(path) as RectTransform;
+        if (t == null || !t.gameObject.activeInHierarchy) return false;
+        t.GetWorldCorners(hazardCorners);
+        Vector3 a = space.InverseTransformPoint(hazardCorners[0]), b = space.InverseTransformPoint(hazardCorners[2]);
+        r = Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
+        return true;
+    }
+
+    void LayoutHazardBanner()
+    {
+        var hRt = hazardText.rectTransform.parent as RectTransform;
+        if (hRt == null) return;
+        Rect area = hRt.rect;
+        float M = HbTheme.Margin, gap = HazardBannerGap;
+
+        // 글 폭 (초 숫자가 바뀌어도 띠가 흔들리지 않게 40 단위로 올린다)
+        if (!ReferenceEquals(hazardLayoutText, hazardText.text) || hazardLayoutFont != hazardText.fontSize)
+        {
+            hazardLayoutText = hazardText.text;
+            hazardLayoutFont = hazardText.fontSize;
+            hazardText.horizontalOverflow = HorizontalWrapMode.Overflow;
+            hazardNeedW = Mathf.Ceil((Mathf.Ceil(hazardText.preferredWidth) + 2f * HazardBannerPadX) / 40f) * 40f;
+            hazardText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            hazardTextH = -1f;
+        }
+        float w = Mathf.Clamp(hazardNeedW, HazardBannerMinW, Mathf.Max(HazardBannerMinW, Mathf.Min(HazardBannerMaxW, area.width - 2f * M)));
+
+        // 연료 패널 아래 (키트가 없으면 키트 배치값: 위 여백 32 + 높이 66)
+        float top = area.yMax - M - 66f - gap;
+        Rect r;
+        if (HudRectIn(hRt, 0, "hud/fuel", out r)) top = r.yMin - gap;
+        // 목표·광석 패널: 띠 가로 범위와 겹치고 띠 윗변보다 아래까지 내려오면 그 아래로 내린다
+        float half = w * 0.5f, cx = area.center.x;
+        for (int i = 0; i < 2; i++)
+        {
+            bool got = HudRectIn(hRt, 1 + i, i == 0 ? "hud/objective" : "hud/ore", out r);
+            if (!got) continue;
+            bool xHit = r.xMax + gap > cx - half && r.xMin - gap < cx + half;
+            if (xHit && r.yMin < top + gap) top = Mathf.Min(top, r.yMin - gap);
+        }
+
+        // 높이: 줄바꿈한 글 실제 높이 + 위아래 여백
+        float tw = w - 2f * HazardBannerPadX;
+        var trt = hazardText.rectTransform;
+        if (!Mathf.Approximately(trt.sizeDelta.x, tw)) { trt.sizeDelta = new Vector2(tw, trt.sizeDelta.y); hazardTextH = -1f; }
+        if (hazardTextH < 0f) hazardTextH = Mathf.Ceil(hazardText.preferredHeight);   // 글·폭이 바뀔 때만 잰다
+        float h = Mathf.Max(HazardBannerMinH, hazardTextH + 2f * HazardBannerPadY);
+
+        Vector2 pos = new Vector2(0f, top - area.center.y - h * 0.5f);   // 띠 가운데 (부모 가운데 기준)
+        SetHazardRect(hazardBg.rectTransform, pos, new Vector2(w, h));
+        SetHazardRect(trt, pos, new Vector2(tw, h));
+    }
+
+    static void SetHazardRect(RectTransform rt, Vector2 pos, Vector2 size)
+    {
+        if ((rt.anchoredPosition - pos).sqrMagnitude > 0.01f) rt.anchoredPosition = pos;
+        if ((rt.sizeDelta - size).sqrMagnitude > 0.01f) rt.sizeDelta = size;
+    }
+
+    // 큰 안내 카드(Tutorial.cs hbNotice)가 떠 있고 띠와 겹치는가
+    bool HazardBannerHitsCard()
+    {
+        if (hbNotice == null || hbNotice.rt == null || !hbNotice.rt.gameObject.activeInHierarchy) return false;
+        var hRt = hazardBg.rectTransform.parent as RectTransform;
+        if (hRt == null) return false;
+        hbNotice.rt.GetWorldCorners(hazardCorners);
+        float cardTop = Mathf.Max(hRt.InverseTransformPoint(hazardCorners[1]).y, hRt.InverseTransformPoint(hazardCorners[0]).y);
+        var b = hazardBg.rectTransform;
+        float bannerBottom = b.anchoredPosition.y + hRt.rect.center.y - b.sizeDelta.y * 0.5f;
+        return cardTop > bannerBottom - HazardBannerGap;
     }
 
     // 크게 안내하는 재해인가: 그 종류를 처음 만났을 때만 (세이브 hazardSeen). 그 뒤로는 목표 패널 아래 작은 줄 하나
@@ -384,7 +481,18 @@ public partial class GameManager
 
     string hazardNameNow;
     string hazardBannerStr;
-    const int HazardBannerLine2Px = 22;   // 경고 띠 둘째 줄 글자 크기 (19px는 캡처에서 읽기 힘들었다)
+    int hazardLine2Px = 24;   // 경고 띠 둘째 줄 글자 크기 (HazardBannerFontSync가 정한다)
+
+    // 띠 글자 크기: 설정의 글자 배율(HbTheme.Px)을 따르고, 캔버스가 줄어드는 화면비(21:9 등)에서도 화면에서 첫 줄 24px·둘째 줄 22px 아래로 내려가지 않게.
+    // 본문 24px 규칙에 맞춰 첫 줄 26 / 둘째 줄 24 (1920×1080 기준). 크기가 바뀌면 캐시한 띠 글을 새로 만든다
+    void HazardBannerFontSync()
+    {
+        float sf = uiCanvas != null && uiCanvas.scaleFactor > 0.01f ? uiCanvas.scaleFactor : 1f;
+        int l1 = Mathf.Max(HbTheme.Px(26), Mathf.CeilToInt(24f / sf));
+        int l2 = Mathf.Max(HbTheme.Px(24), Mathf.CeilToInt(22f / sf));
+        if (hazardText != null && hazardText.fontSize != l1) { hazardText.fontSize = l1; hazardBannerStr = null; }
+        if (l2 != hazardLine2Px) { hazardLine2Px = l2; hazardBannerStr = null; }
+    }
 
     // 겹친 재해의 경고: 주 경고보다 2초 늦게 따로 알린다 (경고·진행 단계 모두에서 시계를 돌린다)
     void UpdateOverlapWarn(float dt)
@@ -405,16 +513,17 @@ public partial class GameManager
     string HazardBannerText(bool active, float t, bool safe)
     {
         int sec = Mathf.CeilToInt(Mathf.Max(0f, t));
+        HazardBannerFontSync();
         int key = sec * 8 + (active ? 4 : 0) + (safe ? 2 : 0) + (overlapWarned ? 1 : 0);
         if (key == bannerKey && hazardBannerStr != null) return hazardBannerStr;
         bannerKey = key;
         if (!active)
             hazardBannerStr = "<color=#ffd76a><b>" + hazardNameNow + " 접근</b></color>  " + sec + "초  ·  "
-                              + hazardTipNow + "\n<size=" + HazardBannerLine2Px + "><color=#ffd2c8>" + hazardEffectNow + "</color></size>";
+                              + hazardTipNow + "\n<size=" + hazardLine2Px + "><color=#ffd2c8>" + hazardEffectNow + "</color></size>";
         else
             hazardBannerStr = "<color=#ff8a70><b>" + hazardNameNow + "</b></color>  " + sec + "초  ·  "
                               + (safe ? "<color=#9be29b>안전 구역</color>" : hazardTipNow)
-                              + "\n<size=" + HazardBannerLine2Px + "><color=#ffd2c8>" + (safe ? hazardAvoidNow : hazardEffectNow) + "</color></size>";
+                              + "\n<size=" + hazardLine2Px + "><color=#ffd2c8>" + (safe ? hazardAvoidNow : hazardEffectNow) + "</color></size>";
         return hazardBannerStr;
     }
 

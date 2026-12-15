@@ -127,7 +127,8 @@ public partial class GameManager
     const float ExpW = 1040f, ExpTitleH = 64f, ExpBtnH = 60f, ExpKeysH = 32f, ExpGap = 8f, ExpPad = 24f;
     const float ExpThumbW = 88f, ExpThumbH = 66f;   // 연구 그림 칸 (그림 512×384와 같은 4:3)
     static bool ExpLarge => HbTheme.FontScale > 1.01f;
-    static float ExpInfoH => ExpLarge ? 104f : 88f;   // 안내 세 줄
+    // 안내 세 줄 (줄 간격 1.0, 24px 한 줄이 약 36px). 예전 88에서는 세 줄이 칸을 넘쳐 머리 줄·첫 연구 줄에 5px까지 붙었다
+    static float ExpInfoH => ExpLarge ? 140f : 120f;   // 크게(29px 한 줄 약 44px). 21:9 크게에서도 묶음 높이 924 < 캔버스 935
     static float ExpRowH => ExpLarge ? 96f : 84f;     // 이름·효과 두 줄 + 위아래 여백
     static float ExpRecordH => ExpLarge ? 76f : 64f;  // 무한 모드 기록 두 줄 (기록 · 목표 n/7)
 
@@ -168,7 +169,7 @@ public partial class GameManager
         // 안내 (한~세 줄): 이번 탐사 결과, 연구 설명, 회차 수치
         expInfo = BText(top, BF(24), TextAnchor.MiddleCenter, false);
         expInfo.horizontalOverflow = HorizontalWrapMode.Wrap;
-        expInfo.lineSpacing = 1.05f;
+        expInfo.lineSpacing = 1.0f;
         PlaceRect(expInfo.rectTransform, new Vector2(0, -y), new Vector2(ExpW, ExpInfoH), new Vector2(0.5f, 1f));
         y += ExpInfoH + ExpGap;
 
@@ -365,6 +366,7 @@ public partial class GameManager
         _ = EnsureTierModelsAsync();   // 새 회차에서 열리는 기지·탐사선 단계 모델을 불러온다
         landedPlanet = -1;   // 새 회차의 첫 착륙에도 정밀 착륙이 돈다
         EnterPlanet(0);
+        ResetLook();   // 새 회차 첫 착륙도 정해진 시선으로 (GameManager.Input.cs)
         StartGame();
         HbGameLoaded();   // 새 UI: 새 회차 값으로 HUD를 조용히 새로 그린다
         GameLog.Write("다음 탐사 출발: " + state.Data.expedition + "회차");

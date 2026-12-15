@@ -109,7 +109,8 @@ namespace HbUiKit
             group.blocksRaycasts = false;
             group.alpha = 0f;
 
-            var dim = HbUI.Img("dim", root, HbSprites.White, new Color(0f, 0.01f, 0.03f, 0.78f));
+            // 바탕을 충분히 어둡게: 0.78이면 카드 사이 빈틈으로 밑의 HUD 안내·연구 창 글자가 읽힐 만큼 비쳤다
+            var dim = HbUI.Img("dim", root, HbSprites.White, new Color(0f, 0.01f, 0.03f, 0.9f));
             HbUI.Fill(dim.rectTransform);
 
             ArtH = items.Length >= 4 ? ArtH4 : ArtH3;

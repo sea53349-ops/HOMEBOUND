@@ -54,6 +54,8 @@ namespace HbUiKit
         public static float BackdropZoomPerSecond = 0.004f;
 
         const float PanelW = 660f, MaxTableW = 1500f, RowH = 62f, CountTime = 0.7f, WideRowW = 1600f;
+        // 이름 칸과 값 칸 사이 최소 간격 (예전 32: 긴 값이 이름에 거의 붙어 보였다)
+        const float LabelGap = 64f;
 
         sealed class Row
         {
@@ -136,6 +138,7 @@ namespace HbUiKit
             // 기록 줄
             int n = stats == null ? 0 : stats.Length;
             float tableW = PanelW;
+            float maxLabW = 0f, maxValW = 0f;
             var labels = new List<Text>();
             for (int i = 0; i < n; i++)
             {
@@ -158,17 +161,19 @@ namespace HbUiKit
                 HbUI.Place(line.rectTransform, HbUI.BL, HbUI.BL, Vector2.zero, new Vector2(PanelW, 1f));
                 rows.Add(r);
 
-                // 이름과 값(셈이 끝난 값 기준)이 한 줄에 들어가게 표 폭을 넓힌다 ('무한 모드 기록'처럼 긴 값이 이름 쪽으로 넘쳐 겹쳤다)
+                // 이름 칸 폭(가장 긴 이름)과 값 칸 폭(가장 긴 값, 셈이 끝난 값 기준)을 모은다.
+                // 표 폭 = 이름 칸 + 간격 LabelGap + 값 칸: 긴 값('다음 무한 목표')도 모든 이름보다 LabelGap 이상 떨어진다
                 if (!wide)
                 {
                     string shown = r.value.text;
                     if (r.count >= 0) r.value.text = ValueText(r.count, r.suffix);
-                    float need = 38f + Mathf.Ceil(label.preferredWidth) + 32f + Mathf.Ceil(r.value.preferredWidth) + 6f;
+                    maxLabW = Mathf.Max(maxLabW, Mathf.Ceil(label.preferredWidth) + 8f);
+                    maxValW = Mathf.Max(maxValW, Mathf.Ceil(r.value.preferredWidth));
                     r.value.text = shown;
-                    tableW = Mathf.Max(tableW, need);
                 }
                 labels.Add(wide ? null : label);
             }
+            if (maxValW > 0f) tableW = Mathf.Max(tableW, 38f + maxLabW + LabelGap + maxValW + 6f);
             // 표 폭 맞추기 (최대 1500, 그래도 넘치면 값 글자를 줄인다)
             tableW = Mathf.Min(tableW, MaxTableW);
             if (tableW > PanelW + 0.5f)
@@ -186,7 +191,7 @@ namespace HbUiKit
                 if (labels[i] == null) continue;
                 float labW = Mathf.Ceil(labels[i].preferredWidth) + 8f;
                 labels[i].rectTransform.sizeDelta = new Vector2(labW, labels[i].rectTransform.sizeDelta.y);
-                float valW = tableW - 38f - labW - 32f;
+                float valW = tableW - 38f - maxLabW - LabelGap - 6f;   // 값 칸은 모든 줄이 같은 폭 (가장 긴 이름 뒤 LabelGap부터)
                 rows[i].value.rectTransform.sizeDelta = new Vector2(valW, rows[i].value.rectTransform.sizeDelta.y);
                 rows[i].value.resizeTextForBestFit = true;
                 rows[i].value.resizeTextMinSize = HbTheme.SizeBody;

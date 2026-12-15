@@ -160,12 +160,19 @@ public partial class GameManager
     // 이 대사를 키트 말풍선에 그릴 수 있는가.
     // 키트 HUD 캔버스는 원본 캔버스 아래에 그려진다. 그래서 원본의 검은 화면·컷신 띠·보상 창·다음 탐사 창이
     // 떠 있는 동안에는 말풍선이 가려진다. 그때는 예전 대화 상자(원본 캔버스 맨 위)에 그린다.
+    //   연구 창이 맨 위에 떠 있으면(HbResearchOnTop) 원본 HUD가 꺼져 있어도 키트 말풍선에 그린다: 말풍선은 창 왼쪽 바깥에 뜬다
+    //   (HbCenterWindowPx → HbHud.SetCenterWindow). 예전에는 연구 창에서 원본 상자(화면 아래 가운데)가 무한 기록·조작 안내를 덮었다
     bool HbNovaOnKit()
     {
-        return hud != null && hud.activeSelf
-            && !traveling && !endingFlight && !openingPlaying && !expeditionOpen
+        bool screenOk = HbResearchOnTop || (hud != null && hud.activeSelf && !expeditionOpen);
+        return screenOk
+            && !traveling && !endingFlight && !openingPlaying
             && (fadeImage == null || fadeImage.color.a < 0.35f);
     }
+
+    // 키트 말풍선에 그릴 차례인데 가운데 창(강화·연구) 바깥 자리가 모자라 숨겨 둔 중인가 (16:10의 강화 창 등).
+    // 이때 원본 대사 줄은 새 대사를 꺼내지 않고 말하던 대사의 시간도 멈춘다: 창이 닫히면 이어서 말한다 (Story.cs UpdateNova)
+    bool HbNovaHeld() => HbNovaOnKit() && HbDialogue.HeldByWindow;
 
     // 원본이 지금 말하는 대사(novaCur)를 키트 말풍선에 맞춘다. 닫는 때는 원본 타이머가 정한다.
     void HbNovaSync(bool onKit)

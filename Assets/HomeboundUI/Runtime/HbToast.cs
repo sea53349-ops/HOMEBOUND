@@ -46,7 +46,8 @@ namespace HbUiKit
         public static int PendingCount { get { return pending.Count; } }
 
         // 가운데 창이 떠 있고 바깥 자리가 모자라 알림을 미루는 중인가 (HbHud.SetCenterWindow)
-        static bool Held { get { float r = HbHud.SideRoom; return r >= 0f && r < DockMinW; } }
+        //   카드 고르기(HbChoice)가 떠 있는 동안도 미룬다: 카드가 화면 양옆까지 차서 알림이 카드 그림을 가렸다 (이어하기 보상 카드 위 '도전 과제 보상')
+        static bool Held { get { if (HbChoice.IsVisible) return true; float r = HbHud.SideRoom; return r >= 0f && r < DockMinW; } }
 
         /// <summary>방금(gap초 안에) 다른 알림이 떴으면 gap초 뒤에 띄웁니다 (한 프레임에 알림이 겹쳐 읽히지 않게). onShow는 실제로 띄울 때 부릅니다.</summary>
         public static void ShowAfterQuiet(string caption, string body, HbToastKind kind, float gap = 1.5f, System.Action onShow = null)
@@ -204,6 +205,10 @@ namespace HbUiKit
                 if (p.onShow != null) p.onShow();
             }
             if (host == null) return;
+            // 카드 고르기 중: 이미 떠 있던 알림(고르기 직전에 뜬 것)도 숨기고 남은 시간을 멈춘다. 고르기가 끝나면 다시 보인다
+            bool choosing = HbChoice.IsVisible;
+            if (host.gameObject.activeSelf == choosing) host.gameObject.SetActive(!choosing);
+            if (choosing) return;
             PlaceHost();
             float target = 0f;
             float lerp = 1f - Mathf.Exp(-dt * 14f);

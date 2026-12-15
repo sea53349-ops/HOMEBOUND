@@ -488,6 +488,7 @@ namespace HbUiKit
             int which = 0;
             string interact = g.HbInteractHint;
             if (g.HbPanelOpen) which = 0;                                  // 강화 창·이동 목록이 열려 있으면 그 창의 안내만
+            else if (HbChoice.IsVisible) which = 0;                        // 갈림길·보상 카드를 고르는 중: 카드 사이로 상호작용 안내가 비치지 않게
             else if (interact != null) which = 6;                          // 기지·탐사선 앞: 상호작용 키가 지금 하는 일 (Tutorial.cs)
             else if (g.HbHasBuildOre && g.HbAtBuildSpot) which = 3;        // 기지를 세울 수 있다
             else if (g.HbNearOre && !g.HbCargoFull) which = 2;             // 광물을 조준했다

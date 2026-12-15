@@ -351,14 +351,17 @@ public partial class GameManager
         if (novaCur == null)
         {
             if (novaQueue.Count == 0) { HideNova(); return; }
-            // 강화 창이 열린 동안은 새 대사를 미룬다 (말풍선이 강화 목록을 가린다). 튜토리얼 중에는 강화 안내가 필요하니 예외
-            if (upPanelOpen && state.Data.tutorialStep >= TutorialDone) { HideNova(); return; }
+            // 강화·연구 창이 열려 있으면 키트 말풍선이 창 왼쪽 바깥에 뜬다 (HbHud.SetCenterWindow).
+            // 바깥 자리가 모자랄 때(16:10 강화 창 등)만 새 대사를 창이 닫힐 때까지 미룬다 (말풍선이 목록을 가리지 않게).
+            // 예전에는 강화 창이 열리면 화면비와 상관없이 미뤄, 자리가 넉넉한 16:9 크게·21:9에서도 말풍선이 뜨지 않았다
+            if (HbNovaHeld()) { HideNova(); return; }
             ShowNovaLine(novaQueue.Dequeue(), 3.4f);
         }
         bool onKit = HbNovaOnKit();
         HbNovaPlace();
         if (novaRoot.activeSelf == onKit) novaRoot.SetActive(!onKit);
         HbNovaSync(onKit);
+        if (onKit && HbUiKit.HbDialogue.HeldByWindow) return;   // 창 때문에 말풍선을 숨긴 동안은 대사 시간을 멈춘다 (닫히면 이어서)
         novaT += dt;
         int n = Mathf.Min(novaCur.Length, Mathf.FloorToInt(novaT * NovaCharsPerSec));
         // 글자 수가 바뀐 프레임에만 잘라 넣는다 (다 찍힌 뒤에 매 프레임 새 문자열을 만들지 않게)
@@ -548,6 +551,7 @@ public partial class GameManager
         cam.farClipPlane = 900f;
         if (fadeImage != null) fadeImage.color = Color.black;
         EnterPlanet(0);   // 하늘·조명·땅을 첫 행성 것으로 되돌린다
+        ResetLook();      // 깨어난 첫 화면은 정해진 시선으로 (GameManager.Input.cs)
         UpdateCamera();
         if (!inTitle && !paused) hud.SetActive(true);
         traveling = false;

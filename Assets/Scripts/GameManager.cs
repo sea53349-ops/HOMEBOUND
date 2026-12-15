@@ -83,8 +83,8 @@ public partial class GameManager : MonoBehaviour
     Camera cam;
     Mode mode = Mode.Planet;
     int planetIndex = -1;
-    float yaw = 180f;
-    float pitch;
+    float yaw = LookYawStart;     // 판을 바꿀 때 ResetLook이 처음 값으로 되돌린다 (GameManager.Input.cs)
+    float pitch = LookPitchStart;
     float scanCooldownLeft;
     bool scanActive;              // 스캔 파동이 퍼지는 중
     float scanT;

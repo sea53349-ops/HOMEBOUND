@@ -31,6 +31,22 @@ public partial class GameManager
         yaw = Mathf.Repeat(yaw, 360f);
     }
 
+    // 새 판의 첫 시선: 착륙 지점에서 기지·탐사선 쪽(yaw 180)을 수평(pitch 0)으로 본다 (SkyProcedural.cs '착륙 첫 시야')
+    const float LookYawStart = 180f, LookPitchStart = 0f;
+
+    // 새 게임·불러오기·다음 회차 출발·오프닝 끝·타이틀로 돌아가기에서 부른다.
+    // 시선은 세이브에 없고 판을 바꿔도 이어졌다: 직전 판에서 하늘을 보고 있었으면 새 게임 첫 화면이 하늘만 보였다.
+    // 돌아보기 연출·화면 흔들림·채굴 반동도 함께 비운다 (다음 UpdateCamera가 이 값으로 카메라를 맞춘다)
+    void ResetLook()
+    {
+        HbLookCancel();
+        yaw = LookYawStart;
+        pitch = LookPitchStart;
+        shakeT = 0f;
+        camPunch = 0f;
+        if (probe != null) probe.rotation = Quaternion.Euler(0, yaw, 0);
+    }
+
     // F: 기지 근처에서 제출, B: 중앙(착륙 지점) 근처에서 탐사기지 건설
     void HandleBaseInput()
     {

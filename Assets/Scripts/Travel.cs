@@ -447,8 +447,17 @@ public partial class GameManager
         travelLiftPlume = MakeLiftPlume(pt.parent, size);   // Story.cs (엔딩 이륙과 같은 화염)
         float groundY = SurfaceY(b.center.x, b.center.z);
         bool dustDone = false;
-        Vector3 camPos = cam.transform.position;
+        // 카메라 자리: 1인칭 눈 위치 그대로면 탐사선에 붙어 선 경우 선체·기지 속에 들어가 화면이 가려진다.
+        // 탐사선 크기에 맞춘 거리·높이로 물러난 자리 중 땅·기지·바위에 가리지 않는 쪽을 고른다 (TravelLiftCamPos)
+        Vector3 camPos = TravelLiftCamPos(b, size, groundY);
         Quaternion camRot0 = cam.transform.rotation;
+        if ((camPos - cam.transform.position).sqrMagnitude > 0.0001f)
+        {
+            // 자리를 옮겼다(컷): 첫 프레임부터 탐사선과 그 아래 땅을 본다
+            Vector3 l0 = b.center - camPos;
+            if (l0.sqrMagnitude > 0.01f) camRot0 = Quaternion.LookRotation(l0);
+            cam.transform.SetPositionAndRotation(camPos, camRot0);
+        }
         float fadeFrom = fadeImage.color.a;
         time = Mathf.Max(0.4f, time);
         float skipAt = -1f;   // 건너뛴 시각 (-1 = 건너뛰지 않음)
@@ -466,10 +475,11 @@ public partial class GameManager
             if (travelLiftPlume != null)
             {
                 travelLiftPlume.transform.position = pt.position + nozzleOff;
-                travelLiftPlume.power = Mathf.Lerp(0.15f, 1f, ign);
+                travelLiftPlume.power = Mathf.Lerp(0.15f, TravelLiftPlumePower, ign);   // 최대 세기를 낮춰 먼지가 주인공
             }
-            // 카메라는 제자리에서 떠오르는 탐사선을 올려다본다 (점화 순간에만 살짝 떨린다)
-            Vector3 look = b.center + Vector3.up * rise - camPos;
+            // 카메라는 제자리에서 떠오르는 탐사선을 올려다본다 (점화 순간에만 살짝 떨린다).
+            // 탐사선을 그대로 따라 올려다보면 땅의 먼지가 화면 밖으로 빠지므로 떠오른 높이의 일부만 따라간다
+            Vector3 look = b.center + Vector3.up * (rise * TravelLiftLookFollow) - camPos;
             Quaternion want = look.sqrMagnitude > 0.01f ? Quaternion.LookRotation(look) : camRot0;
             cam.transform.rotation = Quaternion.Slerp(camRot0, want, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / 0.5f)));
             cam.transform.position = camPos + Random.insideUnitSphere * TravelLiftShake * (1f - k) * HbShakeMul;
@@ -494,6 +504,102 @@ public partial class GameManager
         cam.transform.position = camPos;
     }
 
+    // ---------- 이륙 장면의 카메라 자리 ----------
+    // 탐사선에서 크기에 맞춘 거리만큼 물러나 조금 높은 곳에서 본다: 떠오르는 탐사선과 엔진 아래 먼지가 한 화면에 들어온다.
+    // 지금 보던 방향에서 가까운 쪽부터 30도씩 돌려 보며, 카메라가 기지·탐사선·바위 속이 아니고
+    // 탐사선과 그 아래 땅까지의 시선을 땅·기지·바위가 가리지 않는 첫 자리를 고른다. 그런 자리가 없으면 한 번 더 멀리, 그래도 없으면 높이 올린다.
+    // 조정 값 (임시)
+    public static float TravelLiftCamDist = 2.4f;        // 탐사선과의 수평 거리 = 탐사선 크기(가장 긴 변) × 이 값
+    public static float TravelLiftCamMin = 8f;           // 수평 거리의 최소값 (m)
+    public static float TravelLiftCamHeight = 0.35f;     // 땅 위 높이 = 탐사선 크기 × 이 값
+    public static float TravelLiftCamHeightMin = 1.6f;   // 땅 위 높이의 최소값 (m)
+    public static float TravelLiftLookFollow = 0.75f;    // 시선이 떠오르는 탐사선을 따라가는 비율 (1이면 탐사선 가운데, 낮을수록 땅의 먼지가 오래 보인다)
+    const int TravelLiftCamDirs = 12;                    // 살펴볼 방향 수 (30도 간격)
+
+    Vector3 TravelLiftCamPos(Bounds ship, float size, float groundY)
+    {
+        Vector3 cur = cam.transform.position;
+        Vector3 focus = ship.center;
+        float dist = Mathf.Max(TravelLiftCamMin, size * TravelLiftCamDist);
+        float lift = Mathf.Max(TravelLiftCamHeightMin, size * TravelLiftCamHeight);
+        bool hasBase = baseRoot != null && baseRoot.gameObject.activeInHierarchy;
+        Bounds baseB = hasBase ? RendererBounds(baseRoot.gameObject) : default;
+
+        // 지금 자리가 이미 충분히 멀고 가리는 것이 없으면 그대로 둔다 (보던 구도를 끊지 않는다)
+        Vector3 flat = new Vector3(cur.x - focus.x, 0f, cur.z - focus.z);
+        if (flat.magnitude >= dist * 0.9f && cur.y >= groundY + TravelLiftCamHeightMin * 0.5f
+            && TravelLiftCamClear(cur, ship, baseB, hasBase, groundY)) return cur;
+
+        Vector3 dir0 = flat;
+        if (dir0.sqrMagnitude < 0.01f) dir0 = new Vector3(-cam.transform.forward.x, 0f, -cam.transform.forward.z);
+        dir0 = dir0.sqrMagnitude > 1e-4f ? dir0.normalized : Vector3.back;
+        float edge = Balance.Planets[planetIndex].half - 2f;
+        float step = 360f / TravelLiftCamDirs;
+        for (int ring = 0; ring < 2; ring++)
+        {
+            float d = dist * (ring == 0 ? 1f : 1.35f);
+            for (int i = 0; i < TravelLiftCamDirs; i++)
+            {
+                // 0, +30, -30, +60, -60 … 180도 순서 (지금 보던 방향에서 가까운 쪽부터)
+                float a = ((i + 1) / 2) * step * ((i & 1) == 1 ? 1f : -1f);
+                Vector3 dir = Quaternion.Euler(0f, a, 0f) * dir0;
+                Vector3 p = focus + dir * d;
+                if (Mathf.Abs(p.x) > edge || Mathf.Abs(p.z) > edge) continue;   // 맵 밖
+                p.y = Mathf.Max(SurfaceY(p.x, p.z), groundY) + lift;
+                if (TravelLiftCamClear(p, ship, baseB, hasBase, groundY)) return p;
+            }
+        }
+        // 가리지 않는 자리가 없다: 보던 방향으로 물러나 탐사선 크기만큼 더 높이 올라가 내려다본다
+        Vector3 q = focus + dir0 * dist;
+        q.x = Mathf.Clamp(q.x, -edge, edge);
+        q.z = Mathf.Clamp(q.z, -edge, edge);
+        q.y = Mathf.Max(SurfaceY(q.x, q.z), groundY) + lift + size;
+        return q;
+    }
+
+    // 카메라 자리 p가 기지·탐사선·바위 속이 아니고, 탐사선 가운데와 엔진 아래 땅까지 보이는지
+    bool TravelLiftCamClear(Vector3 p, Bounds ship, Bounds baseB, bool hasBase, float groundY)
+    {
+        Bounds shipPad = ship; shipPad.Expand(2f);
+        if (shipPad.Contains(p)) return false;
+        Bounds basePad = baseB; basePad.Expand(2f);
+        if (hasBase && basePad.Contains(p)) return false;
+        for (int i = 0; i < obstacles.Count; i++)
+        {
+            Bounds op = obstacles[i]; op.Expand(1f);
+            if (op.Contains(p)) return false;
+        }
+        Vector3 dust = new Vector3(ship.center.x, groundY + 0.3f, ship.center.z);
+        if (!TravelLiftSightClear(p, ship.center, baseB, hasBase)) return false;
+        if (!TravelLiftSightClear(p, dust, baseB, hasBase)) return false;
+        // 땅: 엔진 아래 땅까지의 시선이 중간에 언덕에 묻히지 않는지
+        for (int i = 1; i < 8; i++)
+        {
+            Vector3 s = Vector3.Lerp(p, dust, i / 8f);
+            if (s.y < SurfaceY(s.x, s.z) + 0.15f) return false;
+        }
+        return true;
+    }
+
+    // p에서 target까지 기지·바위 상자가 가리지 않는지 (target이 그 상자 안에 있으면 그 상자는 보지 않는다: 기지 바로 곁에 세운 탐사선)
+    bool TravelLiftSightClear(Vector3 p, Vector3 target, Bounds baseB, bool hasBase)
+    {
+        Vector3 to = target - p;
+        float len = to.magnitude;
+        if (len < 0.01f) return true;
+        var ray = new Ray(p, to / len);
+        if (hasBase && !baseB.Contains(target) && baseB.IntersectRay(ray, out float hb) && hb < len) return false;
+        for (int i = 0; i < obstacles.Count; i++)
+        {
+            if (i == parkedObstacle) continue;   // 세워 둔 탐사선 자신 (바라보는 대상)
+            var o = obstacles[i];
+            Bounds os = new Bounds(o.center, o.size * BlockShrink);   // 바위 모양은 상자보다 작다 (Blocked와 같은 비율)
+            if (os.Contains(target)) continue;
+            if (os.IntersectRay(ray, out float ho) && ho < len) return false;
+        }
+        return true;
+    }
+
     // 이륙 장면이 끝났거나 끊겼을 때: 화염을 지우고 탐사선을 제자리로 (행성을 다시 만들기 전에 끊기면 떠 있는 채로 남지 않게)
     void TravelLiftCleanup()
     {
@@ -505,25 +611,37 @@ public partial class GameManager
     }
 
     // ---------- 이륙 바닥 먼지 ----------
-    // 엔진 아래 땅에서 납작한 먼지 고리가 바깥으로 퍼지며 사라지고, 낮게 깔린 연기 몇 덩이가 옆으로 밀려난다.
-    // 알파 혼합으로 그린다(TravelDustAlphaBlend): 가산 혼합은 흰 얼음 땅에서 안 보이고 용암에서는 빛처럼 보였다.
-    // 그림(검은 바탕 고리·연기)의 밝기를 투명도로 바꾼 흰 그림을 한 번 만들어 두고, 행성별 먼지 색을 곱한다.
-    // 크기는 탐사선 크기(가장 긴 변)에 맞춘다.
+    // 엔진 아래 땅에서 먼지 고리가 땅을 따라 크게 퍼지고, 낮게 깔린 연기 덩이가 옆으로 밀려나며,
+    // 가운데에서 연기 덩이가 피어오른다. 알파 혼합(Sprites/Default)으로 그려 분사 빛과 달리 땅을 '덮는' 먼지로 보인다.
+    // 그림은 코드로 만든 부드러운 먼지 고리·연기 덩이(흰색, 아래쪽은 그늘)이고 행성별 먼지 색을 곱한다.
+    // 용암은 검은 재 덩이 뒤에 조금 큰 붉은 덩이를 깔아 가장자리만 붉게 비친다 (TravelDustRimColor).
+    // 크기는 탐사선 크기(가장 긴 변, 2~12m)에 맞춘다. 카메라는 8m 이상 떨어져 본다 (TravelLiftCamMin)
     // 조정 값
     public static float TravelDustDelay = 0.1f;        // 점화 뒤 먼지가 시작되는 시간 (화염이 땅에 닿는 순간)
-    public static float TravelDustLife = 1.1f;         // 먼지 고리·연기가 사라지기까지 (일반 이동 이륙 장면 1.0~1.45초)
-    public static float TravelDustRingScale = 2.6f;    // 고리가 퍼지는 최종 지름 = 탐사선 크기 × 이 값
-    public static float TravelDustRingAlpha = 0.6f;
-    public static int TravelDustPuffs = 6;             // 낮게 깔리는 연기 덩이 수
-    public static float TravelDustPuffSize = 0.55f;    // 연기 한 덩이의 최종 크기 = 탐사선 크기 × 이 값
-    public static float TravelDustPuffReach = 1.1f;    // 연기가 밀려나는 거리 = 탐사선 크기 × 이 값
-    public static float TravelDustPuffAlpha = 0.55f;
+    public static float TravelDustLife = 1.8f;         // 먼지가 사라지기까지 (이륙 장면이 먼저 끝나면 검은 화면 뒤에서 지운다)
+    public static float TravelDustRingScale = 5f;      // 고리가 퍼지는 최종 지름 = 탐사선 크기 × 이 값
+    public static float TravelDustRingAlpha = 0.85f;
+    public static int TravelDustPuffs = 10;            // 낮게 깔려 옆으로 밀려나는 연기 덩이 수
+    public static float TravelDustPuffSize = 1.1f;     // 그 덩이의 최종 크기 = 탐사선 크기 × 이 값
+    public static float TravelDustPuffReach = 1.8f;    // 밀려나는 거리 = 탐사선 크기 × 이 값
+    public static float TravelDustPuffAlpha = 0.9f;
+    public static int TravelDustRisePuffs = 6;         // 가운데에서 피어오르는 연기 덩이 수
+    public static float TravelDustRiseSize = 1.3f;     // 그 덩이의 최종 크기 = 탐사선 크기 × 이 값
+    public static float TravelDustRiseHeight = 1.6f;   // 피어오르는 높이 = 탐사선 크기 × 이 값
+    public static float TravelDustRiseAlpha = 0.8f;
+    public static float TravelDustRimScale = 1.18f;    // 테두리 덩이 크기 = 연기 덩이 × 이 값 (테두리 색이 투명이면 만들지 않는다)
+    public static float TravelLiftPlumePower = 0.7f;   // 이륙 화염 최대 세기 (먼지보다 튀지 않게; 1이면 예전 세기)
     public static bool TravelDustAlphaBlend = true;     // false면 예전 가산 혼합(빛처럼 더한다)
-    // 행성별 먼지 색 (암석, 얼음, 크리스탈, 용암). 알파 혼합이라 땅보다 조금 어둡거나 다른 색이어야 보인다:
-    // 얼음은 흰 땅 위에서 보이게 그늘진 푸른 회색, 용암은 빛이 아니라 검은 재 연기
+    // 행성별 먼지 색 (암석, 얼음, 크리스탈, 용암). 알파 혼합이라 땅보다 어둡거나 다른 색이어야 보인다:
+    // 얼음은 흰 땅 위에서 보이게 그늘진 푸른 회색, 용암은 빛이 아니라 검은 재
     public static readonly Color[] TravelDustColor =
     {
-        new Color(0.58f, 0.5f, 0.42f), new Color(0.56f, 0.64f, 0.74f), new Color(0.5f, 0.42f, 0.62f), new Color(0.2f, 0.17f, 0.16f),
+        new Color(0.52f, 0.44f, 0.36f), new Color(0.5f, 0.6f, 0.74f), new Color(0.46f, 0.38f, 0.58f), new Color(0.11f, 0.09f, 0.085f),
+    };
+    // 행성별 연기 테두리 색 (a = 세기, 0이면 테두리 없음): 용암만 붉은 반사
+    public static readonly Color[] TravelDustRimColor =
+    {
+        new Color(0f, 0f, 0f, 0f), new Color(0f, 0f, 0f, 0f), new Color(0f, 0f, 0f, 0f), new Color(1f, 0.32f, 0.1f, 0.55f),
     };
     // 가산 혼합일 때의 색 (TravelDustAlphaBlend = false)
     static readonly Color[] TravelDustColorAdd =
@@ -537,64 +655,92 @@ public partial class GameManager
     {
         int pi = Mathf.Clamp(planetIndex, 0, TravelDustColor.Length - 1);
         size = Mathf.Clamp(size, 2f, 12f);
-        // 땅에 눕힌 고리 (착륙 충격파 그림 재사용): 바깥으로 퍼지며 옅어진다
         Material ringMat = null, puffMat = null;
         if (TravelDustAlphaBlend)
         {
-            ringMat = TravelDustAlphaMat(VfxLandingTex);
-            puffMat = TravelDustAlphaMat(VfxSteamTex);
+            ringMat = TravelDustProcMat(0);
+            puffMat = TravelDustProcMat(1);
         }
         Color c = TravelDustColor[pi];
-        if (ringMat == null && puffMat == null)   // 알파 그림을 못 만들면 예전 가산 혼합
+        Color rim = pi < TravelDustRimColor.Length ? TravelDustRimColor[pi] : Color.clear;
+        if (ringMat == null && puffMat == null)   // 알파 그림을 못 만들면 예전 가산 혼합 (착륙 고리·증기 그림)
         {
             ringMat = VfxAdditiveMat(VfxLandingTex, null);
             puffMat = VfxAdditiveMat(VfxSteamTex, null);
             c = TravelDustColorAdd[pi];
+            rim = Color.clear;
         }
         if (ringMat == null && puffMat == null) return;
-        StartCoroutine(TravelDustRun(ground, size, c, ringMat, puffMat));
+        StartCoroutine(TravelDustRun(ground, size, c, rim, ringMat, puffMat));
     }
 
-    // 검은 바탕 그림 → 흰색 + 밝기를 투명도로 바꾼 256px 그림, Sprites/Default(알파 혼합) 재질. 게임 중 한 번만 만든다
-    static readonly Dictionary<string, Material> travelDustAlphaMats = new Dictionary<string, Material>();
-    static Material TravelDustAlphaMat(string relativePath)
+    // 코드로 만든 먼지 그림 (kind 0 = 땅에 눕히는 먼지 고리, 1 = 연기 덩이), Sprites/Default(알파 혼합) 재질. 게임 중 한 번만 만든다
+    static readonly Dictionary<int, Material> travelDustProcMats = new Dictionary<int, Material>();
+    static Material TravelDustProcMat(int kind)
     {
-        if (travelDustAlphaMats.TryGetValue(relativePath, out var m)) return m;
+        if (travelDustProcMats.TryGetValue(kind, out var m)) return m;
         m = null;
-        try
+        var shader = Shader.Find("Sprites/Default");
+        if (shader != null)
         {
-            string path = System.IO.Path.Combine(Application.streamingAssetsPath, relativePath);
-            var shader = Shader.Find("Sprites/Default");
-            if (shader != null && System.IO.File.Exists(path))
+            const int n = 128;
+            var px = new Color32[n * n];
+            // 연기 덩이 모양: 겹친 둥근 덩어리 몇 개 (항상 같은 모양)
+            var rnd = new System.Random(7 + kind);
+            const int blobs = 9;
+            var bc = new Vector2[blobs];
+            var br = new float[blobs];
+            for (int i = 0; i < blobs; i++)
             {
-                var src = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-                if (ImageConversion.LoadImage(src, System.IO.File.ReadAllBytes(path), false))
-                {
-                    const int n = 256;
-                    int sw = src.width, sh = src.height;
-                    var sp = src.GetPixels32();
-                    var px = new Color32[n * n];
-                    for (int y = 0; y < n; y++)
-                        for (int x = 0; x < n; x++)
-                        {
-                            var q = sp[(y * sh / n) * sw + (x * sw / n)];
-                            int lum = Mathf.Max(q.r, Mathf.Max(q.g, q.b));
-                            float a = lum / 255f;
-                            a = Mathf.Clamp01((a - 0.03f) / 0.97f);   // 검은 바탕의 잔 노이즈는 완전히 투명하게
-                            px[y * n + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(a * 255f));
-                        }
-                    var tex = new Texture2D(n, n, TextureFormat.RGBA32, true) { name = "DustA_" + System.IO.Path.GetFileNameWithoutExtension(path) };
-                    tex.SetPixels32(px);
-                    tex.wrapMode = TextureWrapMode.Clamp;
-                    tex.filterMode = FilterMode.Trilinear;
-                    tex.Apply(true, true);
-                    m = new Material(shader) { name = "LiftDustAlpha", mainTexture = tex };
-                }
-                Destroy(src);
+                double ang = rnd.NextDouble() * System.Math.PI * 2.0, rad = 0.12 + rnd.NextDouble() * 0.3;
+                bc[i] = new Vector2((float)(System.Math.Cos(ang) * rad), (float)(System.Math.Sin(ang) * rad * 0.85) - 0.05f);
+                br[i] = 0.24f + (float)rnd.NextDouble() * 0.18f;
             }
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    float u = (x + 0.5f) / n * 2f - 1f, v = (y + 0.5f) / n * 2f - 1f;
+                    float r = Mathf.Sqrt(u * u + v * v);
+                    // 잔 결: 두 겹 펄린 잡음
+                    float grain = 0.65f * Mathf.PerlinNoise(x * 0.07f + 13.1f * (kind + 1), y * 0.07f + 4.7f)
+                                + 0.35f * Mathf.PerlinNoise(x * 0.19f + 91.3f, y * 0.19f + 37.9f * (kind + 1));
+                    float a, shade;
+                    if (kind == 0)
+                    {
+                        // 먼지 고리: 바깥쪽 앞머리가 가장 진하고 안쪽은 옅게 깔린 먼지, 가장자리는 들쭉날쭉
+                        float ang = Mathf.Atan2(v, u);
+                        float wob = Mathf.PerlinNoise(Mathf.Cos(ang) * 1.7f + 5f, Mathf.Sin(ang) * 1.7f + 5f) - 0.5f;
+                        float rr = r * (1f + 0.22f * wob);
+                        float band = Mathf.Exp(-Mathf.Pow((rr - 0.66f) / 0.17f, 2f));
+                        float carpet = 0.45f * (1f - Mathf.SmoothStep(0.15f, 0.72f, rr));
+                        a = Mathf.Clamp01(band + carpet) * Mathf.Lerp(0.5f, 1f, grain);
+                        a *= 1f - Mathf.SmoothStep(0.86f, 1f, r);
+                        shade = Mathf.Lerp(0.7f, 1f, grain);
+                    }
+                    else
+                    {
+                        float d = 0f;
+                        for (int i = 0; i < blobs; i++)
+                        {
+                            float dx = u - bc[i].x, dy = v - bc[i].y;
+                            d += Mathf.Exp(-(dx * dx + dy * dy) / (br[i] * br[i]) * 2f);
+                        }
+                        a = (1f - Mathf.Exp(-d * 1.8f)) * Mathf.Lerp(0.65f, 1f, grain);
+                        a *= 1f - Mathf.SmoothStep(0.78f, 1f, r);
+                        // 위는 밝고 아래·가장자리는 그늘: 납작한 판이 아니라 덩어리로 보이게
+                        shade = Mathf.Lerp(0.55f, 1f, Mathf.Clamp01(0.5f + 0.65f * v)) * Mathf.Lerp(0.8f, 1f, grain);
+                    }
+                    byte s = (byte)Mathf.RoundToInt(Mathf.Clamp01(shade) * 255f);
+                    px[y * n + x] = new Color32(s, s, s, (byte)Mathf.RoundToInt(Mathf.Clamp01(a) * 255f));
+                }
+            var tex = new Texture2D(n, n, TextureFormat.RGBA32, true) { name = kind == 0 ? "DustRing" : "DustPuff" };
+            tex.SetPixels32(px);
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Trilinear;
+            tex.Apply(true, true);
+            m = new Material(shader) { name = "LiftDustAlpha", mainTexture = tex };
         }
-        catch (System.Exception e) { Debug.LogWarning("[Travel] 이륙 먼지 그림 실패: " + e.Message); m = null; }
-        travelDustAlphaMats[relativePath] = m;
+        travelDustProcMats[kind] = m;
         return m;
     }
 
@@ -611,22 +757,45 @@ public partial class GameManager
         return go;
     }
 
-    IEnumerator TravelDustRun(Vector3 ground, float size, Color c, Material ringMat, Material puffMat)
+    // 연기 덩이 하나 (낮게 밀려나는 것과 피어오르는 것)
+    struct TravelDustPuff
+    {
+        public Transform tr, rimTr;
+        public MeshRenderer mr, rimMr;
+        public Vector3 dir;
+        public float delay, spin;
+        public bool rise;
+    }
+
+    IEnumerator TravelDustRun(Vector3 ground, float size, Color c, Color rim, Material ringMat, Material puffMat)
     {
         var mpb = new MaterialPropertyBlock();
         MeshRenderer ringMr = null;
         GameObject ring = ringMat != null ? TravelDustQuad(ringMat, ground + Vector3.up * 0.06f, out ringMr) : null;
         if (ring != null) ring.transform.rotation = Quaternion.Euler(90f, Random.value * 360f, 0f);
-        int n = puffMat != null ? Mathf.Max(0, TravelDustPuffs) : 0;
-        var puffs = new GameObject[n];
-        var puffMr = new MeshRenderer[n];
-        var dirs = new Vector3[n];
+        int nLow = puffMat != null ? Mathf.Max(0, TravelDustPuffs) : 0;
+        int nRise = puffMat != null ? Mathf.Max(0, TravelDustRisePuffs) : 0;
+        bool hasRim = rim.a > 0.001f;
+        var puffs = new TravelDustPuff[nLow + nRise];
         float a0 = Random.value * 360f;
-        for (int i = 0; i < n; i++)
+        for (int i = 0; i < puffs.Length; i++)
         {
-            float ang = (a0 + i * 360f / n + Random.Range(-15f, 15f)) * Mathf.Deg2Rad;
-            dirs[i] = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * Random.Range(0.8f, 1.1f);
-            puffs[i] = TravelDustQuad(puffMat, ground, out puffMr[i]);
+            bool rise = i >= nLow;
+            int j = rise ? i - nLow : i, cnt = rise ? nRise : nLow;
+            float ang = (a0 + j * 360f / Mathf.Max(1, cnt) + Random.Range(-15f, 15f) + (rise ? 30f : 0f)) * Mathf.Deg2Rad;
+            var p = new TravelDustPuff
+            {
+                dir = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * Random.Range(0.75f, 1.1f),
+                delay = rise ? Random.Range(0.05f, 0.3f) : Random.Range(0f, 0.12f),
+                spin = Random.value * 360f,
+                rise = rise,
+            };
+            if (hasRim)   // 테두리 덩이를 먼저 만든다 (뒤에 깔린다)
+            {
+                p.rimTr = TravelDustQuad(puffMat, ground, out p.rimMr).transform;
+            }
+            p.tr = TravelDustQuad(puffMat, ground, out p.mr).transform;
+            puffs[i] = p;
         }
         float life = Mathf.Max(0.3f, TravelDustLife);
         for (float t = 0f; t < life; t += Time.deltaTime)
@@ -636,26 +805,58 @@ public partial class GameManager
             float fadeIn = Mathf.Clamp01(t / 0.08f);
             if (ring != null && ringMr != null)
             {
-                float d = size * TravelDustRingScale * Mathf.Lerp(0.3f, 1f, ease);
+                float d = size * TravelDustRingScale * Mathf.Lerp(0.2f, 1f, ease);
                 ring.transform.localScale = new Vector3(d, d, 1f);
-                var rc = new Color(c.r, c.g, c.b, TravelDustRingAlpha * fadeIn * (1f - k) * (1f - k));
+                var rc = new Color(c.r, c.g, c.b, TravelDustRingAlpha * fadeIn * (1f - Mathf.SmoothStep(0.35f, 1f, k)));
                 mpb.SetColor("_TintColor", rc);
                 mpb.SetColor("_Color", rc);   // 알파 혼합(Sprites/Default)
                 ringMr.SetPropertyBlock(mpb);
             }
-            for (int i = 0; i < n; i++)
+            Quaternion camRot = cam != null ? cam.transform.rotation : Quaternion.identity;
+            Vector3 camFwd = camRot * Vector3.forward;
+            for (int i = 0; i < puffs.Length; i++)
             {
-                if (puffs[i] == null) continue;
-                float reach = size * TravelDustPuffReach * ease;
-                var tr = puffs[i].transform;
-                tr.position = ground + dirs[i] * (size * 0.25f + reach) + Vector3.up * (size * (0.08f + 0.1f * ease));   // 낮게 깔린 채 밀려난다
-                float s = size * TravelDustPuffSize * Mathf.Lerp(0.45f, 1f, ease);
-                tr.localScale = new Vector3(s * 1.4f, s, 1f);   // 옆으로 퍼진 납작한 덩이
-                if (cam != null) tr.rotation = cam.transform.rotation;
-                var pc = new Color(c.r, c.g, c.b, TravelDustPuffAlpha * fadeIn * (1f - k));
+                var p = puffs[i];
+                if (p.tr == null) continue;
+                float span = Mathf.Max(0.2f, life - p.delay);
+                float pk = Mathf.Clamp01((t - p.delay) / span);
+                float pe = 1f - (1f - pk) * (1f - pk) * (1f - pk);
+                float on = t >= p.delay ? Mathf.Clamp01((t - p.delay) / 0.08f) : 0f;
+                Vector3 pos;
+                float s, alpha;
+                if (!p.rise)
+                {
+                    // 낮게 깔린 채 옆으로 밀려난다 (덩이 가운데를 크기의 0.4배 높이에 두어 아래가 땅에 살짝 묻힌다)
+                    s = size * TravelDustPuffSize * Mathf.Lerp(0.5f, 1.2f, pe);
+                    pos = ground + p.dir * (size * 0.3f + size * TravelDustPuffReach * pe) + Vector3.up * (s * 0.4f + size * 0.1f * pe);
+                    alpha = TravelDustPuffAlpha * (1f - Mathf.SmoothStep(0.5f, 1f, pk));
+                }
+                else
+                {
+                    // 가운데에서 피어올라 조금씩 벌어진다
+                    float up = 1f - (1f - pk) * (1f - pk);
+                    s = size * TravelDustRiseSize * Mathf.Lerp(0.4f, 1.1f, pe);
+                    pos = ground + p.dir * (size * 0.15f + size * 0.45f * pe) + Vector3.up * (s * 0.4f + size * TravelDustRiseHeight * up);
+                    alpha = TravelDustRiseAlpha * (1f - Mathf.SmoothStep(0.45f, 1f, pk));
+                }
+                alpha *= on * fadeIn;
+                Quaternion rot = camRot * Quaternion.Euler(0f, 0f, p.spin + 25f * pk);
+                p.tr.SetPositionAndRotation(pos, rot);
+                p.tr.localScale = new Vector3(s * 1.3f, s, 1f);   // 옆으로 조금 퍼진 덩이
+                var pc = new Color(c.r, c.g, c.b, alpha);
                 mpb.SetColor("_TintColor", pc);
                 mpb.SetColor("_Color", pc);
-                puffMr[i].SetPropertyBlock(mpb);
+                p.mr.SetPropertyBlock(mpb);
+                if (p.rimTr != null)
+                {
+                    // 같은 자리에서 조금 뒤(카메라에서 멀리)에 조금 크게: 검은 덩이 가장자리 밖으로만 붉게 비친다
+                    p.rimTr.SetPositionAndRotation(pos + camFwd * 0.2f, rot);
+                    p.rimTr.localScale = new Vector3(s * 1.3f, s, 1f) * TravelDustRimScale;
+                    var rcol = new Color(rim.r, rim.g, rim.b, rim.a * alpha);
+                    mpb.SetColor("_TintColor", rcol);
+                    mpb.SetColor("_Color", rcol);
+                    p.rimMr.SetPropertyBlock(mpb);
+                }
             }
             yield return null;
         }

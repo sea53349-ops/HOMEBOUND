@@ -29,10 +29,11 @@ public partial class GameManager
         bool ending = EndingShotsRequested();   // 엔딩 무대의 하모니 호만 찍는다 (EndingShots.cs)
         bool fx = FxClipRequested();   // 이펙트 짧은 영상 프레임 (FxClip.cs)
         bool drone = Array.IndexOf(Environment.GetCommandLineArgs(), "-droneshots") >= 0;   // 드론 표시 4상태 × 화면비 3종만 찍는다
-        uiShotDir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "Screenshots", tools ? "tools" : ending ? "ending" : fx ? "fxclip" : drone ? "drone" : "ui"));
+        bool audit = Array.IndexOf(Environment.GetCommandLineArgs(), "-auditshots") >= 0;   // 4차 수정 검수 장면 (화면비·크게·재해·행성·이어하기)
+        uiShotDir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "Screenshots", tools ? "tools" : ending ? "ending" : fx ? "fxclip" : drone ? "drone" : audit ? "audit" : "ui"));
         Directory.CreateDirectory(uiShotDir);
         foreach (var f in Directory.GetFiles(uiShotDir, "*.png")) File.Delete(f);
-        StartCoroutine(tools ? ToolShotsRun() : ending ? EndingShotsRun() : fx ? FxClipRun() : drone ? DroneShotsRun() : UiShotsRun());
+        StartCoroutine(tools ? ToolShotsRun() : ending ? EndingShotsRun() : fx ? FxClipRun() : drone ? DroneShotsRun() : audit ? AuditShotsRun() : UiShotsRun());
     }
 
     IEnumerator Shot(string name, float settle = 0.6f)
@@ -728,6 +729,410 @@ public partial class GameManager
         GameLog.Write("드론 캡처 끝");
         Application.Quit();
     }
+
+    // ---------- 4차 수정 검수 (-uishots -auditshots → Screenshots/audit) ----------
+    // 화면비(16:9·16:10·21:9)와 글자 '크게'마다: 착륙 첫 시야 HUD, 강화 창 + 노바·알림, 연구 창(데이터 부족·무한 기록),
+    // 갈림길(1회차·2회차 세 장·무한), 기록 화면·회차 보상(새 유물), 재해 경고 띠, 눈보라 + 겹친 원, 화면 밖 화살표, 타이틀 기록.
+    // 16:9에서만: 로딩 팁, 행성 4종 지면, 이륙 먼지(얼음·용암), 회차 끝 → 저장 → 이어하기(runEndStep 1·2·3, 엔딩 뒤)
+    IEnumerator AuditShotsRun()
+    {
+        // 로딩 화면 (팁)
+        yield return Shot("A00_loading", 0.8f);
+        float waited = 0f;
+        while (!worldReady && waited < 120f) { waited += Time.deltaTime; yield return null; }
+        yield return new WaitForSeconds(3f);
+
+        GameState.Slot = 1;
+        state.ResetData();
+        var d = state.Data;
+        d.tutorialVer = 1; d.tutorialStep = 6;
+        d.keyGuideShown = true; d.hopHintShown = true;
+        state.AddCargo(0, Balance.BaseBuildCost);
+        state.TryBuildBase(0);
+        state.AddMined(0, 260);
+        d.warehouse[0] = 1840; d.warehouse[1] = 35;
+        d.levels[(int)Balance.Up.Drone] = 1;
+        ResetRunSession();
+        EnterPlanet(0);
+        StartGame();
+        HbGameLoaded();
+        UiShotsSettleForks();
+        yield return new WaitForSeconds(0.3f);
+        UiShotsSettleForks();
+        ClearNova();
+
+        int w0 = Screen.width, h0 = Screen.height;
+        FullScreenMode m0 = Screen.fullScreenMode;
+        bool large0 = HbSettings.LargeText;
+        var sizes = new[] { new Vector2Int(w0, h0), new Vector2Int(w0, h0), new Vector2Int(1600, 1000), new Vector2Int(1920, 822) };
+        string[] tags = { "169", "169L", "1610", "219" };
+        for (int a = 0; a < sizes.Length; a++)
+        {
+            string tg = tags[a];
+            if (a >= 2) { Screen.SetResolution(sizes[a].x, sizes[a].y, FullScreenMode.Windowed); yield return new WaitForSeconds(1.0f); }
+            HbSettings.SetLargeText(a == 1, false);
+            yield return null;
+            GameLog.Write("검수 캡처 " + tg + ": 실제 " + Screen.width + "x" + Screen.height + " 글자 배수 " + HbTheme.FontScale);
+            yield return AuditOneAspect(tg, a == 0);
+        }
+        HbSettings.SetLargeText(large0, false);
+        Screen.SetResolution(w0, h0, m0);
+        yield return new WaitForSeconds(1.0f);
+
+        // ── 16:9 전용 ──
+        yield return AuditPlanets();
+        yield return AuditResume();
+        yield return AuditTail();
+
+        GameLog.Write("검수 캡처 끝");
+        yield return new WaitForSeconds(0.5f);
+        Application.Quit();
+    }
+
+    IEnumerator AuditOneAspect(string tg, bool full)
+    {
+        var d = state.Data;
+        HbUiShotsCloseOverlays();
+        ClearNova();
+        HbToast.ClearAll();
+        ResetHazard();
+        d.finalSeen = false; d.expedition = 1;
+
+        // 1) 착륙 첫 시야 (기지 앞, 처음 방향)
+        probe.position = new Vector3(LandingX, SurfaceY(LandingX, 0f) + 0.5f, 0f);
+        yaw = 180f; pitch = 0f;
+        HbGameLoaded();
+        droneTimer = 29.4f;
+        yield return Shot(tg + "_01_hud_landing", 2.0f);
+        HbFontAudit(tg + "_01_hud_landing");
+
+        // 2) 강화 창 + 노바 말풍선 + 알림
+        OpenUpgradePanel(true);
+        yield return new WaitForSeconds(0.6f);
+        NovaEnqueue("화면 검수: 강화 창 밖 왼쪽에 이 말풍선이 떠야 해요.");
+        ShowFeedback("검수 알림: 창 밖 오른쪽에 떠야 합니다");
+        yield return Shot(tg + "_02_upgrade_nova_toast", 1.5f);
+        HbFontAudit(tg + "_02_upgrade_nova_toast");
+        OpenUpgradePanel(false);
+        ClearNova();
+        HbToast.ClearAll();
+        yield return null;
+
+        // 3) 연구 창: 데이터 부족 + 무한 기록 두 줄
+        double sd0 = d.starData; int fr0 = d.freeRuns; double fbs0 = d.freeBestSeconds, fbg0 = d.freeBestGain;
+        d.starData = 2; d.freeRuns = 5; d.freeBestSeconds = 432; d.freeBestGain = 48;
+        HbUiShotsCloseOverlays();
+        if (OpenResearchPanel())
+        {
+            yield return Shot(tg + "_03_research", 1.0f);
+            HbFontAudit(tg + "_03_research");
+            CloseExpeditionScreen();
+            yield return null;
+        }
+        else GameLog.Write("검수 캡처: 연구 창을 열지 못함 " + tg);
+
+        // 4) 갈림길: 1회차 나르는 방식, 2회차 버는 방식(세 장, 만선 정제), 무한 모드
+        {
+            int exp0 = d.expedition; int[] forks0 = (int[])d.forks.Clone();
+            var cases = new[] { (1, Balance.ForkHaul, "r1_haul"), (2, Balance.ForkEarn, "r2_earn"), (Balance.FinalExpedition + 1, Balance.ForkEarn, "free_earn"), (Balance.FinalExpedition + 1, Balance.ForkHaul, "free_haul") };
+            foreach (var c in cases)
+            {
+                if (!full && c.Item3 == "free_haul") continue;
+                d.expedition = c.Item1;
+                d.finalSeen = c.Item1 > Balance.FinalExpedition;
+                d.forks = new int[Balance.ForkCount];
+                HbChoice.Show(ForkCaption(c.Item2), ForkTitles[c.Item2], ForkCards(c.Item2, out _), _ => { });
+                yield return Shot(tg + "_04_fork_" + c.Item3, 1.2f);
+                HbFontAudit(tg + "_04_fork_" + c.Item3);
+                HbChoice.Hide();
+                yield return new WaitForSeconds(0.4f);
+            }
+            d.expedition = exp0; d.finalSeen = false; d.forks = forks0;
+        }
+
+        // 5) 기록 화면(무한 목표 줄)과 회차 보상 4장 (새 유물 그림)
+        {
+            int run0 = d.runEndRun, step0 = d.runEndStep, rr0 = d.relicRun, rp0 = d.relicPrevOffer;
+            double prevS0 = d.runEndPrevSeconds, prevG0 = d.runEndPrevGain, rs0 = d.runEndSeconds, rg0 = d.runEndGain;
+            bool fb0 = d.runEndFreeBest;
+            d.runEndRun = Balance.FinalExpedition + 2; d.freeRuns = 12; d.freeBestSeconds = 3725; d.freeBestGain = 12345678;
+            d.runEndFreeBest = true; d.runEndSeconds = 3725; d.runEndGain = 12345678; d.runEndPrevSeconds = 4100; d.runEndPrevGain = 9876543;
+            ShowRunEnd();
+            yield return Shot(tg + "_05_run_summary", 5.0f);
+            HbFontAudit(tg + "_05_run_summary");
+            HbSummary.Hide(0f);
+            yield return new WaitForSeconds(0.3f);
+            // 직전 회차에 나온 유물 비트로 두 장을 골라 새 그림 5종을 모두 띄운다 (방호 부표·두 갈래 / 지름길·데이터 코어 / 과적 허가)
+            int all = (1 << Balance.RelicCount) - 1;
+            var pairs = full ? new[] { new[] { Balance.RelicAegis, Balance.RelicTwinPath }, new[] { Balance.RelicShortcut, Balance.RelicDataCore }, new[] { Balance.RelicOverload, Balance.RelicAegis } }
+                             : new[] { new[] { Balance.RelicAegis, Balance.RelicOverload } };
+            for (int i = 0; i < pairs.Length; i++)
+            {
+                d.relicRun = 0;
+                d.relicPrevOffer = all & ~((1 << pairs[i][0]) | (1 << pairs[i][1]));
+                OfferRunReward();
+                yield return Shot(tg + "_06_run_reward_" + i, 1.2f);
+                HbFontAudit(tg + "_06_run_reward_" + i);
+                HbChoice.Hide();
+                yield return new WaitForSeconds(0.4f);
+            }
+            d.runEndRun = run0; d.runEndStep = step0; d.relicRun = rr0; d.relicPrevOffer = rp0;
+            d.runEndPrevSeconds = prevS0; d.runEndPrevGain = prevG0; d.runEndSeconds = rs0; d.runEndGain = rg0; d.runEndFreeBest = fb0;
+        }
+
+        // 6) 재해 경고 띠 (처음 만난 재해: 큰 띠 두 줄) — 암석 행성
+        yield return AuditHazardWarn(tg + "_07_hazard_warn_rock");
+
+        // 7) 타이틀 (무한 기록 두 줄)
+        {
+            d.freeRuns = 5; d.freeBestSeconds = 432; d.freeBestGain = 48;
+            HbUiShotsCloseOverlays();
+            ReturnToTitle();
+            yield return Shot(tg + "_08_title_records", 2.5f);
+            HbFontAudit(tg + "_08_title_records");
+            StartGame();
+            HbGameLoaded();
+            yield return new WaitForSeconds(0.5f);
+        }
+        d.starData = sd0; d.freeRuns = fr0; d.freeBestSeconds = fbs0; d.freeBestGain = fbg0;
+
+        // 8) 튜토리얼 첫 카드 (16:9 보통·크게만 해도 되지만 모든 화면비에서 본다)
+        HbTutorial.Stop();
+        d.tutorialStep = 0; tutStartSet = false; tutShownStep = -1;
+        yield return Shot(tg + "_09_tutorial_step1", 1.2f);
+        HbFontAudit(tg + "_09_tutorial_step1");
+        HbTutorial.Stop();
+        d.tutorialStep = TutorialDone; tutShownStep = -1; tutNovaPending = null;
+        ClearNova();
+        yield return null;
+    }
+
+    // 지금 행성에서 재해 경고를 처음 만난 것처럼 띄워 찍는다 (큰 경고 띠). 끝나면 재해를 치운다
+    IEnumerator AuditHazardWarn(string name)
+    {
+        int kind = HazardKind;
+        ClearNova();
+        HbToast.ClearAll();
+        state.Data.hazardSeen[kind] = false;
+        if (hazardSeenMemo != null && kind < hazardSeenMemo.Length) hazardSeenMemo[kind] = false;
+        probe.position = new Vector3(40f, SurfaceY(40f, 10f) + 0.5f, 10f);
+        yaw = 180f; pitch = 4f;
+        hazardPhase = HazardPhase.Idle; hazardWait = 0.01f;
+        yield return Shot(name, 2.0f);
+        HbFontAudit(name);
+        ResetHazard();
+        ClearNova();
+        yield return null;
+    }
+
+    // 행성 4종: 지면(조금 내려다본다), 얼음 밝기, 용암 균열, 재해(눈보라 + 겹친 원, 화면 밖 화살표), 이륙 먼지
+    IEnumerator AuditPlanets()
+    {
+        var d = state.Data;
+        HbUiShotsCloseOverlays();
+        d.levels[(int)Balance.Up.BaseEvolve] = 3;
+        UiShotsSettleForks();
+        for (int p = 0; p < Balance.Planets.Length; p++)
+        {
+            state.AddCargo(Balance.Planets[p].ore, Balance.BaseBuildCost);
+            EnterPlanet(p);
+            state.TryBuildBase(p);
+            RefreshBase();
+            UiShotsSettleForks();
+            ClearNova();
+            HbToast.ClearAll();
+            // 기지에서 조금 떨어진 곳에서 앞쪽 바닥을 본다
+            probe.position = new Vector3(30f, SurfaceY(30f, 25f) + 0.5f, 25f);
+            yaw = 200f; pitch = 18f;
+            yield return Shot("P" + p + "_ground_down", 2.5f);
+            yaw = 200f; pitch = 3f;
+            yield return Shot("P" + p + "_ground_level", 0.8f);
+
+            if (p == 1)
+            {
+                // 눈보라 + 겹친 원(유성): 경고 → 진행
+                d.hazardSeen[1] = true;
+                if (hazardSeenMemo != null) hazardSeenMemo[1] = true;
+                probe.position = new Vector3(40f, SurfaceY(40f, 10f) + 0.5f, 10f);
+                yaw = 180f; pitch = 12f;
+                hazardPhase = HazardPhase.Idle; hazardWait = 0.01f;
+                yield return null; yield return null;
+                overlapType = 0; overlapDelay = 0f; overlapWarned = false;
+                yield return new WaitForSeconds(0.3f);
+                hazardT = 0.05f;
+                yield return Shot("P1_blizzard_overlap", 4.5f);
+                HbFontAudit("P1_blizzard_overlap");
+                // 하늘을 보면 바닥의 원이 화면 아래 밖으로: 아래쪽 화살표와 노바 패널 간격
+                pitch = -40f;
+                NovaEnqueue("화면 검수: 아래쪽 화살표와 이 말풍선이 겹치지 않는지 봐 주세요.");
+                yield return Shot("P1_blizzard_arrow_down", 1.2f);
+                HbFontAudit("P1_blizzard_arrow_down");
+                ResetHazard();
+                ClearNova();
+            }
+            if (p == 3)
+            {
+                // 용암: 처음 만난 분출 경고 띠 + 진행 중 원 화살표
+                yield return AuditHazardWarn("P3_hazard_warn_lava");
+                d.hazardSeen[3] = true;
+                if (hazardSeenMemo != null) hazardSeenMemo[3] = true;
+                probe.position = new Vector3(40f, SurfaceY(40f, 10f) + 0.5f, 10f);
+                yaw = 180f; pitch = 12f;
+                hazardPhase = HazardPhase.Idle; hazardWait = 0.01f;
+                yield return new WaitForSeconds(0.3f);
+                hazardT = 0.05f;
+                yield return Shot("P3_erupt_active", 3.5f);
+                pitch = -40f;
+                NovaEnqueue("화면 검수: 아래쪽 화살표와 이 말풍선이 겹치지 않는지 봐 주세요.");
+                yield return Shot("P3_erupt_arrow_down", 1.2f);
+                HbFontAudit("P3_erupt_arrow_down");
+                ResetHazard();
+                ClearNova();
+            }
+            if (p == 1 || p == 3)
+            {
+                // 이륙 먼지: 세워 둔 탐사선 옆에서 이륙
+                if (parkedProbe != null) { Vector3 pp = parkedProbe.transform.position; probe.position = new Vector3(pp.x + 2.5f, probe.position.y, pp.z); }
+                yield return new WaitForSeconds(0.5f);
+                StartCoroutine(TravelTo(p == 1 ? 3 : 0));
+                yield return Shot("P" + p + "_takeoff_dust_a", 0.35f);
+                yield return Shot("P" + p + "_takeoff_dust_b", 0.0f);
+                float wt = 0f;
+                while (traveling && wt < 30f) { wt += Time.deltaTime; yield return null; }
+                yield return new WaitForSeconds(1.0f);
+            }
+        }
+    }
+
+    // 5차 검수 추가: 21:9 글자 크게 연구 창, 새 게임(오프닝 그대로) 뒤 시간대별 화면 (튜토리얼 첫 카드)
+    IEnumerator AuditTail()
+    {
+        HbUiShotsCloseOverlays();
+        if (HbSummary.IsVisible) HbSummary.Hide(0f);
+        if (HbChoice.IsVisible) HbChoice.Hide();
+        if (expeditionOpen) CloseExpeditionScreen();
+        yield return new WaitForSeconds(0.4f);
+
+        // 21:9 + 크게 연구 창 (무한 기록 두 줄)
+        {
+            int w0 = Screen.width, h0 = Screen.height; FullScreenMode m0 = Screen.fullScreenMode; bool large0 = HbSettings.LargeText;
+            var d = state.Data;
+            Screen.SetResolution(1920, 822, FullScreenMode.Windowed);
+            yield return new WaitForSeconds(1.0f);
+            HbSettings.SetLargeText(true, false);
+            yield return null;
+            d.starData = 2; d.freeRuns = 5; d.freeBestSeconds = 432; d.freeBestGain = 48;
+            if (inTitle) { StartGame(); HbGameLoaded(); yield return new WaitForSeconds(0.5f); }
+            HbUiShotsCloseOverlays();
+            if (OpenResearchPanel())
+            {
+                yield return Shot("219L_03_research", 1.0f);
+                HbFontAudit("219L_03_research");
+                CloseExpeditionScreen();
+            }
+            else GameLog.Write("검수 캡처: 21:9 크게 연구 창을 열지 못함");
+            HbSettings.SetLargeText(large0, false);
+            Screen.SetResolution(w0, h0, m0);
+            yield return new WaitForSeconds(1.0f);
+        }
+
+        // 새 게임: 타이틀 → 처음부터 → 빈 칸 3 → 오프닝 → 끝난 뒤 5·12·22·30초
+        HbUiShotsCloseOverlays();
+        ReturnToTitle();
+        yield return new WaitForSeconds(1.0f);
+        OpenSlotPicker(SlotMode.NewGame);
+        yield return null; yield return null;
+        OnSlotChosen(3);
+        float ow = 0f;
+        while (!openingPlaying && ow < 3f) { ow += Time.deltaTime; yield return null; }
+        while (openingPlaying && ow < 60f) { ow += Time.deltaTime; yield return null; }
+        GameLog.Write("새 게임 검수: 오프닝 끝 (" + ow.ToString("0.0") + "초) tutorialStep=" + state.Data.tutorialStep);
+        float[] marks = { 5f, 12f, 22f, 30f };
+        float t = 0f;
+        foreach (var mk in marks)
+        {
+            while (t < mk) { t += Time.deltaTime; yield return null; }
+            GameLog.Write("새 게임 검수 t=" + mk + " tutorialStep=" + state.Data.tutorialStep + " tutCardWait=" + tutCardWait.ToString("0.0"));
+            yield return Shot("N0_newgame_t" + ((int)mk).ToString("00"), 0f);
+            t += 0.1f;
+        }
+    }
+
+    // 회차 끝 → 저장 → 타이틀 → 이어하기: runEndStep 1·2·3, 마지막 엔딩 뒤. 어느 화면에서 다시 시작했는지 로그에 적고 찍는다
+    IEnumerator AuditResume()
+    {
+        string[] names = { "step1", "step2", "step3", "after_ending" };
+        for (int c = 0; c < names.Length; c++)
+        {
+            HbUiShotsCloseOverlays();
+            if (HbSummary.IsVisible) HbSummary.Hide(0f);
+            if (HbChoice.IsVisible) HbChoice.Hide();
+            if (expeditionOpen) CloseExpeditionScreen();
+            yield return new WaitForSeconds(0.4f);
+
+            GameState.Slot = 1;
+            state.ResetData();
+            var d = state.Data;
+            d.tutorialVer = 1; d.tutorialStep = TutorialDone;
+            d.keyGuideShown = true; d.hopHintShown = true;
+            bool final = c == 3;
+            d.expedition = final ? Balance.FinalExpedition : 1;
+            d.runSeconds = 1830;
+            state.AddCargo(0, Balance.BaseBuildCost);
+            state.TryBuildBase(0);
+            state.AddMined(0, 5000);
+            if (final) d.finalSeen = true;
+            state.CompleteExpedition();
+            d = state.Data;
+            if (!final) d.runEndStep = c + 1;
+            GameLog.Write("이어하기 검수 [" + names[c] + "] 저장: runEndStep=" + d.runEndStep + " runEndRun=" + d.runEndRun + " expedition=" + d.expedition + " finalSeen=" + d.finalSeen);
+            state.Save();
+            yield return new WaitForSeconds(1.0f);
+            ReturnToTitle();
+            yield return new WaitForSeconds(1.0f);
+
+            // 메모리 상태를 지우고 파일에서 다시 읽는다 (타이틀 → 이어하기 → 칸 1)
+            state.ResetData();
+            OpenSlotPicker(SlotMode.Continue);
+            yield return null; yield return null;
+            OnSlotChosen(1);
+            yield return new WaitForSeconds(2.5f);
+            var ld = state.Data;
+            GameLog.Write("이어하기 검수 [" + names[c] + "] 결과: inTitle=" + inTitle + " expeditionOpen=" + expeditionOpen + " expMode=" + expMode
+                + " 기록화면=" + HbSummary.IsVisible + " 카드=" + HbChoice.IsVisible + " runEndStep=" + ld.runEndStep + " expedition=" + ld.expedition + " finalSeen=" + ld.finalSeen);
+            yield return Shot("R" + c + "_resume_" + names[c], 0.5f);
+            // 기록 화면이면 넘겨서 보상 카드로 가는지
+            if (HbSummary.IsVisible)
+            {
+                HbSummary.Hide(0f);
+                state.Data.runEndStep = 2; state.Save(); OfferRunReward();
+                yield return Shot("R" + c + "_resume_" + names[c] + "_next", 1.2f);
+                GameLog.Write("이어하기 검수 [" + names[c] + "] 다음: 카드=" + HbChoice.IsVisible + " runEndStep=" + state.Data.runEndStep);
+            }
+        }
+        HbUiShotsCloseOverlays();
+        if (HbChoice.IsVisible) HbChoice.Hide();
+    }
+
+#if UNITY_EDITOR
+    // 검수용 개발 빌드를 다른 폴더에 만든다 (Build\HOMEBOUND.exe가 실행 중이라 잠겨 있을 때).
+    //   Unity.exe -batchmode -quit -projectPath . -executeMethod GameManager.AuditBuild -auditOut <폴더>\HOMEBOUND.exe
+    public static void AuditBuild()
+    {
+        var args = Environment.GetCommandLineArgs();
+        int i = Array.IndexOf(args, "-auditOut");
+        string outExe = i >= 0 && i + 1 < args.Length ? args[i + 1] : "Build_audit/HOMEBOUND.exe";
+        var report = UnityEditor.BuildPipeline.BuildPlayer(new UnityEditor.BuildPlayerOptions
+        {
+            scenes = new[] { "Assets/Scenes/Main.unity" },
+            locationPathName = outExe,
+            target = UnityEditor.BuildTarget.StandaloneWindows64,
+            options = UnityEditor.BuildOptions.Development,
+        });
+        Debug.Log("[AuditBuild] 결과: " + report.summary.result + " (" + report.summary.totalErrors + " errors) → " + outExe);
+        UnityEditor.EditorApplication.Exit(report.summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded ? 0 : 1);
+    }
+#endif
 
     // 카메라가 한 지점을 보게 한다 (캡처용)
     void UiShotsFace(Vector3 at)

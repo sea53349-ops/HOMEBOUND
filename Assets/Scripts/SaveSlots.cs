@@ -128,6 +128,7 @@ public partial class GameManager
                 // 건너뛰어도, 연출이 오류로 끊겨도 그 구간은 반드시 지난다). 여기서도 만들면 곧바로 검은 화면에 가려질
                 // 행성(바위·매장지 320곳·잔돌)을 한 번 더 만들었다 버린다. 오프닝이 이미 돌고 있어 새로 시작되지 않는 경우에만 여기서 만든다.
                 if (openingPlaying) EnterPlanet(0);
+                ResetLook();   // 직전 판의 시선(하늘을 보던 각도 등)이 새 게임 첫 화면에 남지 않게 (GameManager.Input.cs)
                 StartGame();
                 HbGameLoaded();   // 새 UI: 새 게임 값으로 HUD를 조용히 새로 그린다
                 StartCoroutine(OpeningSequence());   // 스토리: 연료가 떨어져 불시착하는 오프닝 (처음부터만)
@@ -141,6 +142,7 @@ public partial class GameManager
                 CloseSlotPanel();
                 ResetRunSession();
                 EnterPlanet(0);   // 불러온 세이브로 기지와 광물을 다시 만든다
+                ResetLook();   // 착륙 지점에서 처음 시선으로 시작한다 (다른 칸·직전 판의 시선이 남지 않게)
                 MigrateStoryFlags();   // 스토리 이전 세이브: 이미 지난 대사는 건너뛴다
                 StartGame();
                 HbGameLoaded();   // 새 UI: 불러온 값으로 HUD를 조용히 새로 그린다 ("+N" 표시·연료 축하가 잘못 뜨지 않게)

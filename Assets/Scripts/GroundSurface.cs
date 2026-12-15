@@ -10,14 +10,19 @@ using UnityEngine;
 public partial class GameManager
 {
     //                                        암석   얼음   크리스탈 용암
-    static readonly float[] GroundBump      = { 0.60f, 0.45f, 0.70f, 0.75f };   // 지표 그림 요철 세기
+    // 얼음·크리스탈 앞쪽 3~11m의 물결은 잔요철이 아니라 이 요철 지도(9~75cm 크기 결) + 정반사였다 (5차, 근사 렌더로 층별 측정).
+    //  얼음은 그림이 매끈한 구름 무늬라 요철 음영이 그림 결을 압도했다(경사/그림 대비 2.37, 암석 1.36) → 요철·매끈함을 낮춘다
+    static readonly float[] GroundBump      = { 0.60f, 0.25f, 0.45f, 0.75f };   // 지표 그림 요철 세기 (예전 얼음 0.45, 크리스탈 0.70)
     // 잔요철: 2.4m마다 반복되는 노멀이 앞쪽 바닥에 물결처럼 보였다 → 세기 절반, 셰이더에서 두 주기를 섞고 2~10m에서 사라지게 (Ground.shader)
     static readonly float[] GroundGrainBump = { 0.16f, 0.08f, 0.18f, 0.15f };   // 잔자갈 잔요철 세기 (예전 0.32/0.18/0.35/0.30)
     // 용암은 섞기를 낮춘다: 돌린 사본이 균열 다각형 위에 겹쳐 갈색 모래 물결처럼 뭉개졌다 (예전 0.65)
     static readonly float[] GroundAntiTile  = { 0.85f, 0.75f, 0.85f, 0.30f };   // 반복 깨기 섞기 세기
     const float GrainBumpNear = 2f, GrainBumpFar = 10f;   // 잔요철이 사라지는 거리 (m). 색 잔자갈(12~36m)보다 일찍
-    static readonly float[] GroundGloss     = { 0.04f, 0.38f, 0.16f, 0.07f };   // 매끈함
+    static readonly float[] GroundGloss     = { 0.04f, 0.22f, 0.08f, 0.07f };   // 매끈함 (예전 얼음 0.38, 크리스탈 0.16: 해를 마주 보면 요철마다 반짝여 물결로 읽혔다)
     static readonly float[] GroundHeightK   = { 3.0f, 2.5f, 3.0f, 3.5f };       // 밝기→높이 기울기 (노멀 지도의 경사)
+    // 낮은 각도로 보이는 2~4m 밖 바닥에서 요철 지도와 정반사(30%만)를 줄이는 비율 (Ground.shader _BumpFade). 발밑은 그대로.
+    // 크리스탈은 해를 마주 봐 요철·세기를 낮춰도 3~11m 물결이 남았다 → 크게. 다른 행성은 보기 좋으니 약하게 (근사 렌더 평균 밝기 변화 1% 미만)
+    static readonly float[] GroundBumpFade  = { 0.20f, 0.30f, 0.85f, 0.20f };
 
     readonly Dictionary<string, Texture2D> groundNormal = new Dictionary<string, Texture2D>();
     static Texture2D grainNormal, antiTileNoise;
@@ -48,6 +53,7 @@ public partial class GameManager
         mat.SetTexture("_NoiseTex", AntiTileNoise());
         mat.SetFloat("_AntiTile", GroundAntiTile[p]);
         mat.SetFloat("_Glossiness", GroundGloss[p]);
+        mat.SetFloat("_BumpFade", GroundBumpFade[p]);
     }
 
     // 떠난 행성의 지표 캐시 해제 (기술 담당이 GameManager.World.cs에서 부른다: 그 행성 땅·잔돌을 지운 뒤).

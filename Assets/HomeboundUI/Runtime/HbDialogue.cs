@@ -177,6 +177,12 @@ namespace HbUiKit
             }
         }
 
+        /// <summary>
+        /// 가운데 창(HbHud.SetCenterWindow) 바깥 자리가 모자라 지금 말풍선을 띄울 수 없는가 (16:10의 강화 창 등).
+        /// 게임 쪽은 이때 새 대사를 꺼내지 말고 창이 닫힐 때까지 기다리면 됩니다 (숨긴 채 시간이 흘러 대사를 놓치지 않게).
+        /// </summary>
+        public static bool HeldByWindow { get { return WantRoom() == 0f; } }
+
         // 가운데 창 바깥 폭: -1 창 없음(보통 자리), 0 자리가 모자라 숨김, 그 밖은 말풍선 폭
         static float WantRoom()
         {
