@@ -36,7 +36,7 @@ public partial class GameManager
         titlePanel = MakeScreen(canvas, new Color(0.01f, 0.02f, 0.05f, 1f));
         titlePanel.GetComponent<Image>().raycastTarget = true;
 
-        // 배경 키 아트 (새 그림이 없으면 예전 그림)
+        // 배경 키 아트 (새 그림이 없으면 기본 그림)
         var art = LoadSpriteCached("Art/UI/title_keyart_v2.png");
         bool newArt = art != null;
         if (art == null) art = LoadSpriteCached("Art/UI/title_keyart.png");
@@ -200,7 +200,7 @@ public partial class GameManager
         var frt = loadingBar.rectTransform;
         frt.anchorMin = Vector2.zero; frt.anchorMax = new Vector2(0f, 1f); frt.offsetMin = Vector2.zero; frt.offsetMax = Vector2.zero;
 
-        // 퍼센트: 칸 높이가 글자 줄 높이보다 낮으면 글자가 통째로 안 보인다 (예전 32는 22px 글자를 다 가렸다)
+        // 퍼센트: 칸 높이가 글자 줄 높이보다 낮으면 글자가 통째로 안 보인다
         loadingPct = MakeText(loadingPanel.transform, 22, TextAnchor.MiddleRight);
         AddReadable(loadingPct);
         Place(loadingPct.rectTransform, new Vector2(-46, 22), new Vector2(110, 42), new Vector2(1f, 0f));

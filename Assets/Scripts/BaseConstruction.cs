@@ -6,8 +6,8 @@ using UnityEngine;
 //  2) 새 기지 크기에 맞춘 홀로그램 비계(설계도 틀)가 나타난다
 //  3) 새 기지가 투명(0)에서 불투명(1)으로 서서히 나타나고, 홀로그램 판·용접 불꽃·꼭대기 모서리의 빔은 아래에서 위로 훑어 올라간다
 //  4) 다 나타나면 비계가 사라지고 축포·섬광이 터진다
-// 2026-12-15 (사용자 요청): 예전에는 기지 높이(Y)만 0→1로 늘려 땅에서 솟아나 보였다. 이제는 크기는 그대로 두고 투명도만 올린다
-// (Resources/Shaders/BaseFade.shader. 연출 동안에만 기지 재질을 페이드 재질로 바꿔 끼운다). 셰이더를 못 찾으면 예전처럼 높이로 자란다.
+// 기지 크기는 그대로 두고 투명도만 올린다
+// (Resources/Shaders/BaseFade.shader. 연출 동안에만 기지 재질을 페이드 재질로 바꿔 끼운다). 셰이더를 못 찾으면 높이(Y)를 0→1로 늘려 땅에서 솟아나게 한다.
 public partial class GameManager
 {
     float baseKY = 1f;                       // 기지 높이 배율 (페이드 셰이더가 없을 때만 건설 연출 중에 1보다 작다)
@@ -168,8 +168,8 @@ public partial class GameManager
 
         float pulse = 0.85f + 0.15f * Mathf.Sin(Time.time * 9f);
         // 카메라 곁을 지나는 막대·빔·홀로그램 판은 걷는다 (막대마다 카메라와의 거리로 정한다).
-        // 플레이어는 기지 바로 곁(비계 벽 근처)에 서서 짓기 때문에, 코앞을 지나는 막대가 화면을 가로지르는 굵은 줄로 보였다
-        // (2026-12-14, 평가 보고서 4-4 · 스크린샷 03, 오토플레이 011). 멀리 있는 막대는 그대로 보여 '짓는 모습'은 남는다
+        // 플레이어는 기지 바로 곁(비계 벽 근처)에 서서 짓기 때문에, 코앞을 지나는 막대가 화면을 가로지르는 굵은 줄로 보인다.
+        // 멀리 있는 막대는 그대로 보여 '짓는 모습'은 남는다
         Vector3 camPos = cam != null ? cam.transform.position : new Vector3(1e6f, 1e6f, 1e6f);
         var cageCol = new Color(ConstructCyan.r, ConstructCyan.g, ConstructCyan.b, 0.45f * cage * pulse);
         for (int i = 0; i < constructBars.Count; i++) ConstructTint(constructBars[i], cageCol, camPos);
@@ -268,7 +268,7 @@ public partial class GameManager
     static readonly int SpriteColorId = Shader.PropertyToID("_Color");
     static readonly int BaseColorFactorId = Shader.PropertyToID("baseColorFactor");
 
-    // 지금 기지 모델의 재질을 페이드 재질로 바꾼다 (투명 0에서 시작). 셰이더를 못 쓰면 false (부르는 쪽이 예전처럼 높이로 자라게 한다)
+    // 지금 기지 모델의 재질을 페이드 재질로 바꾼다 (투명 0에서 시작). 셰이더를 못 쓰면 false (부르는 쪽이 높이로 자라게 한다)
     bool BaseFadeBegin()
     {
         BaseFadeEnd();

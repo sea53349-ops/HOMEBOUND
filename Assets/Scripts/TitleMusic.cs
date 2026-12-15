@@ -9,7 +9,7 @@ public partial class GameManager
     AudioSource titleSource;
     Coroutine titleLoad, titleFade;
     const float TitleMusicVolume = 0.35f;
-    const float TitleFadeTime = 0.8f;   // 게임 시작 때 음악이 줄어드는 시간 (예전에는 뚝 끊겼다. 2026-12-14, 평가 보고서 4-6)
+    const float TitleFadeTime = 0.8f;   // 게임 시작 때 음악이 줄어드는 시간 (뚝 끊기지 않게)
 
     void StartTitleMusic()
     {

@@ -14,7 +14,7 @@ public partial class GameManager
     Text[] travelRowText;
     Text[] travelRowTag;       // 오른쪽 상태 표 (현재 위치 / 이동 가능 / 잠김 …)
     // 배치 (1920×1080 기준). 틀은 코드로 만든 9분할 홀로그램 패널 (HbHolo.cs).
-    // 예전에는 16:9 틀 그림(ui_travel_frame.png)을 세로로 늘려 깔고 줄을 따로 쌓아, 줄이 그림 속 칸과 어긋나고 틀 밖으로 넘쳤다.
+    // 16:9 틀 그림을 세로로 늘려 깔면 줄이 그림 속 칸과 어긋나고 틀 밖으로 넘치므로 쓰지 않는다.
     const float TravelPanelW = 560f;
     const float TravelPad = 16f;
     const float TravelHeadH = 44f;

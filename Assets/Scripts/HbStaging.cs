@@ -14,7 +14,7 @@ public partial class GameManager
     public static float HbBuildLookTurn = 0.45f;     // 기지 건설: 카메라가 기지 쪽으로 도는 시간(초)
     public static float HbBuildLookHold = 0.75f;     // 돌아본 채 머무는 시간(초). 합쳐 1.2초 동안 시점·이동 입력을 받지 않는다
     public static float HbBuildLookMinAngle = 25f;   // 이미 이 각도 안으로 기지를 보고 있으면 돌아보지 않는다
-    public static float HbSparkTowardCam = 0.15f;    // 타격 불꽃이 나오는 자리를 카메라 쪽으로 당기는 거리(m). 예전 0.4
+    public static float HbSparkTowardCam = 0.15f;    // 타격 불꽃이 나오는 자리를 카메라 쪽으로 당기는 거리(m)
     public static float HbDebrisNear = 6f;           // 이 거리 안에서 캘 때만 파편 수를 줄인다(m)
     public static float HbDebrisKeep = 0.5f;         // 가까울 때 남기는 파편 비율
     public static float HbDebrisCone = 40f;          // 파편이 퍼지는 원뿔 각도(도)
@@ -148,6 +148,9 @@ public partial class GameManager
         if (!UseNewUi) return;
         HomeboundUiBridge.OnSpent(hbBuyOre, hbBuyCost);
         if (hbBuyUpperOre >= 0) HomeboundUiBridge.OnSpent(hbBuyUpperOre, Balance.UpperAmount);
+        // 산 강화의 새 레벨이 기지 위로 튀어 오른다 (숫자가 오르는 손맛)
+        HbWorldFx.Camera = cam;
+        HbWorldFx.FloatText(BaseOrigin + Vector3.up * 7f, Balance.Upgrades[idx].name + "  Lv " + state.Level((Balance.Up)idx), HbTheme.Gold, 36);
         if (idx != (int)Balance.Up.BaseEvolve) return;
         // 1회차의 첫 해금은 원본의 큰 안내 카드와 노바 대사가 알린다 (Tutorial.cs UpdateHopHint): 겹치지 않게 뺀다
         bool hopHintWillShow = state.Data.expedition == 1 && !state.Data.hopHintShown;
@@ -220,7 +223,7 @@ public partial class GameManager
     }
 
     // 카메라가 at 쪽을 돌아보게 한다 (돌리는 일은 HbLookTick). 이미 그쪽을 보고 있으면 돌지 않는다.
-    // 2026-12-15 (사용자 요청): 기지 건설 안에 있던 것을 그대로 떼어 냈다. 튜토리얼 끝에 세워 둔 탐사선을 돌아볼 때도 쓴다 (Tutorial.cs UpdateTutHomeGoal)
+    // 기지 건설과 튜토리얼 끝에 세워 둔 탐사선을 돌아볼 때 함께 쓴다 (Tutorial.cs UpdateTutHomeGoal)
     void HbLookAt(Vector3 at)
     {
         if (!UseNewUi || probe == null) return;
@@ -351,6 +354,6 @@ public partial class GameManager
         d.tutorialStep = TutorialDone;
         tutStartSet = false;
         ShowFeedback("튜토리얼을 건너뛰었습니다");
-        tutHomePending = true;   // 2026-12-15 (사용자 요청): 건너뛰어도 귀환 약속('집으로 가는 길')은 보여 준다 (Tutorial.cs UpdateTutHomeGoal)
+        tutHomePending = true;   // 건너뛰어도 귀환 약속('집으로 가는 길')은 보여 준다 (Tutorial.cs UpdateTutHomeGoal)
     }
 }

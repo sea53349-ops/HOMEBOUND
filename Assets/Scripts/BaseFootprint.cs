@@ -3,8 +3,8 @@ using UnityEngine;
 
 // 기지 발자국: 단계 모델에서 '탐사선 눈높이 띠'(땅 위 0.25~2.8m)에 걸친 부분을 위에서 본 격자로 재 둔다 (단계마다 한 번).
 // Blocked()가 이 격자로 기지를 막고, 기지를 세우거나 강화로 바뀔 때 탐사선을 밀어내는 데도 쓴다.
-// 예전에는 기지를 원(반경 = 지름의 0.45배)으로만 막았다. 3단계부터의 기지는 네모나서 모서리가 그 원보다 2~2.5m 바깥까지 나와 있어
-// 대각선으로 다가가면 탐사선이 모델 속으로 들어가 카메라가 기지 안에 묻혔다 (2026-12-14 오토플레이 스크린샷 040, 기지 모델 10종 분석).
+// 원(반경 = 지름의 0.45배)으로만 막으면, 3단계부터의 네모난 기지는 모서리가 그 원보다 2~2.5m 바깥까지 나와 있어
+// 대각선으로 다가갈 때 탐사선이 모델 속으로 들어가 카메라가 기지 안에 묻힌다.
 // 격자는 기지 배율 1 기준(baseRoot 로컬 좌표)으로 잰다. 쓸 때는 지금 배율(baseScaleCur)로 나눠 로컬 좌표로 바꾼다.
 public partial class GameManager
 {
@@ -19,7 +19,7 @@ public partial class GameManager
     }
 
     readonly BaseFoot[] baseFoots = new BaseFoot[Balance.BaseTiers.Length];
-    BaseFoot baseFootCur;      // 지금 보이는 기지 모델의 발자국 (모델이 없으면 null: 예전처럼 원으로만 막는다)
+    BaseFoot baseFootCur;      // 지금 보이는 기지 모델의 발자국 (모델이 없으면 null: 원으로만 막는다)
     readonly List<Vector3> footVerts = new List<Vector3>();
     readonly List<int> footTris = new List<int>();
 
@@ -149,7 +149,7 @@ public partial class GameManager
         return i >= 0 && j >= 0 && f.hull[j * FootN + i];
     }
 
-    // 기지 몸체가 (x, z)를 막는지: 예전의 원 + 모델 발자국
+    // 기지 몸체가 (x, z)를 막는지: 기본 원 + 모델 발자국
     bool BaseBodyBlocks(float x, float z, float probeRadius)
     {
         if (!state.IsBaseBuilt(planetIndex)) return false;

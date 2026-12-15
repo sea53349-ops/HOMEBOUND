@@ -27,6 +27,8 @@ public partial class GameManager
         earthLineSaid = false;
         if (!lineSaid) ClearNova();
         int doneRun = state.Data.expedition;
+        var record = TakeRunRecord();   // 기록 화면용 (RunEnd.cs). 초기화되기 전에 적는다
+        AchieveRunDone(state.Data.runSeconds);
         lastStarGain = state.CompleteExpedition();
         // 지구 도착: 지구에 에너지가 더 필요하다며 다음 회차로 (회차마다 다른 대사)
         if (!lineSaid)
@@ -38,7 +40,7 @@ public partial class GameManager
         GameLog.Write("탐사 완료: 항성 데이터 +" + lastStarGain + " → 다음 탐사 " + state.Data.expedition + "회차");
         lastStage = -1;
         regrowAt.Clear();
-        endingReadyNotified = false;   // 다음 회차에도 '귀환 준비 완료' 알림이 나오게 (예전에는 1회차에만 나왔다)
+        endingReadyNotified = false;   // 다음 회차에도 '귀환 준비 완료' 알림이 나오게
 
         EnsureExpeditionUI();
         paused = false;
@@ -54,8 +56,9 @@ public partial class GameManager
         var es = UnityEngine.EventSystems.EventSystem.current;
         if (es != null) es.SetSelectedGameObject(departBtn.gameObject);
         // 새 회차에서 열리는 기지·탐사선 단계 모델(텍스처 2048² 여러 장)을 이 결과 화면에서 미리 불러온다.
-        // 예전에는 출발 버튼을 누른 뒤 불러와, 2회차 첫 3초 동안 115~225ms 멈춤이 7번 이어졌다 (2026-12-14 오토플레이 측정)
+        // 출발 버튼을 누른 뒤에 불러오면 새 회차 첫 몇 초 동안 화면이 여러 번 멈춘다
         _ = EnsureTierModelsAsync();
+        ShowRunEnd(record, lastStarGain);   // 기록 화면 → 회차 보상 고르기. 그동안 아래 창은 입력을 받지 않는다 (Update)
     }
 
     void EnsureExpeditionUI()
@@ -66,7 +69,7 @@ public partial class GameManager
         var box = MakeBox(expeditionPanel.transform, new Vector2(780, 700));
         box.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, 100);   // 아래쪽 노바 대화창과 겹치지 않게
         expTitle = MakeLabel(box, "", 40, 60);
-        expInfo = MakeLabel(box, "", 20, 92);   // 설명이 두 줄로 넘어가도 잘리지 않게 (예전 64는 셋째 줄이 잘렸다)
+        expInfo = MakeLabel(box, "", 20, 92);   // 설명이 세 줄로 넘어가도 잘리지 않게
         expInfo.supportRichText = true;
         FitText(expInfo, 14);
         for (int k = 0; k < Balance.Perks.Length; k++)
@@ -105,7 +108,7 @@ public partial class GameManager
             int lv = d.perks[k];
             double cost = Balance.PerkCost(k, lv);
             bool can = state.CanBuyPerk(k);
-            // 연구는 곱으로 쌓인다 (GameState.PerkBonus): 표시도 실제 효과와 같은 (1 + 레벨당 효과)^레벨로 계산한다 (예전에는 더한 값을 보여 줬다)
+            // 연구는 곱으로 쌓인다 (GameState.PerkBonus): 표시도 실제 효과와 같은 (1 + 레벨당 효과)^레벨로 계산한다
             string now = Mathf.RoundToInt((float)((System.Math.Pow(1 + p.perLevel, lv) - 1) * 100)).ToString();
             string next = Mathf.RoundToInt((float)((System.Math.Pow(1 + p.perLevel, lv + 1) - 1) * 100)).ToString();
             perkLabels[k].text = "<b>" + p.name + "</b>  Lv " + lv + "   <size=15><color=#c8d4e0>" + string.Format(p.desc, now) + " → " + next + "%</color></size>"
@@ -177,11 +180,13 @@ public partial class GameManager
         areaCooldownLeft = 0f;
         drillTimer = -1f;
         System.Array.Clear(drillSum, 0, drillSum.Length);
+        ResetBasePile();
+        CloseKitModals();
         tutShownStep = -1;
         tutStartSet = false;
         tutFarWarned = false;
         tutNovaPending = null;
-        tutHomePending = false;   // 2026-12-15 (사용자 요청): 끝낸 직후 칸을 바꿔도 '집으로 가는 길'이 다른 판에 뜨지 않게 (Tutorial.cs)
+        tutHomePending = false;   // 끝낸 직후 칸을 바꿔도 '집으로 가는 길'이 다른 판에 뜨지 않게 (Tutorial.cs)
     }
 
     void UpdateRegrow(float dt)

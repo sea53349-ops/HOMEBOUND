@@ -125,8 +125,8 @@ public partial class GameManager
                 CloseSlotPanel();
                 ResetRunSession();   // 이전 판의 매장지 재생 예약이 남아 광물이 겹쳐 생기던 문제 (Prestige.cs)
                 // 새 세이브의 행성은 오프닝이 끝날 때 한 번만 만든다 (Story.cs OpeningSequence의 정리 구간이 EnterPlanet(0)을 부른다:
-                // 건너뛰어도, 연출이 오류로 끊겨도 그 구간은 반드시 지난다). 예전에는 여기서도 만들어, 곧바로 검은 화면에 가려질
-                // 행성(바위·매장지 320곳·잔돌)을 한 번 더 만들었다 버렸다. 오프닝이 이미 돌고 있어 새로 시작되지 않는 경우에만 여기서 만든다.
+                // 건너뛰어도, 연출이 오류로 끊겨도 그 구간은 반드시 지난다). 여기서도 만들면 곧바로 검은 화면에 가려질
+                // 행성(바위·매장지 320곳·잔돌)을 한 번 더 만들었다 버린다. 오프닝이 이미 돌고 있어 새로 시작되지 않는 경우에만 여기서 만든다.
                 if (openingPlaying) EnterPlanet(0);
                 StartGame();
                 HbGameLoaded();   // 새 UI: 새 게임 값으로 HUD를 조용히 새로 그린다
@@ -136,6 +136,7 @@ public partial class GameManager
             case SlotMode.Continue:
                 if (!GameState.SlotHasData(slot)) return;
                 state.LoadSlot(slot);
+                double away = state.OfflineSeconds;   // 저장한 뒤 꺼져 있던 시간: 아래에서 저장하기 전에 잰다 (Idle.cs)
                 _ = EnsureTierModelsAsync();   // 2회차 이상 세이브면 그 회차의 기지·탐사선 모델을 마저 불러온다
                 CloseSlotPanel();
                 ResetRunSession();
@@ -143,7 +144,8 @@ public partial class GameManager
                 MigrateStoryFlags();   // 스토리 이전 세이브: 이미 지난 대사는 건너뛴다
                 StartGame();
                 HbGameLoaded();   // 새 UI: 불러온 값으로 HUD를 조용히 새로 그린다 ("+N" 표시·연료 축하가 잘못 뜨지 않게)
-                if (state.Data.rewardPending > 0) OpenRewardPanel();   // 보상 창을 연 채로 껐다면 다시 고르게 한다 (예전에는 보상이 사라졌다)
+                // 오프라인 보상을 먼저 받고, 보상 창을 연 채로 껐다면 그다음에 다시 고르게 한다 (갈림길은 그 뒤에 Update가 띄운다)
+                if (!OfferOfflineReward(away) && state.Data.rewardPending > 0) OpenRewardPanel();
                 break;
 
             case SlotMode.Save:

@@ -3,7 +3,7 @@ using UnityEngine.UI;
 
 // 플레이 화면 UI 다듬기
 //  - 강화 창: 칸마다 [아이콘] 이름 Lv … [광물 아이콘 + 비용], 아래에 레벨 게이지(칸 하나 = 레벨 하나, 목표 레벨 칸은 호박색)
-//  - 강화 창: 고른 칸만 펼쳐 설명·효과·추가 재료를 보여 준다 (예전에는 모든 칸에 설명을 넣어 글자가 잘리고 작아졌다)
+//  - 강화 창: 고른 칸만 펼쳐 설명·효과·추가 재료를 보여 준다 (모든 칸에 설명을 넣으면 글자가 잘리고 작아진다)
 //  - 강화 창: 고른 칸은 밝은 청록 바탕 + 왼쪽 금색 막대, 구매하면 칸이 잠깐 튀어 오른다
 //  - 화물: 왼쪽 위 HUD의 화물 줄 뒤에 채움 게이지 (가득 차면 주황)
 public partial class GameManager
@@ -292,7 +292,7 @@ public partial class GameManager
 
             if (textDue)
             {
-                // 무한 강화의 목표는 회차마다 3레벨씩 오른다 (예전에는 1회차 목표를 그대로 보여 2회차부터 '무한'으로 잘못 보였다)
+                // 무한 강화의 목표는 회차마다 3레벨씩 오른다 (1회차 목표를 그대로 보이면 2회차부터 '무한'으로 잘못 보인다)
                 int goalLv = state.GoalLevel(i);
                 int maxLv = state.MaxLevelNow(i);
                 string lvText = !def.infinite ? lvl + " / " + maxLv
@@ -440,7 +440,7 @@ public partial class GameManager
         Place(fuelRowPct.rectTransform, new Vector2(x + w - 66f, y + 4f), new Vector2(66, 30), new Vector2(0, 1));
         fuelRowLabel.transform.SetAsLastSibling();
         fuelRowPct.transform.SetAsLastSibling();
-        // Story.cs의 예전 연료 글자는 칸이 낮아 보이지 않았다. 겹쳐 그려지지 않게 끈다 (갱신 코드는 그대로 둔다)
+        // Story.cs의 원래 연료 글자는 칸이 낮아 보이지 않는다. 겹쳐 그려지지 않게 끈다 (갱신 코드는 그대로 둔다)
         if (fuelLabel != null) fuelLabel.enabled = false;
         if (fuelPctText != null) fuelPctText.enabled = false;
     }

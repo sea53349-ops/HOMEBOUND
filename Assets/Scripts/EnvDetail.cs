@@ -560,7 +560,7 @@ public partial class GameManager
         switch (Mathf.Clamp(p, 0, 3))
         {
             case 0:   // 암석: 햇빛에 반짝이는 먼지 알갱이가 천천히 떠다닌다
-                // 스프라이트는 가장자리가 흐린 빛 번짐까지 담고 있어 예전 점보다 크게 찍는다
+                // 스프라이트는 가장자리가 흐린 빛 번짐까지 담고 있어 점보다 크게 찍는다
                 AddAmbient(root, "Dust", true, 900, 10f, new Vector2(0.05f, 0.1f),
                     new Color(1f, 0.95f, 0.85f, 0.45f), new Color(0.85f, 0.85f, 0.85f, 0.3f), box, boxPos,
                     new Vector3(0.15f, 0.02f, 0.05f), new Vector3(0.15f, 0.08f, 0.15f), 0.25f, false, AmbDustTex);

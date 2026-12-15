@@ -80,9 +80,10 @@ namespace HbUiKit
             // 키트의 일시정지·선택 창을 나중에 붙이더라도 시간을 멈추지 않게 미리 꺼 둡니다.
             HbPause.FreezeTime = false;
             HbChoice.FreezeTime = false;
+            HbToast.Max = 3;   // 알림 카드는 한 번에 셋까지 (화면을 덮지 않게)
 
             // HbSettings.Load() 와 HbKeys.Load() 는 GameManager.HbMenusInit(HbMenus.cs)이 부릅니다:
-            // 예전 설정 창의 저장값을 처음 한 번 넘겨받고, 원본 조작에 맞는 키 목록을 먼저 등록해야 하기 때문입니다.
+            // 기존 설정 창의 저장값을 처음 한 번 넘겨받고, 원본 조작에 맞는 키 목록을 먼저 등록해야 하기 때문입니다.
         }
 
         static void PlayKitSfx(string id)
@@ -175,7 +176,7 @@ namespace HbUiKit
             }
             wasOverlay = overlay;
 
-            // 강화 창·이동 목록이 열리면 떠 있던 배너를 내린다 (배너가 창 글자를 가렸다: 평가 보고서 4-4 '2단계 완료'와 이동 창).
+            // 강화 창·이동 목록이 열리면 떠 있던 배너를 내린다 (배너가 창 글자를 가리지 않게).
             // 막 뜬 배너(창을 여는 같은 순간에 생긴 것)는 버리지 않고 창이 닫힌 뒤에 다시 띄운다
             bool panel = g.HbPanelUp;
             if (panel && !wasPanel && BannerBusy)
@@ -206,6 +207,7 @@ namespace HbUiKit
             FlushFeedback();
             FlushBanners(g);
             PushFast(g);
+            PollLegendKey(g);
 
             // 목표·행성 바·키 안내는 0.1초마다 (원본의 조준 판정 간격과 같습니다)
             slowTimer -= Time.unscaledDeltaTime;
@@ -424,7 +426,9 @@ namespace HbUiKit
 
         // 키 이름은 설정의 '조작 키 바꾸기'에서 정한 키를 따릅니다 (GameManager.KeyLabel, 기본은 원본 조작 그대로).
         static readonly HbKeyHint[] PromptNone = new HbKeyHint[0];
-        static HbKeyHint[] PromptMine, PromptBuild, PromptBuildGo, PromptScan, Legend;
+        static HbKeyHint[] PromptMine, PromptBuild, PromptBuildGo, PromptScan, Legend, LegendFolded;
+        bool legendFoldedShown;   // 오른쪽 아래 조작 요약을 접어 둔 상태로 그렸는가 (H로 여닫는다)
+        const string LegendFoldPref = "hb.legendFolded";
         static bool keyTextsDirty = true;
 
         /// <summary>조작 키가 바뀌었을 때(시작할 때도 한 번) GameManager 가 부릅니다. 다음 갱신 때 키 안내를 새 이름으로 다시 만듭니다.</summary>
@@ -444,8 +448,10 @@ namespace HbUiKit
                 new HbKeyHint(mine, "채굴"), new HbKeyHint(scan, "스캔"),
                 new HbKeyHint(GameManager.KeyLabel(GameManager.KeyInteract, "F"), "기지·탐사선"),
                 new HbKeyHint(build, "기지 건설"),
-                new HbKeyHint(GameManager.KeyLabel(GameManager.KeyInv, "I"), "인벤토리"), new HbKeyHint("Esc", "메뉴")
+                new HbKeyHint(GameManager.KeyLabel(GameManager.KeyInv, "I"), "인벤토리"), new HbKeyHint("Esc", "메뉴"),
+                new HbKeyHint("H", "안내 접기")
             };
+            LegendFolded = new[] { new HbKeyHint("H", "조작 안내") };
         }
 
         // 지금 할 수 있는 행동 하나만 크게 보여 줍니다. 조건은 원본의 판정을 그대로 씁니다.
@@ -470,7 +476,19 @@ namespace HbUiKit
                 HbHud.SetPrompts(which == 2 ? PromptMine : which == 3 ? PromptBuild : which == 4 ? PromptBuildGo
                     : which == 5 ? PromptScan : PromptNone);
             }
-            if (!legendSet) { legendSet = true; HbHud.SetLegend(Legend); }
+            // 조작 요약은 H로 접고 편다. 한 번도 고르지 않았으면 튜토리얼을 마친 뒤부터 접어 둔다 (늘 떠 있는 것을 줄인다)
+            int pref = PlayerPrefs.GetInt(LegendFoldPref, -1);
+            bool folded = pref < 0 ? g.HbTutorialDone : pref == 1;
+            if (folded != legendFoldedShown) { legendFoldedShown = folded; legendSet = false; }
+            if (!legendSet) { legendSet = true; HbHud.SetLegend(folded ? LegendFolded : Legend); }
+        }
+
+        // 매 프레임: H로 조작 요약 접기·펴기 (탐사 화면에서만)
+        void PollLegendKey(GameManager g)
+        {
+            if (!g.HbExploring || !Input.GetKeyDown(KeyCode.H)) return;
+            PlayerPrefs.SetInt(LegendFoldPref, legendFoldedShown ? 0 : 1);
+            slowTimer = 0f;   // 다음 프레임에 바로 다시 그린다
         }
 
         // ══ 4. 게임에서 일이 일어났을 때 ══════════════════════
@@ -571,7 +589,7 @@ namespace HbUiKit
                 HbToast.Show("새 항로", msg.Substring(6), HbToastKind.Reward);
                 return;
             }
-            // 2026-12-15 (사용자 요청): 오프닝 끝에 받는 광물 지도(Story.cs OpeningSequence). 엔딩에서 하모니 호가 보낸
+            // 오프닝 끝에 받는 광물 지도(Story.cs OpeningSequence). 엔딩에서 하모니 호가 보낸
             // 것으로 밝혀지는 복선이라, '알림'이 아닌 '수신' 제목으로 따로 띄워 눈에 남게 한다
             if (msg.StartsWith("수신: ", StringComparison.Ordinal))
             {
@@ -598,13 +616,13 @@ namespace HbUiKit
             BannerNowOrLater(new HeldBanner { title = HbHud.FuelReadyLabel, hold = 2.2f, accent = HbTheme.Gold, kind = BannerFuel });
         }
 
-        // ── 큰 제목 배너의 차례 (2026-12-14, 평가 보고서 7장 4번) ──
-        // 예전에는 배너가 강화·이동 창 위나 원본의 큰 안내 카드(재해 접근 등)와 겹쳐 떴습니다.
+        // ── 큰 제목 배너의 차례 ──
+        // 배너가 강화·이동 창 위나 원본의 큰 안내 카드(재해 접근 등)와 겹쳐 뜨지 않게 합니다.
         //  - 강화·이동 창이 떠 있거나 탐사 화면이 아니거나 다른 배너가 떠 있으면 기다렸다가 하나씩 띄웁니다
         //  - 배너가 떠 있는 동안 원본의 큰 안내 카드는 잠깐 내려 두었다가 이어서 띄웁니다 (GameManager.BigNoticeBlocked)
         struct HeldBanner { public string title, sub; public float hold; public Color accent; public int kind; }
         const int BannerPlain = 0, BannerStage = 1, BannerFuel = 2;
-        const int BannerGoal = 3;   // 2026-12-15 (사용자 요청): 튜토리얼 끝의 '집으로 가는 길' (OnHomeGoal). 귀환 연료 칸을 함께 튀긴다
+        const int BannerGoal = 3;   // 튜토리얼 끝의 '집으로 가는 길' (OnHomeGoal). 귀환 연료 칸을 함께 튀긴다
         static readonly List<HeldBanner> heldBanners = new List<HeldBanner>();
         static float bannerBusyUntil = -1f;
         static HeldBanner lastBanner;
@@ -626,7 +644,7 @@ namespace HbUiKit
             if (b.kind == BannerFuel) HbScreenFx.Flash(HbTheme.Gold, 0.5f, 0.35f);
             HbScreenFx.Banner(b.title, b.sub, b.hold, b.accent);
             if (b.kind == BannerStage) HbStage.CelebrateScreen(new Vector2(Screen.width * 0.5f, Screen.height * 0.68f), 30, 300f);
-            // 2026-12-15 (사용자 요청): '집으로 가는 길' 배너가 다 펼쳐질 즈음(0.55초) 위 가운데 귀환 연료 칸을 크게 한 번 튀겨,
+            // '집으로 가는 길' 배너가 다 펼쳐질 즈음(0.55초) 위 가운데 귀환 연료 칸을 크게 한 번 튀겨,
             // 목표가 바로 저 막대라는 것을 눈으로 짚어 준다. 그 사이 HUD를 새로 만들었으면(칸 이동 등) 찾지 못해 건너뛴다
             if (b.kind == BannerGoal) HbTween.Delay(0.55f, PunchFuelPanel);
             NoteBannerShown(b);
@@ -640,7 +658,7 @@ namespace HbUiKit
         }
 
         /// <summary>
-        /// 튜토리얼을 마쳤거나 건너뛴 뒤 한 번(1회차만, GameManager Tutorial.cs). 2026-12-15 (사용자 요청):
+        /// 튜토리얼을 마쳤거나 건너뛴 뒤 한 번(1회차만, GameManager Tutorial.cs).
         /// 엔딩의 "자, 진짜 집으로 가요. 같이요."와 크레딧 부제 '집으로 가는 길'을 시작에서 먼저 약속해 두는 배너.
         /// 제목은 크레딧 부제와 같은 말로, 부제(제목 위 작은 줄)는 그 길의 목표인 귀환 연료 100%를 적는다
         /// </summary>
@@ -673,7 +691,7 @@ namespace HbUiKit
 
         /// <summary>
         /// 엔딩(귀환 비행)이 시작될 때. 떠 있던 알림 카드·배너와 기다리던 알림을 모두 치웁니다
-        /// (예전에는 "귀환 준비 완료! … 5를 누르세요" 알림이 이륙 컷신 위에 그대로 남았습니다).
+        /// ("귀환 준비 완료! … 5를 누르세요" 알림이 이륙 컷신 위에 남지 않게).
         /// </summary>
         public static void OnEndingStart()
         {
@@ -689,7 +707,7 @@ namespace HbUiKit
 
         public static void OnTravelStart(string label, string tip)
         {
-            // 떠 있던 알림 카드는 비행 장면 위에 남기지 않는다 (2026-12-14, 평가 보고서 4-5 · 스크린샷 18).
+            // 떠 있던 알림 카드는 비행 장면 위에 남기지 않는다.
             // 출발하며 생긴 알림(예: "출발 전 화물 자동 보관")은 pending에 있다가 착륙한 뒤에 뜨므로 지우지 않는다
             HbToast.ClearAll();
             HbScreenFx.BannerHide();
@@ -733,7 +751,7 @@ namespace HbUiKit
         public static int MineSparks = 5, MineBreakSparks = 14;               // 화면에 튀는 불꽃 조각 수
         public static float MineBreakRing = 240f;                             // 깨질 때 퍼지는 고리 크기 (0 = 끔)
         public static float MinePitchJitter = 0.015f;                         // 타격음 음높이 흔들림
-        public static bool HarvestToast = false;                              // true 면 예전의 "+N 광석 (화물)" 알림 카드도 함께 띄웁니다
+        public static bool HarvestToast = false;                              // true 면 "+N 광석 (화물)" 알림 카드도 함께 띄웁니다
         public static int HarvestFlyPieces = 3;                               // 화물칸으로 날아가는 아이콘 수
         public static float CargoBlockGap = 1.0f;                             // 화물 가득: 화물 패널이 튕기는 최소 간격(초)
         public static float ScanVignette = 0.3f, ScanVignetteHold = 0.45f;    // 스캔 발사: 가장자리 어두워짐 세기, 유지 시간
@@ -982,18 +1000,19 @@ namespace HbUiKit
         /// 세이브 칸이 2개라 "이어하기"와 "처음부터"는 원본의 칸 선택 창을 엽니다. 덮어쓰기 확인도 그 창이 합니다.
         /// 창이 열리면 GameManager 가 이 메뉴를 내리고(HbTitleMenu.Hide), 닫히면 다시 부릅니다.
         /// </summary>
-        public static void ShowTitle(bool hasSave, string saveNote, Action onContinue, Action onNewGame, Action onSettings, Action onQuit)
+        public static void ShowTitle(bool hasSave, string saveNote, Action onContinue, Action onNewGame, Action onSettings, Action onAchievements, Action onQuit)
         {
             var items = new[]
             {
                 new HbMenuItem("이어하기", hasSave, hasSave ? saveNote : "저장된 게임 없음"),
                 new HbMenuItem("처음부터"),
                 new HbMenuItem("설정"),
+                new HbMenuItem("도전 과제", true, HbAchievements.UnlockedCount + " / " + HbAchievements.All.Count),
                 new HbMenuItem("종료"),
             };
             HbTitleMenu.Show(items, i =>
             {
-                Action a = i == 0 ? onContinue : i == 1 ? onNewGame : i == 2 ? onSettings : onQuit;
+                Action a = i == 0 ? onContinue : i == 1 ? onNewGame : i == 2 ? onSettings : i == 3 ? onAchievements : onQuit;
                 if (a != null) a();
             }, "HOMEBOUND  v" + Application.version, hasSave ? 0 : 1);
         }

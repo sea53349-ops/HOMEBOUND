@@ -44,7 +44,7 @@ public static class Sfx
     static int musicWant = -1, musicPlaying = -1, musicVariant;
     static float musicGain, musicWait;
     // 곡별 음량 보정 (dB). 개발 빌드를 -envshots로 돌리면 곡마다 RMS를 재서 Screenshots/env/music_probe.txt에 남긴다.
-    // 그 값을 -17dB에 맞춘 차이다 (planet0_a, planet0_b, planet1_a, ...). 측정: 2026-12-11 (-15.6 ~ -17.8dB)
+    // 그 값을 -17dB에 맞춘 차이다 (planet0_a, planet0_b, planet1_a, ...). 잰 값은 -15.6 ~ -17.8dB
     static readonly float[] MusicTrimDb = { -1.2f, -0.1f, -0.6f, -1.4f, 0.8f, 0.7f, -1.0f, -0.1f };
 
     // ---- 먼 환경음: 행성마다 4개 (암석: 낙석·삐걱이는 기계 / 얼음: 얼음 갈라짐·돌풍 / 크리스탈: 결정 울림 / 용암: 용암 거품·화산 울림) ----
@@ -1070,7 +1070,7 @@ public static class Sfx
             }
             case 2:
             {
-                // 크리스탈: 날카로운 고음을 낮추고 저역 툭 소리를 섞어 부드럽게 (예전: 1800Hz 노이즈 + 2400/3600Hz 울림)
+                // 크리스탈: 날카로운 고음을 낮추고 저역 툭 소리를 섞어 부드럽게
                 var bp = new Bq().BP(1100f, 1.0f); var lp = new Bq().LP(2500f, 0.7f);
                 for (int i = 0; i < d.Length; i++)
                 {

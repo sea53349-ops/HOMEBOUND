@@ -35,6 +35,12 @@ public class SaveData
     public int[] runStartLevels;                                     // 이번 회차를 시작할 때의 강화 레벨 (2회차부터 연료 게이지 계산용)
     public bool finalSeen;                                           // 3회차 엔딩(미지의 행성 → 지구 귀환 → 크레딧)을 끝까지 봤는지
     public bool[] hazardSeen = new bool[Balance.HazardNames.Length]; // 재해 종류별로 큰 안내를 이미 봤는지 (Hazard.cs)
+    public int[] forks = new int[Balance.ForkCount];                 // 이번 회차의 강화 갈림길 선택 (0 = 아직, 1 = 가, 2 = 나). 회차가 바뀌면 비운다 (Forks.cs)
+    public double runSeconds;                                        // 이번 회차의 플레이 시간 (초). 회차 결과와 도전 과제에 쓴다
+    public int runHazards;                                           // 이번 회차에 끝까지 겪은 재해 수 (1 이상이면 '재해 대응' 갈림길이 열린다). 회차가 바뀌면 비운다
+    public long lastSeenUtc;                                         // 마지막으로 저장한 시각 (UTC 유닉스 초, 분 단위). 오프라인 보상 계산 (Idle.cs)
+    public int harmonyLogs;                                          // 찾은 하모니 호 기록 조각 (비트마다 한 조각, 회차가 바뀌어도 남는다. HarmonyLogs.cs)
+    public int[] runRewards = new int[Balance.Perks.Length];         // 지구 도착 때 고른 회차 보상(연구 무료 1레벨)의 횟수 (영구)
 
     // 새 게임 시작 레벨: 엔진과 스캐너는 1레벨로 시작한다
     static int[] StartingLevels()
@@ -55,12 +61,47 @@ public class GameState
     public static int Slot = 1;
     public static int SlotCount => 2;
     public static string SaveDirOverride;   // 화면 검수(-uishots)용: 세이브를 임시 폴더에 쓰게 한다 (평소에는 null)
-    public static string SlotPath(int s) => Path.Combine(SaveDirOverride ?? Application.persistentDataPath, s <= 1 ? "save_v4.json" : "save_v4_slot" + s + ".json");
+    public static string SlotPath(int s)
+    {
+        if (SaveDirOverride == null) MigrateLegacySaveDir();
+        return Path.Combine(SaveDirOverride ?? Application.persistentDataPath, s <= 1 ? "save_v4.json" : "save_v4_slot" + s + ".json");
+    }
+
+    // 세이브 폴더 옮기기: 세이브는 Application.persistentDataPath(…/LocalLow/회사 이름/제품 이름)에 있다.
+    // Player Settings의 회사 이름이 기본값 DefaultCompany에서 바뀌면 폴더도 바뀌므로, 새 폴더에 세이브가 하나도 없을 때
+    // 옛 폴더(…/LocalLow/DefaultCompany/제품 이름)의 세이브 파일을 복사해 온다. 옛 파일은 지우지 않는다. 실행마다 한 번만 본다.
+    const string LegacyCompany = "DefaultCompany";
+    static bool legacyChecked;
+
+    static void MigrateLegacySaveDir()
+    {
+        if (legacyChecked) return;
+        legacyChecked = true;
+        try
+        {
+            if (Application.companyName == LegacyCompany) return;
+            string dir = Application.persistentDataPath;
+            string root = Path.GetDirectoryName(Path.GetDirectoryName(dir));   // …/LocalLow
+            if (string.IsNullOrEmpty(root)) return;
+            string legacy = Path.Combine(root, LegacyCompany, Application.productName);
+            if (!Directory.Exists(legacy)) return;
+            if (Directory.Exists(dir) && Directory.GetFiles(dir, "save_v4*").Length > 0) return;   // 새 폴더에 이미 세이브가 있다
+            var files = Directory.GetFiles(legacy, "save_v4*");
+            if (files.Length == 0) return;
+            Directory.CreateDirectory(dir);
+            foreach (var f in files) File.Copy(f, Path.Combine(dir, Path.GetFileName(f)), false);
+            Debug.Log("옛 세이브 " + files.Length + "개를 새 폴더로 옮겼습니다: " + legacy + " → " + dir);
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("옛 세이브 옮기기 실패: " + e.Message);
+        }
+    }
     static string SavePath => SlotPath(Slot);
     public static string SaveFile => SavePath;
 
     // 본 파일이 깨졌어도 직전 저장본(.bak)이 읽히면 '세이브 있음'으로 본다: Load가 .bak으로 복구한다.
-    // (예전에는 본 파일만 봐서 깨진 칸이 '비어 있음'으로 보였고, 이어하기는 막히고 처음부터는 확인 없이 덮어썼다)
+    // (본 파일만 보면 깨진 칸이 '비어 있음'으로 보여, 이어하기는 막히고 처음부터는 확인 없이 덮어쓴다)
     static SaveData TryReadSlot(int s) => TryRead(SlotPath(s)) ?? TryRead(SlotPath(s) + ".bak");
     public static bool SlotHasData(int s) => TryReadSlot(s) != null;
 
@@ -77,7 +118,7 @@ public class GameState
         var g = new GameState();
         g.Data = d;
         int stage = g.CurrentStage;
-        string run = "";   // 회차는 화면에 적지 않는다 (사용자 요청)
+        string run = "";   // 회차는 화면에 적지 않는다
         if (d.finalSeen) return d.expedition > Balance.FinalExpedition ? "엔딩 완료 · 무한 모드" : "엔딩 완료";
         if (stage >= Balance.Stages.Length) return run + "모든 단계 완료";
         return run + (stage + 1) + "/" + Balance.Stages.Length + "단계 진행 중";
@@ -99,19 +140,112 @@ public class GameState
     // 드론 해금 여부 (보라 광석으로 1레벨 강화하면 해금된다)
     public bool HasDrone => Level(Balance.Up.Drone) >= 1;
 
-    // 드론 재사용 대기시간: 레벨별 표 (Lv1 30초, Lv2 10초)
-    public float DroneInterval => Balance.DroneCooldowns[Mathf.Clamp(Level(Balance.Up.Drone) - 1, 0, Balance.DroneCooldowns.Length - 1)];
+    // 드론 재사용 대기시간: 레벨별 표 (Lv1 30초, Lv2 10초). 갈림길 '빠른 드론'이면 절반
+    public float DroneInterval => Balance.DroneCooldowns[Mathf.Clamp(Level(Balance.Up.Drone) - 1, 0, Balance.DroneCooldowns.Length - 1)]
+        * (ForkIs(Balance.ForkHaul, 2) ? (float)Balance.ForkDroneCooldownMul : 1f);
 
-    // 드론이 나른 광석을 기지 창고에 넣는다 (정제 배율 적용)
+    // 드론이 나른 광석을 기지 창고에 넣는다 (정제 배율 적용. 갈림길 '무인 기지'면 더 늘어난다)
     public void DroneDeliver(double[] load)
     {
+        double mul = RefineMultiplier * (ForkIs(Balance.ForkEarn, 2) ? Balance.ForkAutoMul : 1);
         for (int k = 0; k < load.Length && k < Data.warehouse.Length; k++)
-            Data.warehouse[k] += Math.Round(load[k] * RefineMultiplier);
+            Data.warehouse[k] += Math.Round(load[k] * mul);
+    }
+
+    // ---------- 강화 갈림길 (Forks.cs) ----------
+    // 이번 회차에 기지/탐사선 강화를 1·2·3번째로 살 때마다 갈림길 하나(나르는 방식 → 캐는 방식 → 버는 방식)를 고른다.
+    // 고른 것은 그 회차 동안 바꿀 수 없고, 다음 회차가 시작되면 비워져 다시 고른다.
+    public int Fork(int k) => Data.forks != null && k >= 0 && k < Data.forks.Length ? Data.forks[k] : 0;
+    public bool ForkIs(int k, int choice) => Fork(k) == choice;
+    // 이번 회차에 산 기지/탐사선 강화 수
+    public int EvolvesThisRun
+    {
+        get
+        {
+            int i = (int)Balance.Up.BaseEvolve;
+            int start = Data.runStartLevels != null && i < Data.runStartLevels.Length ? Data.runStartLevels[i] : 0;
+            return Math.Max(0, Level(Balance.Up.BaseEvolve) - start);
+        }
+    }
+    // 갈림길이 열리는 때: 기지/탐사선 강화 1번째 나르는 방식 → 2번째 스캔 방식 → 3번째 캐는 방식 → 4번째 버는 방식,
+    //   재해 대응은 이번 회차의 첫 재해를 끝까지 겪은 뒤 (회차마다 기지/탐사선 강화는 4번까지라 강화로는 넷만 열 수 있다)
+    static readonly int[] ForkOrder = { Balance.ForkHaul, Balance.ForkScan, Balance.ForkDig, Balance.ForkEarn };
+    public bool ForkUnlocked(int k)
+    {
+        if (k == Balance.ForkHazard) return Data.runHazards > 0;
+        int at = Array.IndexOf(ForkOrder, k);
+        return at >= 0 && EvolvesThisRun > at;
+    }
+    public int ForksChosen
+    {
+        get { int n = 0; for (int k = 0; k < Balance.ForkCount; k++) if (Fork(k) != 0) n++; return n; }
+    }
+    // 지금 골라야 하는 갈림길 번호 (없으면 -1)
+    public int ForkDue
+    {
+        get
+        {
+            foreach (int k in ForkOrder) if (Fork(k) == 0 && ForkUnlocked(k)) return k;
+            if (Fork(Balance.ForkHazard) == 0 && ForkUnlocked(Balance.ForkHazard)) return Balance.ForkHazard;
+            return -1;
+        }
+    }
+    // 갈림길 '회피 반응': 아슬아슬하게 피하면 화물을 조금 더 얻는다 (화물 한도까지). 얻은 양을 돌려준다
+    public double GainCargo(double fraction)
+    {
+        double room = CargoCap - CargoTotal, got = 0;
+        for (int k = 0; k < Data.cargo.Length && room > 0; k++)
+        {
+            double add = Math.Min(room, Math.Ceiling(Data.cargo[k] * fraction));
+            if (add <= 0) continue;
+            Data.cargo[k] += add; room -= add; got += add;
+        }
+        return got;
+    }
+    public void ChooseFork(int k, int choice)
+    {
+        if (Data.forks == null || Data.forks.Length < Balance.ForkCount) Data.forks = FixLength(Data.forks, Balance.ForkCount);
+        if (k >= 0 && k < Data.forks.Length && (choice == 1 || choice == 2)) Data.forks[k] = choice;
+    }
+
+    // ---------- 자동 생산 (Drill.cs, Idle.cs) ----------
+    // 1분 동안 시추 설비가 쌓는 양 (행성 하나 기준). 시추 설비가 없으면 0
+    public double DrillPerMinute => HasDrill ? DrillAmount * 60.0 / DrillInterval : 0;
+    public int BaseCount
+    {
+        get
+        {
+            int n = 0;
+            for (int p = 0; p < Data.baseBuilt.Length; p++) if (Data.baseBuilt[p]) n++;
+            return n;
+        }
+    }
+
+    // 오프라인 보상: 저장한 시각부터 지금까지 (최대 Balance.IdleCapSeconds)
+    public static long NowUtcMinute => DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 60 * 60;
+    public double OfflineSeconds
+    {
+        get
+        {
+            if (Data.lastSeenUtc <= 0) return 0;
+            double s = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - Data.lastSeenUtc;
+            return s <= 0 ? 0 : Math.Min(s, Balance.IdleCapSeconds);
+        }
+    }
+    // 자리를 비운 seconds 동안 행성마다 쌓인 양 (광물 번호 순)
+    public double[] OfflineGain(double seconds)
+    {
+        var g = new double[Balance.OreName.Length];
+        if (!HasDrill || seconds <= 0) return g;
+        double each = Math.Floor(DrillPerMinute * seconds / 60.0 * Balance.IdleRate);
+        for (int p = 0; p < Balance.Planets.Length; p++)
+            if (IsBaseBuilt(p)) g[Balance.Planets[p].ore] += each;
+        return g;
     }
 
     // 행성 p에서 보이는 기지·탐사선 외형 단계: 행성 단계에 다음 기지/탐사선 강화 레벨을 더한다 (최대 마지막 단계)
     // 행성 단계 + 강화 레벨. 이번 회차의 강화 최대 레벨(3 → 6 → 9)을 넘는 모습은 보이지 않는다
-    // 탐사선은 한 대뿐이라 행성과 상관없이 강화 레벨 그대로의 모습 (예전엔 행성 번호만큼 한 단계씩 밀려 보였다)
+    // 탐사선은 한 대뿐이라 행성과 상관없이 강화 레벨 그대로의 모습
     //   강화 레벨 0~12를 외형 0~9단계로 옮긴다 (Balance.EvolveTier)
     public int ProbeTier => Mathf.Min(Balance.EvolveTier(Mathf.Min(Level(Balance.Up.BaseEvolve), EvolveCap)), Balance.ProbeTiers.Length - 1);
     public int VisualTier(int p) => Mathf.Min(Mathf.Min(p + Balance.EvolveTier(Level(Balance.Up.BaseEvolve)), Balance.EvolveTier(EvolveCap)), Balance.BaseTiers.Length - 1);
@@ -137,7 +271,8 @@ public class GameState
         int lv = Level(Balance.Up.BaseEvolve);
         var rng = new System.Random(lv * 7919 + 13);
         var pool = new List<int>();
-        for (int k = 0; k < Balance.Rewards.Length; k++) if (k != Balance.RewardRemovedSpeed) pool.Add(k);   // 추진 강화는 삭제됨
+        for (int k = 0; k < Balance.Rewards.Length; k++)
+            if (k != Balance.RewardRemovedSpeed && k != Balance.RewardStarData) pool.Add(k);   // 추진 강화·항성 데이터는 삭제됨 (번호는 저장 호환 때문에 남긴다)
         var pick = new int[3];
         for (int i = 0; i < 3; i++)
         {
@@ -323,7 +458,8 @@ public class GameState
     }
 
     // 이 회차에 열려 있는지 (광역 채굴처럼 특정 회차부터 열리는 강화)
-    public bool IsOpenInRun(int i) => !Balance.IsRemoved(i) && Balance.Upgrades[i].minExpedition <= Data.expedition;
+    public bool IsOpenInRun(int i) => !Balance.IsRemoved(i) && (Balance.Upgrades[i].minExpedition <= Data.expedition
+        || (i == (int)Balance.Up.Signal && ForkIs(Balance.ForkDig, 2)));   // 갈림길 '넓은 채굴'은 광역 채굴을 일찍 연다
 
     public bool IsUnlocked(int i)
     {
@@ -346,7 +482,7 @@ public class GameState
     }
     // 이번 회차 최대가 마지막 최대보다 낮은지 (다음 탐사에 더 올릴 수 있다)
     public bool IsRunCapped(int i) => Balance.Upgrades[i].infinite || MaxLevelNow(i) < Balance.Upgrades[i].maxLevel;
-    // 목표 레벨(귀환 조건)에 닿았는지: 무한 업그레이드도 예전 최대 레벨까지는 올려야 한다
+    // 목표 레벨(귀환 조건)에 닿았는지: 무한 업그레이드도 목표 레벨까지는 올려야 한다
     public bool IsGoalMet(int i) => Data.levels[i] >= GoalLevel(i);
 
     public bool AllGoalsMet
@@ -380,9 +516,9 @@ public class GameState
             // 필요 개수는 레벨이 오를수록, 그리고 파랑 < 노랑 < 보라 < 빨강 순으로 늘어난다 (광물마다 따로 놀지 않게)
             //   비용 = 1레벨 비용(표 첫 칸) × 광물 배율(1 / 1.5 / 2 / 3) × 성장률^레벨 × 회차 배율
             //   표의 둘째 칸부터는 쓰지 않는다 (광물 종류는 tierOre, 개수는 이 곡선)
-            // 필요 개수는 예전 곡선 그대로: Lv9부터는 가장 비싼 광물(용암) 배율을 쓴다. 바뀌는 것은 광물 종류뿐이다 (CostOre)
-            // 늦게 열리는 기술(광역 채굴)도 Lv0 값부터 센다: 예전에는 앞 회차 최대 레벨(+16)부터 세어 3회차에 열려도 끝내 살 수 없었다.
-            //   대신 회차 배율(ExpeditionCostMul)을 수입에 맞춰 낮췄다 (2026-12-14 경제 재설계)
+            // Lv9부터는 가장 비싼 광물(용암) 배율을 쓴다. 레벨이 올라도 곡선은 같고 바뀌는 것은 광물 종류뿐이다 (CostOre)
+            // 늦게 열리는 기술(광역 채굴)도 Lv0 값부터 센다: 앞 회차 최대 레벨부터 세면 3회차에 열려도 끝내 살 수 없다.
+            //   대신 회차 배율(ExpeditionCostMul)을 수입에 맞춰 낮게 잡는다
             int ore = lv < 8 ? TierOreAt(def.tierOre, lv) : Balance.OreCostMul.Length - 1;
             double g = def.costGrowth > 0 ? def.costGrowth : def.infinite ? 1.55 : Balance.FixedCostGrowth;
             c = def.tierCost[0] * Balance.OreCostMul[Math.Max(0, Math.Min(ore, Balance.OreCostMul.Length - 1))]
@@ -475,8 +611,8 @@ public class GameState
         }
     }
 
-    // ---------- 광물 변환 (2026-12-14, 평가 보고서 7장 1번) ----------
-    // 2·3회차에는 하위 광물이 쓸 데 없이 쌓였다. 바로 위 광물로 ConvertRatio : 1 로 바꾼다 (강화 창 기지 쪽 아래 세 칸).
+    // ---------- 광물 변환 ----------
+    // 2·3회차에는 하위 광물이 쓸 데 없이 쌓인다. 바로 위 광물로 ConvertRatio : 1 로 바꾼다 (강화 창 기지 쪽 아래 세 칸).
     // 위 광물이 나는 행성이 열려 있어야 하고, ConvertFromRun 회차부터 열린다.
     // 한 번에 바꾸는 양: 위 광물로 사는 강화 가운데 가장 적게 모자란 만큼을 채울 수 있으면 그만큼, 아니면 바꿀 수 있는 양의 절반.
     public bool ConvertOpenInRun => Balance.ConvertRatio > 0 && Data.expedition >= Balance.ConvertFromRun;
@@ -522,13 +658,14 @@ public class GameState
     public float MoveSpeed => 6f + 2.0f * Mathf.Min(Level(Balance.Up.Engine), 8);   // 엔진은 Lv8이 최대 (너무 빨라지지 않게)
     // 스캔 범위는 심층 스캐너만 늘린다. 스캐너는 재사용 대기시간만 줄인다.
     // 광역 채굴(R): 일정 시간 동안 범위 안의 광물을 한꺼번에 캔다. 스캔은 E
-    // 광역 채굴은 예전 신호 수신기 자리의 강화로 연다 (Lv1부터 사용). 레벨마다 범위 +1m, 지속 +1초
+    // 광역 채굴은 Signal 칸의 강화로 연다 (Lv1부터 사용). 레벨마다 범위 +1m, 지속 +1초
     public bool HasAreaBuff => IsUnlocked((int)Balance.Up.Signal) && Level(Balance.Up.Signal) >= 1;
-    public float AreaRadius => 4f + 1f * Mathf.Min(Level(Balance.Up.Signal), 20);              // Lv1 5m → Lv20 24m
+    public float AreaRadius => (4f + 1f * Mathf.Min(Level(Balance.Up.Signal), 20)) * (ForkIs(Balance.ForkDig, 2) ? (float)Balance.ForkAreaRadiusMul : 1f);              // Lv1 5m → Lv20 24m
     public float AreaDuration => 5f + 0.75f * Mathf.Min(Level(Balance.Up.Signal), 20);         // Lv1 5.8초 → Lv20 20초
     public float AreaCooldown => 30f;                                                           // 재사용 대기시간 (지속 시간 포함)
-    public float ScanRadius => 8f + 4f * Level(Balance.Up.DeepScanner);
-    public float ScanCooldown => Mathf.Max(0.8f, 4f - 0.2f * Level(Balance.Up.Scanner));   // Lv1 3.8초 → Lv16에서 최소 0.8초 (그래서 스캐너 최대 레벨은 16)
+    public float ScanRadius => (8f + 4f * Level(Balance.Up.DeepScanner))
+        * (ForkIs(Balance.ForkScan, 1) ? Balance.ForkFocusRadiusMul : ForkIs(Balance.ForkScan, 2) ? Balance.ForkWideRadiusMul : 1f);   // 갈림길 '집중 스캔'·'넓은 스캔'
+    public float ScanCooldown => Mathf.Max(0.8f, 4f - 0.2f * Level(Balance.Up.Scanner)) * (ForkIs(Balance.ForkScan, 1) ? Balance.ForkFocusCooldownMul : 1f);   // Lv1 3.8초 → Lv16에서 최소 0.8초 (그래서 스캐너 최대 레벨은 16)
     public float SignalRange => 16f * Level(Balance.Up.Signal);
     // 목표 레벨을 넘은 만큼 (무한 업그레이드 효과 배율에 쓴다)
     int Over(Balance.Up u) => Math.Max(0, Level(u) - Balance.Upgrades[(int)u].maxLevel);
@@ -551,7 +688,8 @@ public class GameState
 
     // 인크리멘탈: 레벨마다 ×1.35 (30 → Lv12 1.1K → Lv25 54K ...)
     public double CargoCap => CargoCapAt(Level(Balance.Up.Cargo));
-    public double CargoCapAt(int lv) => Math.Round(Balance.CargoBase * Math.Pow(Balance.CargoGrowth, lv) * Milestone(lv) * PerkBonus(3) * RewardBonus(1) * StarMul);   // 채집량과 같은 배율을 받아 한 번 캐면 꽉 차는 일이 없게
+    public double CargoCapAt(int lv) => Math.Round(Balance.CargoBase * Math.Pow(Balance.CargoGrowth, lv) * Milestone(lv) * PerkBonus(3) * RewardBonus(1) * StarMul
+        * (ForkIs(Balance.ForkHaul, 1) ? Balance.ForkCargoMul : 1));   // 갈림길 '큰 화물칸'   // 채집량과 같은 배율을 받아 한 번 캐면 꽉 차는 일이 없게
 
     public double CargoTotal
     {
@@ -565,8 +703,8 @@ public class GameState
 
     // 기지 수치
     public double RefineMultiplier => RefineAt(Level(Balance.Up.Refine), Level(Balance.Up.LavaCore));
-    //   용암 코어는 없앴다: lava는 더 이상 효과가 없다 (예전 세이브의 레벨이 남아 있어도 무시)
-    //   Lv8을 넘은 레벨은 RefineGrowthHigh만큼만 오른다 (2026-12-14 경제 재설계: 정제가 비용보다 빨리 커지던 것을 막는다)
+    //   용암 코어는 없앴다: lava는 효과가 없다 (옛 세이브에 레벨이 남아 있어도 무시)
+    //   Lv8을 넘은 레벨은 RefineGrowthHigh만큼만 오른다 (정제가 비용보다 빨리 커지지 않게)
     public double RefineAt(int refine, int lava) => Math.Pow(Balance.RefineGrowth, Math.Min(refine, Balance.HighLevelFrom))
         * Math.Pow(Balance.RefineGrowthHigh, Math.Max(0, refine - Balance.HighLevelFrom)) * Milestone(refine) * PerkBonus(1) * RewardBonus(2);
     // 매장지 1곳 채굴량: 기본 6 × 1.35^채집 증폭 레벨 × 10레벨마다 ×2 × 연구·보상·항성 데이터 배율
@@ -574,16 +712,18 @@ public class GameState
     public double DepositAmount => DepositAt(Level(Balance.Up.Collect));
     public double DepositAt(int lv) => DepositAt(lv, Level(Balance.Up.Mining));
     public double DepositAt(int collectLv, int armLv) => Math.Max(1, Math.Round(Balance.BaseYield(Data.expedition) * (1 + Math.Max(0, armLv))
-        * (1 + Balance.CollectPerLevel * Math.Max(0, collectLv)) * PerkBonus(0) * RewardBonus(0) * StarMul));
+        * (1 + Balance.CollectPerLevel * Math.Max(0, collectLv)) * PerkBonus(0) * RewardBonus(0) * StarMul
+        * (ForkIs(Balance.ForkDig, 1) ? Balance.ForkDepositMul : 1)));   // 갈림길 '깊은 채굴'
 
     // 시추 설비 한 번에 쌓는 양: 3 × 1.45^(Lv-1) × 10레벨마다 ×2 (Lv1 3, Lv5 13, Lv8 40, Lv10 ~170). 시추 효율 연구로 더 늘어난다
     // 회차 목표 배율도 곱한다: 비용이 회차마다 커지는데 시추량만 그대로라 2회차부터 쓸모가 없어졌다
     public double DrillAmount => DrillAt(Level(Balance.Up.Drill));
-    // Lv8을 넘은 레벨은 DrillGrowthHigh만큼만 오른다 (2026-12-14 경제 재설계)
+    // Lv8을 넘은 레벨은 DrillGrowthHigh만큼만 오른다
     public double DrillAt(int lv) => Math.Max(1, Math.Round(Balance.DrillBase
         * Math.Pow(Balance.DrillGrowth, Math.Min(Math.Max(0, lv - 1), Balance.HighLevelFrom - 1))
         * Math.Pow(Balance.DrillGrowthHigh, Math.Max(0, lv - Balance.HighLevelFrom))
-        * Milestone(lv) * PerkBonus(2) * RewardBonus(3) * StarMul * ExpScale));
+        * Milestone(lv) * PerkBonus(2) * RewardBonus(3) * StarMul * ExpScale
+        * (ForkIs(Balance.ForkEarn, 2) ? Balance.ForkAutoMul : 1)));   // 갈림길 '무인 기지'
 
     // 업그레이드 창 '지금 → 다음' 미리보기 (효과가 숫자인 무한 업그레이드만)
     public string EffectPreview(int i)
@@ -594,7 +734,8 @@ public class GameState
             case Balance.Up.Cargo:   return "화물 " + Balance.Format(CargoCapAt(lv)) + " → " + Balance.Format(CargoCapAt(lv + 1));
             case Balance.Up.Collect: return "채집량 +" + (lv * Balance.CollectPerLevel * 100).ToString("0") + "% → +" + ((lv + 1) * Balance.CollectPerLevel * 100).ToString("0") + "%";
             case Balance.Up.Mining:  return "채굴량 " + Balance.Format(DepositAt(Level(Balance.Up.Collect), lv)) + " → " + Balance.Format(DepositAt(Level(Balance.Up.Collect), lv + 1));
-            case Balance.Up.Drill:   return "시추 " + Balance.Format(DrillAt(Math.Max(1, lv))) + " → " + Balance.Format(DrillAt(lv + 1));
+            case Balance.Up.Drill:   return "시추 " + Balance.Format(DrillAt(Math.Max(1, lv))) + " → " + Balance.Format(DrillAt(lv + 1))
+                                         + (lv > 0 ? "  ·  지금 1분에 +" + Balance.Format(DrillPerMinute) + " (기지 한 곳)" : "");
             case Balance.Up.Refine:  return "제출 ×" + RefineAt(lv, Level(Balance.Up.LavaCore)).ToString("0.0") + " → ×" + RefineAt(lv + 1, Level(Balance.Up.LavaCore)).ToString("0.0");
             case Balance.Up.LavaCore:return "제출 ×" + RefineAt(Level(Balance.Up.Refine), lv).ToString("0.0") + " → ×" + RefineAt(Level(Balance.Up.Refine), lv + 1).ToString("0.0");
             default: return null;
@@ -627,7 +768,7 @@ public class GameState
         if (index >= 0 && index < Data.harvested.Length) Data.harvested[index] = false;
     }
 
-    // 다시 자란 매장지는 새로 스캔해야 보인다 (예전 스캔 기록이 남아 스캔 없이 바로 나타났다)
+    // 다시 자란 매장지는 새로 스캔해야 보인다 (스캔 기록이 남아 있으면 스캔 없이 바로 나타나므로 지운다)
     public void ClearScanned(int index)
     {
         if (index >= 0 && index < Data.scanned.Length) Data.scanned[index] = false;
@@ -662,7 +803,7 @@ public class GameState
             rewardPending = old.rewardPending,
             endingSeen = old.endingSeen,
             finalSeen = old.finalSeen,   // 마지막 엔딩을 본 기록은 자유 탐사 내내 남는다
-            // 한 번 본 안내는 다음 회차에 다시 띄우지 않는다 (예전에는 회차마다 드론·광역 채굴 '구매' 카드와 튜토리얼 판별이 되풀이됐다)
+            // 한 번 본 안내는 다음 회차에 다시 띄우지 않는다 (드론·광역 채굴 '구매' 카드와 튜토리얼 판별이 되풀이되지 않게)
             tutorialVer = old.tutorialVer,
             tutorialStep = old.tutorialStep,
             droneHintShown = old.droneHintShown,
@@ -670,7 +811,10 @@ public class GameState
             keyGuideShown = old.keyGuideShown,
             hazardSeen = old.hazardSeen != null ? (bool[])old.hazardSeen.Clone() : new bool[Balance.HazardNames.Length],   // 한 번 크게 본 재해 안내는 다음 탐사에도 작게
             hopHintShown = old.hopHintShown,
-        };
+            harmonyLogs = old.harmonyLogs,   // 찾은 하모니 호 기록 조각은 다음 회차에도 남는다
+            runRewards = old.runRewards != null ? (int[])old.runRewards.Clone() : new int[Balance.Perks.Length],
+            lastSeenUtc = old.lastSeenUtc,
+        };   // 갈림길(forks)과 회차 플레이 시간(runSeconds)은 새 회차에서 비운다
         // 강화 레벨 전부와 화물칸의 광물은 다음 회차로 이어진다. 기지도 남는다 (2회차부터 기지를 다시 세우지 않는다)
         Data.levels = (int[])old.levels.Clone();
         Data.runStartLevels = (int[])old.levels.Clone();
@@ -719,9 +863,10 @@ public class GameState
     public double Submit()
     {
         double total = 0;
+        double mul = RefineMultiplier * (ForkIs(Balance.ForkEarn, 1) ? Balance.ForkSubmitMul : 1);   // 갈림길 '현장 정제'
         for (int k = 0; k < Data.cargo.Length; k++)
         {
-            double got = Math.Round(Data.cargo[k] * RefineMultiplier);   // 제출량은 정수로
+            double got = Math.Round(Data.cargo[k] * mul);   // 제출량은 정수로
             Data.warehouse[k] += got;
             total += got;
             Data.cargo[k] = 0;
@@ -774,9 +919,11 @@ public class GameState
         Data.perks = FixLength(Data.perks, Balance.Perks.Length);
         Data.rewards = FixLength(Data.rewards, Balance.Rewards.Length);
         Data.hazardSeen = FixLength(Data.hazardSeen, Balance.HazardNames.Length);
+        Data.forks = FixLength(Data.forks, Balance.ForkCount);
+        Data.runRewards = FixLength(Data.runRewards, Balance.Perks.Length);
         if (Data.expedition < 1) Data.expedition = 1;
         // 캔 매장지 기록은 그대로 불러온다. 다시 자라는 시간은 GameManager.ResetRunSession이 불러온 시점부터 새로 잰다.
-        // (예전에는 불러올 때 전부 다시 자란 것으로 쳐서, 저장하고 이어하기만 하면 재생 대기 없이 광물이 가득 찼다)
+        // (불러올 때 전부 다시 자란 것으로 치면 저장하고 이어하기만 해도 재생 대기 없이 광물이 가득 찬다)
         if (Data.harvested == null) Data.harvested = new bool[Balance.TotalDeposits];
         if (Data.scanned == null) Data.scanned = new bool[Balance.TotalDeposits];
         // 행성별 매장지 수가 바뀌면 뒤 행성들의 매장지 번호가 밀린다. 이전 세이브는 행성마다 기록을 새 번호로 옮겨 담는다.
@@ -836,8 +983,8 @@ public class GameState
     // 마지막으로 쓴 내용: 10초 자동 저장 때 바뀐 게 없으면 디스크에 다시 쓰지 않는다
     static string lastSavedPath, lastSavedJson;
 
-    // 디스크 쓰기는 백그라운드에서 차례대로 한다 (2026-12-14 오토플레이 측정: 저장 한 번에 메인 스레드가 약 21ms 멈췄다.
-    // 기지 제출·건설, 채굴 2초 뒤, 10초 자동 저장마다 화면이 멈칫했다). JSON은 여기(메인 스레드)서 다 만들어 넘기므로
+    // 디스크 쓰기는 백그라운드에서 차례대로 한다 (메인 스레드에서 쓰면 저장 한 번에 약 21ms 멈춰
+    // 기지 제출·건설, 채굴 2초 뒤, 10초 자동 저장마다 화면이 멈칫한다). JSON은 여기(메인 스레드)서 다 만들어 넘기므로
     // 쓰는 동안 게임 데이터가 바뀌어도 상관없다. 읽기(불러오기·칸 요약)와 종료 직전에는 FlushSaves로 밀린 쓰기를 끝까지 기다린다.
     static readonly object saveQueueLock = new object();
     static System.Threading.Tasks.Task saveQueue = System.Threading.Tasks.Task.CompletedTask;
@@ -847,6 +994,7 @@ public class GameState
         try
         {
             // 한 줄 JSON: 매장지 기록(bool 1,820개 × 2)이 줄마다 들여쓰기되어 55KB였다 → 약 1/4. 불러오기는 두 형식 모두 읽는다
+            Data.lastSeenUtc = NowUtcMinute;   // 오프라인 보상 기준 시각 (분 단위라 같은 분 안의 저장은 내용이 같으면 건너뛴다)
             string json = JsonUtility.ToJson(Data, false);
             string path = SavePath;
             if (json == lastSavedJson && path == lastSavedPath && File.Exists(path)) return;

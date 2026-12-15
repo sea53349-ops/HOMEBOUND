@@ -214,10 +214,11 @@ public static class AutoPlayBuild
         ok &= Check("강화 Lv1: 얼음 행성 해금 + 보상 대기 1", g.Buy(evolve) && g.IsPlanetUnlocked(1) && !g.IsPlanetUnlocked(2) && g.Data.rewardPending == 1);
         var opts = g.RewardOptions();
         ok &= Check("보상 후보: 서로 다른 3개, 삭제된 보상 없음", opts.Length == 3 && opts[0] != opts[1] && opts[1] != opts[2] && opts[0] != opts[2]
-                                                              && System.Array.IndexOf(opts, Balance.RewardRemovedSpeed) < 0);
-        double starBefore = g.Data.starDataTotal;
-        g.ChooseReward(Balance.RewardStarData);
-        ok &= Check("보상: 항성 데이터가 perPick만큼 오르고 대기 0", g.Data.starDataTotal == starBefore + Balance.Rewards[Balance.RewardStarData].perPick && g.Data.rewardPending == 0);
+                                                              && System.Array.IndexOf(opts, Balance.RewardRemovedSpeed) < 0
+                                                              && System.Array.IndexOf(opts, Balance.RewardStarData) < 0);   // 항성 데이터 보상도 삭제됨
+        int pickedBefore = g.Data.rewards[opts[0]];
+        g.ChooseReward(opts[0]);
+        ok &= Check("보상: 고른 보상 횟수 +1, 대기 0", g.Data.rewards[opts[0]] == pickedBefore + 1 && g.Data.rewardPending == 0);
 
         // 스캐너: 최대 레벨에서 대기시간이 정확히 최소에 닿는다 (그 위 레벨은 효과가 없으므로 없어야 한다)
         g.Data.levels[scanner] = Balance.Upgrades[scanner].maxLevel;

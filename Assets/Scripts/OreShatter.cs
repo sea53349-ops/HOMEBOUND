@@ -64,7 +64,7 @@ public partial class GameManager
             pr.sharedMaterial = shardMat[ore];
             var main = ps.main;
             main.startSize3D = false;
-            main.startSize = new ParticleSystem.MinMaxCurve(0.02f, 0.05f);   // 가장 긴 변 기준 2~5cm (사용자 요청으로 더 줄임)
+            main.startSize = new ParticleSystem.MinMaxCurve(0.02f, 0.05f);   // 가장 긴 변 기준 2~5cm
         }
         return true;
     }
@@ -73,9 +73,9 @@ public partial class GameManager
     {
         if (d == null) return;
         int ore = Mathf.Clamp(d.ore, 0, OreGlow.Length - 1);
-        // 광물이 부서지는 빛: 광물 색, 반투명 (예전: 흰색 그대로라 화면이 번쩍였다)
+        // 광물이 부서지는 빛: 광물 색, 반투명 (흰색이면 화면이 번쩍인다)
         Color pop = OreGlow[ore];
-        VfxPop(VfxShatterTex, d.pos + Vector3.up * 0.8f, new Vector2(3f, 3f), 0.5f, new Color(pop.r, pop.g, pop.b, 0.45f));
+        VfxPop(VfxShatterTex, d.pos + Vector3.up * 0.8f, new Vector2(1.8f, 1.8f), 0.45f, new Color(pop.r, pop.g, pop.b, 0.45f));
         Material rockMat = null;
         if (d.renderers != null)
             foreach (var r in d.renderers) if (r != null && r.sharedMaterial != null) { rockMat = r.sharedMaterial; break; }

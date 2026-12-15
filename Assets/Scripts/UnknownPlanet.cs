@@ -8,11 +8,11 @@ using HbUiKit;
 //  - 3회차 귀환 준비를 마치고 5를 누르면, 지구 대신 신호 좌표의 미지의 행성으로 날아간다 (엔딩으로 가는 장면)
 //  - 행성 맵·채굴·기지 규칙은 쓰지 않는 짧은 무대다: 행성 맵과 멀리 떨어진 하늘 위(UnknownOrigin)에 따로 만든다.
 //    플레이어(우주인)를 1인칭으로 직접 걸어 큰 신호탑들을 찾아가 F를 길게 눌러 켜고, 다 켜면 드러난 잔해에서 기록을 연다
-//    (2026-12-14: 예전 3인칭은 회색 구·상자로 만든 임시 우주인이 화면 가운데에 있었다. 본 게임과 같은 1인칭으로 바꾸고 몸은 그리지 않는다.
-//     평가 보고서 7장 4번. 몸의 가슴 등은 남겨 앞을 비추는 헤드램프로 쓴다)
+//    (본 게임과 같은 1인칭이라 몸은 그리지 않는다.
+//     몸의 가슴 등은 남겨 앞을 비추는 헤드램프로 쓴다)
 //  - 기록을 읽으면 지구로 귀환 → 크레딧 → 자유 탐사로 넘어간다 (GameManager.FinalEnding)
 //  - 그림: 지면 Art/surface_unknown_v1.png (Gemini 나노바나나3), 모델: 수정 탑·잔해 (Gemini 컨셉 → VARCO 3D),
-//    신호탑·탐사선 잔해·행성 모델은 예전에 만든 것을 쓴다. 파일이 없으면 코드로 만든 대체물을 쓴다
+//    신호탑·탐사선 잔해·행성 모델은 기존 것을 쓴다. 파일이 없으면 코드로 만든 대체물을 쓴다
 //  - 이 무대는 GameManager.Update가 traveling 동안 일찍 반환하므로 코루틴 안에서 입력·카메라를 직접 돌린다 (Esc 일시정지 없음: 다른 비행 연출과 같다)
 public partial class GameManager
 {
@@ -20,7 +20,7 @@ public partial class GameManager
 
     // ---------- 조정 값 (숫자만 바꿔 다듬는다) ----------
     const float UnknownHoldTime = 1.4f;          // F를 이만큼 누르고 있으면 켜진다
-    const float UnknownTowerSize = 40f;          // 신호탑 크기 (m, 가장 긴 변). 예전 11
+    const float UnknownTowerSize = 40f;          // 신호탑 크기 (m, 가장 긴 변)
     const float UnknownReach = 9f;               // 탑·잔해 밑동에서 이 거리 안이면 F로 켤 수 있다
     const float UnknownWalkMin = 8f, UnknownWalkMax = 15f;   // 걷는 속도: 게임 이동 속도(state.MoveSpeed)를 이 범위로 자른다
     const float UnknownWalkRadius = 260f;        // 걸을 수 있는 둥근 범위 (UnknownWalkCenter 기준)
@@ -36,8 +36,8 @@ public partial class GameManager
     // 신호탑·잔해 위치 (무대 원점 기준, 착륙한 탐사선이 원점. 켜야 하는 탑 수 = 이 배열 길이)
     static readonly Vector3[] UnknownTowerPos =
     {
-        new Vector3(-70f, 0f, 60f), new Vector3(85f, 0f, 95f), new Vector3(-150f, 0f, 185f),
-        new Vector3(150f, 0f, 230f), new Vector3(25f, 0f, 300f),
+        // 3개: 왼쪽 가까이 → 오른쪽 가운데 → 잔해(하모니 호) 앞. 지그재그로 걸으며 잔해 쪽으로 다가간다
+        new Vector3(-70f, 0f, 60f), new Vector3(110f, 0f, 175f), new Vector3(-115f, 0f, 265f),
     };
     static readonly Vector3 UnknownWreckPos = new Vector3(-60f, 0f, 355f);
     static readonly Vector3 UnknownSpawnPos = new Vector3(5f, 0f, 14f);
@@ -61,6 +61,9 @@ public partial class GameManager
     Light unknownWreckLight;
     LineRenderer unknownWreckBeam;
     float unknownWreckR = 3f;
+    // 엔딩 전용 하모니 호 모델. 일반 행성에 흩어진 잔해(MapFill)는 prop_probe_wreck.glb를 그대로 쓴다
+    static string HarmonyShipModel => System.IO.File.Exists(System.IO.Path.Combine(Application.streamingAssetsPath, "Models/harmony_ship.glb"))
+        ? "Models/harmony_ship.glb" : "Models/prop_probe_wreck.glb";
     Transform unknownPlayer, unknownPlayerBody;
     float unknownHintBoost;   // 노바가 길을 알려 줄 때 꺼진 탑의 안내 줄기를 잠깐 밝힌다
     Text unknownPrompt;
@@ -109,7 +112,7 @@ public partial class GameManager
 
         // 모델 읽기 (없으면 null → 대체물)
         var towerTask = LoadGlbTemplate("Models/prop_signal_tower.glb", UnknownTowerSize);
-        var probeWreckTask = LoadGlbTemplate("Models/prop_probe_wreck.glb", 9f);
+        var probeWreckTask = LoadGlbTemplate(HarmonyShipModel, 10f);
         var pylonTask = LoadGlbTemplate("Models/unknown_pylon.glb", 10f);
         var debrisTask = LoadGlbTemplate("Models/unknown_wreck.glb", 6f);
         yield return new WaitUntil(() => towerTask.IsCompleted && probeWreckTask.IsCompleted && pylonTask.IsCompleted && debrisTask.IsCompleted);
@@ -194,9 +197,7 @@ public partial class GameManager
         string[] towerLines =
         {
             "하나 켜졌어요! 신호가 조금 또렷해졌어요.",
-            "둘! 두 신호가 같은 곳을 가리켜요.",
-            "셋. 신호가 점점 한 줄로 모이고 있어요.",
-            "넷! 이제 하나 남았어요.",
+            "둘! 두 신호가 같은 곳을 가리켜요. 이제 하나 남았어요.",
         };
         const string lastTowerLine = "다 켜졌어요! 신호가 한 곳으로 모여요. 저 빛 기둥, 저기로 가 봐요.";
         string moveKeys = KeyLabel(HbKeys.Forward, "W") + KeyLabel(HbKeys.Left, "A") + KeyLabel(HbKeys.Back, "S") + KeyLabel(HbKeys.Right, "D");
@@ -583,7 +584,7 @@ public partial class GameManager
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.Linear;
         RenderSettings.fogColor = new Color(0.28f, 0.42f, 0.47f);
-        RenderSettings.fogStartDistance = UnknownFogStart;   // 큰 탑이 멀리서도 보이게 넓혔다 (예전 70~430)
+        RenderSettings.fogStartDistance = UnknownFogStart;   // 큰 탑이 멀리서도 보이게 넓게 잡는다
         RenderSettings.fogEndDistance = UnknownFogEnd;
         cam.farClipPlane = UnknownFarClip;
 
@@ -645,8 +646,9 @@ public partial class GameManager
             unknownTowers.Add(info);
         }
 
-        // 앞선 탐사대의 잔해 (탑을 다 켜면 빛 기둥이 선다)
-        unknownWreck = wreckTpl != null ? PlaceUnknownProp(wreckTpl, UnknownWreckPos.x, UnknownWreckPos.z, 9f, 35f, 0.6f) : null;
+        // 앞선 탐사대의 배 '하모니 호' (harmony_ship.glb, 없으면 예전 잔해 prop_probe_wreck.glb: 휜 태양 날개·금 간 조종석·꺾인 착륙 다리. 탑을 다 켜면 빛 기둥이 선다).
+        // 다리가 보이도록 조금만 묻는다
+        unknownWreck = wreckTpl != null ? PlaceUnknownProp(wreckTpl, UnknownWreckPos.x, UnknownWreckPos.z, 10f, 35f, 0.25f) : null;
         if (unknownWreck != null) unknownWreckR = AddUnknownBlocker(unknownWreck, 0.7f, 2f, 6f);
         else
         {
@@ -1053,7 +1055,7 @@ public partial class GameManager
         "<size=24><color=#ffd76a>지구는 오늘도 불이 켜져 있습니다.</color></size>",
     };
 
-    // 크레딧 배경 한 장: 지나온 행성의 하늘 → 마지막은 지구로 가는 탐사선 (2026-12-14, 평가 보고서 7장 4번: 예전에는 검은 화면에 흰 글자뿐이었다)
+    // 크레딧 배경 한 장: 지나온 행성의 하늘 → 마지막은 지구로 가는 탐사선
     class CreditSlide { public RectTransform rt; public Image img; public float aspect; public string caption; }
 
     void AddCreditSlide(List<CreditSlide> list, Transform parent, string file, string caption)

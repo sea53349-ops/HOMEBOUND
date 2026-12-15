@@ -26,10 +26,11 @@ public partial class GameManager
         if (Directory.Exists(GameState.SaveDirOverride)) Directory.Delete(GameState.SaveDirOverride, true);
         Directory.CreateDirectory(GameState.SaveDirOverride);
         bool tools = Array.IndexOf(Environment.GetCommandLineArgs(), "-toolshots") >= 0;   // 채굴 도구만 찍는다
-        uiShotDir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "Screenshots", tools ? "tools" : "ui"));
+        bool ending = EndingShotsRequested();   // 엔딩 무대의 하모니 호만 찍는다 (EndingShots.cs)
+        uiShotDir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "Screenshots", tools ? "tools" : ending ? "ending" : "ui"));
         Directory.CreateDirectory(uiShotDir);
         foreach (var f in Directory.GetFiles(uiShotDir, "*.png")) File.Delete(f);
-        StartCoroutine(tools ? ToolShotsRun() : UiShotsRun());
+        StartCoroutine(tools ? ToolShotsRun() : ending ? EndingShotsRun() : UiShotsRun());
     }
 
     IEnumerator Shot(string name, float settle = 0.6f)
@@ -153,6 +154,8 @@ public partial class GameManager
         yield return Shot("13_hazard_warning", 2f);
         hazardT = 0.05f;
         yield return Shot("14_hazard_active", 3.5f);
+        HazardHitFx(true);   // 재해에 맞은 순간: 붉은 테두리·흔들림
+        yield return Shot("15_hazard_hit", 0.1f);
         ResetHazard();
 
         // 기지 앞: 강화 창
@@ -171,6 +174,27 @@ public partial class GameManager
         yield return Shot("23_reward_panel", 1.2f);
         ChooseRewardForShots();
         yield return new WaitForSeconds(0.5f);
+
+        // 강화 갈림길 카드 (Forks.cs)
+        d.forks = new int[Balance.ForkCount];
+        if (state.EvolvesThisRun < 1) d.levels[(int)Balance.Up.BaseEvolve]++;
+        TryOfferFork();
+        yield return Shot("25_fork_choice", 0.8f);
+        if (HbChoice.IsVisible) HbChoice.Confirm();
+        yield return new WaitForSeconds(0.4f);
+        // 재해 대응 갈림길 (첫 재해를 겪은 뒤)
+        d.runHazards = 1;
+        TryOfferFork();
+        yield return Shot("25b_fork_hazard", 0.8f);
+        if (HbChoice.IsVisible) HbChoice.Confirm();
+        yield return new WaitForSeconds(0.4f);
+
+        // 오프라인 보상 (Idle.cs)
+        if (d.levels[(int)Balance.Up.Drill] < 1) d.levels[(int)Balance.Up.Drill] = 1;
+        OfferOfflineReward(3 * 3600);
+        yield return Shot("26_offline_reward", 0.8f);
+        if (HbIdle.IsVisible) HbIdle.Collect();
+        yield return new WaitForSeconds(0.4f);
 
         // 행성 이동 목록, 인벤토리
         if (parkedProbe != null) { Vector3 pp = parkedProbe.transform.position; probe.position = new Vector3(pp.x + 2.5f, probe.position.y, pp.z); }

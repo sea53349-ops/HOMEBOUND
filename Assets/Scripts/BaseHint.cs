@@ -2,7 +2,6 @@ using UnityEngine;
 using UnityEngine.UI;
 
 // 기지가 없는 행성에서 화면 가운데에 띄우는 기지 건설 안내.
-// (예전에는 광물 교환 창과 같은 파일에 있었다. 교환 창은 쓰이지 않아 Backup_Code/removed_dead_code로 옮겼다)
 public partial class GameManager
 {
     Text baseHintText;

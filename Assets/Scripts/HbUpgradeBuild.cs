@@ -5,11 +5,11 @@ using HbUiKit;
 
 // 강화 창 (새 UI): 기지 근처에서 F를 누르면 전체 화면으로 띄우는 "빌드" 화면.
 //  - 탐사선 강화는 왼쪽, 탐사기지 강화는 오른쪽 패널에 놓인다. 두 패널은 각자 틀(HbHolo.Panel) 안에 줄을 쌓는다.
-//    예전에는 한 장짜리 틀 그림(ui_upgrade_screen_plate.png)을 깔아 그림 속 칸과 실제 줄이 어긋났다. 이제 쓰지 않는다.
+//    한 장짜리 틀 그림(ui_upgrade_screen_plate.png)은 그림 속 칸과 실제 줄이 어긋나 쓰지 않는다.
 //  - 줄 카드: 왼쪽 썸네일 칸(아이콘) · 이름 · 레벨/목표 · 오른쪽 위 상태 표 · 오른쪽 아래 비용.
 //    상태: 기본 / 선택(시안 빛 + 주사선) / 잠김(호박색 빗금) / 최대(금색 테두리)
 //  - 칸을 한 번 누르면 고르고 설명을 보여 주고, 같은 칸을 다시 누르면 강화한다. 키보드 ↑↓ · 휠 · Enter 도 된다.
-//  - 기지 패널 아래에는 광물 변환 칸 3개(청색→금빛, 금빛→보라, 보라→용암)가 붙는다 (2026-12-14, GameState.Convert).
+//  - 기지 패널 아래에는 광물 변환 칸 3개(청색→금빛, 금빛→보라, 보라→용암)가 붙는다 (GameState.Convert).
 //    칸 번호 k: 0 ~ hbUpMap.Length-1 은 강화, 그 뒤 HbConvTiles개는 변환 (from = k - hbUpMap.Length)
 // 키트 파일은 고치지 않는다. 데이터(레벨·비용·잠금)는 HbMenus.cs와 같은 GameState 함수에서 읽는다.
 public partial class GameManager
@@ -21,6 +21,7 @@ public partial class GameManager
     Image[] hbBuildBg, hbBuildIcon, hbBuildOre, hbBuildThumb, hbBuildHatch, hbBuildScan;
     Text[] hbBuildName, hbBuildLv, hbBuildCost, hbBuildTag;
     Text hbBuildInfo;
+    Text hbBuildStatus;   // 제목 옆: 1분 생산량과 갈림길
 
     // 배치 (1920×1080 기준)
     const float BuildColW = 640f;      // 패널 하나의 폭
@@ -34,7 +35,7 @@ public partial class GameManager
     static int BF(int size) => HbTheme.Px(size);   // 글자 크기 설정을 따르는 글자 크기
 
     // 24px 이상 글자는 제목 글꼴(Do Hyeon, MakeText)로 그리는데, 이 글꼴은 원래 굵다. 여기에 <b>를 붙이면 유니티가 획을 억지로 부풀려
-    // (가짜 굵게) 작은 한글이 뭉개졌다 (2026-12-14, 평가 보고서 4-5: '채집 증폭' · 스크린샷 04). 제목 글꼴로 그리는 글자에는 <b>를 붙이지 않는다
+    // (가짜 굵게) 작은 한글이 뭉개진다. 제목 글꼴로 그리는 글자에는 <b>를 붙이지 않는다
     static string BoldFor(Text t, string s) => t != null && headFont != null && t.font == headFont ? s : "<b>" + s + "</b>";
     const float BuildTopY = 136f;      // 화면 위에서 패널 윗변까지
 
@@ -87,6 +88,11 @@ public partial class GameManager
         title.supportRichText = true;
         title.text = "<b>강화</b>   <size=21><color=" + HbHolo.TxtSub + ">한 번 누르면 설명 · 같은 칸을 다시 누르면 강화 · ↑↓ Enter · Esc 닫기</color></size>";
         HbHolo.Inset(title.rectTransform, 12f);
+
+        // 제목 패널 오른쪽 두 줄: 자동 생산 "지금 1분에 +N"과 이번 회차 갈림길 (HbBuildRefresh가 값이 바뀔 때마다 고친다)
+        hbBuildStatus = MakeText(dim.transform, BF(19), TextAnchor.MiddleLeft);
+        hbBuildStatus.supportRichText = true;
+        PlaceRect(hbBuildStatus.rectTransform, new Vector2(520, -36), new Vector2(420, 80), new Vector2(0f, 1f));
 
         // 두 패널: 줄 수가 많은 쪽에 맞춰 같은 높이로 만든다 (줄은 위에서부터 쌓인다). 기지 패널은 강화 아래에 변환 칸이 붙는다
         int ups = hbUpMap.Length;
@@ -250,6 +256,7 @@ public partial class GameManager
     void HbBuildRefresh()
     {
         if (hbBuildRoot == null || hbUpMap == null) return;
+        if (hbBuildStatus != null) hbBuildStatus.text = HbBuildStatusLine();
         for (int k = 0; k < hbUpMap.Length; k++)
         {
             int i = hbUpMap[k];
@@ -305,7 +312,7 @@ public partial class GameManager
         for (int k = hbUpMap.Length; k < HbBuildTileCount && k < hbBuildBg.Length; k++) HbConvRefresh(k);
     }
 
-    // ---------- 광물 변환 칸 (2026-12-14) ----------
+    // ---------- 광물 변환 칸 ----------
 
     // "보라 성운 결정" → "보라": 칸 이름에 쓰는 짧은 광물 이름
     static string OreShort(int ore) => Balance.OreName[ore].Split(' ')[0];
@@ -474,5 +481,15 @@ public partial class GameManager
             HbBuildRefresh();
         }
         if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) HbBuildBuy(hbBuildSel);
+    }
+
+    // "자동 생산  지금 1분에 +N" / "갈림길  큰 화물칸 · — · —"
+    string HbBuildStatusLine()
+    {
+        double perMin = state.DrillPerMinute * state.BaseCount;
+        string prod = perMin > 0
+            ? "<color=" + HbHolo.TxtSub + ">자동 생산</color>  지금 1분에 <color=" + HbHolo.TxtGood + ">+" + Balance.Format(perMin) + "</color>  <size=15><color=" + HbHolo.TxtSub + ">(기지 " + state.BaseCount + "곳)</color></size>"
+            : "<color=" + HbHolo.TxtSub + ">자동 생산  시추 설비를 강화하면 기지가 스스로 캡니다</color>";
+        return prod + "\n<color=" + HbHolo.TxtSub + ">갈림길</color>  " + ForkSummary();
     }
 }

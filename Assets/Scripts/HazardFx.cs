@@ -722,7 +722,7 @@ public partial class GameManager
             var canvas = blizzardFrostGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             // 게임 HUD보다 먼저(아래에) 그린다. 새 UI의 HUD 캔버스는 -10(HbTheme.HudSortingOrder)이라,
-            // 예전처럼 -5에 두면 서리가 HUD 위에 덮여 목표·숫자가 흐려졌다 (2026-12-14, 평가 보고서 4-5 · 스크린샷 08)
+            // -5에 두면 서리가 HUD 위에 덮여 목표·숫자가 흐려진다
             canvas.sortingOrder = UseNewUi ? HbUiKit.HbTheme.HudSortingOrder - 5 : -5;
             var imgGo = new GameObject("Frost", typeof(RectTransform), typeof(RawImage));
             imgGo.transform.SetParent(blizzardFrostGo.transform, false);

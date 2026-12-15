@@ -88,7 +88,7 @@ public partial class GameManager
     {
         if (!UseNewUi) return;
         bool want = inTitle && worldReady && (loadingPanel == null || !loadingPanel.activeSelf)
-                    && slotMode == SlotMode.None && !settingsOpen && !HbSettings.IsVisible;
+                    && slotMode == SlotMode.None && !settingsOpen && !HbSettings.IsVisible && !HbAchievements.IsVisible;
         if (want == HbTitleMenu.IsVisible) return;
         if (!want) { HbTitleMenu.Hide(0.12f); return; }
 
@@ -107,6 +107,7 @@ public partial class GameManager
             () => OpenSlotPicker(SlotMode.Continue),
             () => OpenSlotPicker(SlotMode.NewGame),
             OpenSettingsPanel,
+            () => HbAchievements.Show(),   // 도전 과제 목록 (Achievements.cs). 닫으면 위 조건으로 타이틀 메뉴가 다시 뜬다
             QuitGame);
     }
 
@@ -147,8 +148,8 @@ public partial class GameManager
         if (replace) { HbDialogue.Skip(); HbDialogue.Skip(); }
     }
 
-    // 예전 대화 상자 자리: 이동 중(키트의 아래 띠가 떠 있을 때)에는 화면 위쪽으로 올린다.
-    // 예전에는 띠 바로 위(바닥에서 300)에 두었더니 화면 가운데 아래를 나는 우주선을 가렸다 (평가 보고서 4-4, 2026-12-14)
+    // 원본 대화 상자 자리: 이동 중(키트의 아래 띠가 떠 있을 때)에는 화면 위쪽으로 올린다.
+    // 띠 바로 위(바닥에서 300)에 두면 화면 가운데 아래를 나는 우주선을 가린다
     void HbNovaPlace()
     {
         if (novaBoxRt == null) return;
@@ -200,14 +201,15 @@ public partial class GameManager
 
     // 지금 탐사 화면(조작 가능한 상태)인가. 원본이 hud를 켜고 끄는 것을 그대로 따른다
     internal bool HbExploring => !inTitle && worldReady && hud != null && hud.activeSelf && !paused
-                                 && !traveling && !endingFlight && !expeditionOpen && !rewardOpen && !openingPlaying
+                                 && !traveling && !endingFlight && !expeditionOpen && !rewardOpen && !openingPlaying && !forkOpen && !KitModalUp
                                  && !settingsOpen && !HbSettings.IsVisible && slotMode == SlotMode.None;
 
     internal bool HbInTitle => inTitle;
+    internal bool HbTutorialDone => state.Data.tutorialStep >= TutorialDone;   // 튜토리얼 카드를 모두 지났다 (Tutorial.cs)
     // 강화 창·이동 목록이 떠 있는가. 이때 생긴 큰 제목 배너(단계 완료·귀환 준비)는 창이 닫힌 뒤에 띄운다 (HomeboundUiBridge)
     internal bool HbPanelUp => upPanelOpen || travelPanelOpen;
     // 화면을 덮는 창이 떠 있는가 (일시정지·설정·칸 선택·보상 고르기·다음 탐사). 이때는 큰 제목 배너를 바로 내린다: 배너가 창 위에 그려지기 때문
-    internal bool HbOverlayUp => inTitle || paused || rewardOpen || expeditionOpen || settingsOpen || HbSettings.IsVisible
+    internal bool HbOverlayUp => inTitle || paused || rewardOpen || expeditionOpen || settingsOpen || HbSettings.IsVisible || forkOpen || KitModalUp
                                  || HbPause.IsVisible || slotMode != SlotMode.None;
     internal int HbRun => state.Data.expedition;
     internal int HbPlanetIndex => planetIndex;
@@ -268,7 +270,7 @@ public partial class GameManager
         rows.Clear();
         int cur = state.CurrentStage;
         int run = state.Data.expedition;
-        string runTag = "";   // 회차는 화면에 적지 않는다 (사용자 요청)
+        string runTag = "";   // 회차는 화면에 적지 않는다
         bool baseHintMerged = false;
 
         if (cur >= Balance.Stages.Length)

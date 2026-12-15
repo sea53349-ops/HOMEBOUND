@@ -3,7 +3,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using HbUiKit;
 
-// 행성별 환경 재해 (2026-12-11 추가).
+// 행성별 환경 재해.
 // 공통 규칙: 90~150초마다 한 번, 10초 전에 경고, 기지·탐사선 근처는 안전.
 //   암석 = 유성우 (붉은 원이 뜬 뒤 충돌, 맞으면 화물 10% 손실)
 //   얼음 = 눈보라 (시야가 좁아지고 이동 속도 -40%, 안전 구역에서는 속도 그대로)
@@ -52,19 +52,25 @@ public partial class GameManager
     // 기지(행성 중앙)나 세워 둔 탐사선 근처는 안전하다
     bool InHazardSafeZone()
     {
-        if (Dist(probe.position, BaseOrigin) <= BaseReach + Balance.HazardSafeMargin) return true;
-        return parkedProbe != null && Dist(probe.position, parkedProbe.transform.position) <= Balance.HazardSafeMargin + 4f;
+        float margin = HazardSafeMargin;
+        if (Dist(probe.position, BaseOrigin) <= BaseReach + margin) return true;
+        return parkedProbe != null && Dist(probe.position, parkedProbe.transform.position) <= margin + 4f;
     }
 
     // 눈보라 속 이동 속도 배율 (MoveProbe에서 곱한다)
-    float HazardSpeedMul => BlizzardActive && !InHazardSafeZone() ? Balance.BlizzardSpeedMul : 1f;
+    // 갈림길 '방호막': 안전 구역 2배
+    float HazardSafeMargin => Balance.HazardSafeMargin * (state.ForkIs(Balance.ForkHazard, 2) ? Balance.ForkShieldSafeMul : 1f);
+    // 갈림길 '회피 반응': 눈보라 속 감속이 절반
+    float HazardSpeedMul => BlizzardActive && !InHazardSafeZone()
+        ? (state.ForkIs(Balance.ForkHazard, 1) ? Mathf.Lerp(Balance.BlizzardSpeedMul, 1f, 0.5f) : Balance.BlizzardSpeedMul) : 1f;
+    float dodgeCd;   // '회피 반응' 화물 보너스 사이 간격
 
     // 1회차 암석 행성의 튜토리얼이 끝나기 전에는 재해가 오지 않는다
     bool HazardAllowed => !(state.Data.expedition == 1 && planetIndex == 0 && state.Data.tutorialStep < TutorialDone);
 
     void BuildHazardBanner(Transform H)
     {
-        // 두 줄: 이름·남은 시간·피하는 법 / 무슨 일이 일어나는지 (예전 한 줄은 설명이 너무 짧았다)
+        // 두 줄: 이름·남은 시간·피하는 법 / 무슨 일이 일어나는지
         hazardBg = MakePanel(H, new Vector2(0, 322), new Vector2(900, 88), new Vector2(0.5f, 0.5f));
         if (UseNewUi) { HbHolo.Sliced(hazardBg, HbHolo.Warn()); hazardBg.pixelsPerUnitMultiplier = 1.2f; }   // 새 UI: 홀로그램 경고 틀
         else hazardBg.color = new Color(0.35f, 0.05f, 0.03f, 0.82f);
@@ -245,6 +251,7 @@ public partial class GameManager
         {
             EndHazardEffects();
             hazardPhase = HazardPhase.Idle;
+            state.Data.runHazards++;   // 첫 재해를 겪고 나면 '재해 대응' 갈림길이 열린다 (Forks.cs)
             hazardWait = -1f;
             ShowHazardBanner(null);
             HbHud.HideHazard();
@@ -297,7 +304,7 @@ public partial class GameManager
         Vector2 flat = new Vector2(at.x, at.z);
         if (flat.magnitude > half) flat = flat.normalized * half;
         at = new Vector3(flat.x, SurfaceY(flat.x, flat.y), flat.y);
-        if (Dist(at, BaseOrigin) <= BaseReach + Balance.HazardSafeMargin) return;   // 안전 구역에는 떨어지지 않는다
+        if (Dist(at, BaseOrigin) <= BaseReach + HazardSafeMargin) return;   // 안전 구역에는 떨어지지 않는다
 
         SpawnStrike(at, erupt);
     }
@@ -333,7 +340,7 @@ public partial class GameManager
         s.erupt = erupt;
         s.done = false;
         s.meteorSent = false;
-        s.warn =erupt ? Balance.EruptWarnSeconds : Balance.MeteorWarnSeconds;
+        s.warn = (erupt ? Balance.EruptWarnSeconds : Balance.MeteorWarnSeconds) * (state.ForkIs(Balance.ForkHazard, 1) ? Balance.ForkDodgeWarnMul : 1f);   // 갈림길 '회피 반응'
         s.radius = erupt ? Balance.EruptRadius : Balance.MeteorRadius;
         s.go.transform.position = at + Vector3.up * 0.08f;
         s.line.enabled = false;
@@ -417,9 +424,22 @@ public partial class GameManager
         if (d < 30f) Sfx.Play("land", Mathf.Lerp(0.7f, 0.15f, d / 30f));
         if (d < 12f) shakeT = Mathf.Max(shakeT, Mathf.Lerp(0.3f, 0.1f, d / 12f));
 
+        // 갈림길 '회피 반응': 원 가장자리 바로 밖에서 피하면 화물을 조금 더 얻는다
+        if (!safe && d > s.radius && d <= s.radius * Balance.ForkDodgeEdgeMul && state.ForkIs(Balance.ForkHazard, 1) && Time.time >= dodgeCd)
+        {
+            dodgeCd = Time.time + Balance.ForkDodgeCooldown;
+            double got = state.GainCargo(Balance.ForkDodgeGain);
+            if (got > 0)
+            {
+                Sfx.Play("collect", 0.7f);
+                if (UseNewUi) HbUiKit.HbWorldFx.FloatText(probe.position + Vector3.up * 1.6f, "회피 +" + Balance.Format(got), new Color(0.6f, 1f, 0.85f), 30);
+                else ShowFeedback("아슬아슬하게 피했습니다: 화물 +" + Balance.Format(got));
+            }
+        }
         if (safe || d > s.radius || hazardHitCooldown > 0f) return;
         hazardHitCooldown = Balance.HazardHitCooldown;
-        double lost = state.LoseCargo(s.erupt ? Balance.EruptCargoLoss : Balance.MeteorCargoLoss);
+        double loss = (s.erupt ? Balance.EruptCargoLoss : Balance.MeteorCargoLoss) * (state.ForkIs(Balance.ForkHazard, 2) ? Balance.ForkShieldLossMul : 1);   // 갈림길 '방호막'
+        double lost = state.LoseCargo(loss);
         if (s.erupt)
         {
             // 분출에 밀려난다: 균열 바깥쪽으로 튕기며 살짝 뜬다
@@ -429,10 +449,24 @@ public partial class GameManager
             probeVel = away.normalized * Balance.EruptKnockback;
             if (probeJumpY <= 0f) probeJumpVel = ProbeJumpSpeed * 0.8f;
         }
-        shakeT = 0.4f;
+        HazardHitFx(s.erupt);   // 맞았다는 느낌: 짧은 흔들림 + 화면 테두리가 붉게 번쩍임
         Sfx.Play("fail");
         string what = s.erupt ? "분출에 휩쓸렸습니다" : "유성에 맞았습니다";
         ShowFeedback(lost > 0 ? what + ": 화물 -" + Balance.Format(lost) : what + " (화물이 없어 잃은 것은 없습니다)");
         if (lost > 0) state.Save();
+    }
+
+    // 재해에 맞은 순간의 화면 반응: 작은 흔들림, 테두리가 붉게 번쩍였다가 0.7초에 걸쳐 빠진다, 아주 옅은 붉은 섬광.
+    // 분출(밀려남)은 유성보다 조금 세게
+    static readonly Color HazardHitRed = new Color(0.85f, 0.05f, 0.03f, 1f);
+
+    void HazardHitFx(bool strong)
+    {
+        shakeT = Mathf.Max(shakeT, strong ? 0.22f : 0.16f);   // 1인칭 카메라 흔들림 (UpdateCamera)
+        if (!UseNewUi) return;
+        HbUiKit.HbScreenFx.Shake(strong ? 0.16f : 0.11f, strong ? 0.35f : 0.25f);
+        HbUiKit.HbScreenFx.Vignette(strong ? 0.55f : 0.45f, 0.05f, HazardHitRed);
+        HbUiKit.HbTween.Delay(0.15f, () => HbUiKit.HbScreenFx.Vignette(0f, 0.6f, HazardHitRed));
+        HbUiKit.HbScreenFx.Flash(HazardHitRed, 0.15f, strong ? 0.07f : 0.05f);   // 아주 옅게: 가운데 시야는 그대로
     }
 }

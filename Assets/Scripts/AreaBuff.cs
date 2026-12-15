@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// 광역 채굴 버프 (R): 예전 신호 수신기(스캔 전에 광물 방향 표시) 강화 자리를 대신한다 (스캔은 E 그대로).
+// 광역 채굴 버프 (R): 신호 수신기(스캔 전에 광물 방향 표시) 강화 자리를 쓴다 (스캔은 E 그대로).
 // 켜면 AreaDuration초 동안 채굴할 때 탐사선 주변 AreaRadius 안의 광물이 한꺼번에 캐진다.
 // 재사용 대기시간은 AreaCooldown초 (지속 시간 포함). 강화: '광역 채굴' 레벨마다 범위·지속 증가.
 public partial class GameManager
@@ -46,8 +46,8 @@ public partial class GameManager
         SpawnPing(probe.position, state.AreaRadius * 2.2f);
         SpawnPing(probe.position, state.AreaRadius);
         Sfx.Play("scan_fire");
-        // 화면 흔들림은 UpdateCamera의 흔들림을 쓴다. 예전 코루틴은 시작 순간의 카메라 위치를 0.25초 동안 덮어써서
-        // 움직이는 중이면 시점이 그 자리에 멈췄다가 튀었다
+        // 화면 흔들림은 UpdateCamera의 흔들림을 쓴다. 따로 코루틴으로 카메라 위치를 덮어쓰면
+        // 움직이는 중에 시점이 그 자리에 멈췄다가 튄다
         shakeT = Mathf.Max(shakeT, 0.16f);
         ShowFeedback("광역 채굴 발동! " + Mathf.RoundToInt(state.AreaDuration) + "초 동안 범위 " + Mathf.RoundToInt(state.AreaRadius) + "m 안의 광물을 한꺼번에 캡니다");
         GameLog.Write("광역 채굴 발동: 범위 " + state.AreaRadius + "m, " + state.AreaDuration + "초");

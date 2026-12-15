@@ -187,7 +187,7 @@ public partial class GameManager
         bool full = fuelShown >= 99.5f;
         float pulse = full ? 0.75f + 0.25f * Mathf.Sin(Time.time * 4f) : 1f;
         fuelFillImg.color = full ? new Color(1f, 0.84f, 0.4f) * pulse : new Color(0.35f, 0.85f, 1f);
-        // 글자는 숫자가 바뀔 때만 다시 만든다 (예전에는 매 프레임 새 문자열)
+        // 글자는 숫자가 바뀔 때만 다시 만든다 (매 프레임 새 문자열을 만들지 않게)
         int pct = Mathf.FloorToInt(fuelShown);
         if (pct != fuelPctShown || full != fuelFullShown || state.Data.expedition != fuelRunShown)
         {
@@ -200,8 +200,8 @@ public partial class GameManager
     }
 
     // ---------- 노바 (탐사선 AI) 대화창 ----------
-    // 2026-12-15 (사용자 요청): 0번(불시착 직후 첫 대사)은 엔딩의 복선이다. 엔딩에서 노바는 하모니 호의 광물 지도를
-    // "우리가 처음 불시착했을 때 받은 그 데이터"라고 짚는데(UnknownPlanet.cs), 예전 시작에는 지도를 받는 장면이 없었다.
+    // 0번(불시착 직후 첫 대사)은 엔딩의 복선이다. 엔딩에서 노바는 하모니 호의 광물 지도를
+    // "우리가 처음 불시착했을 때 받은 그 데이터"라고 짚는다(UnknownPlanet.cs).
     // 그래서 추락 직전에 잡힌 신호(OpeningInner)가 '누가 보내 준 이 성계 광물 지도'였다고 여기서 알리고(3회차 60% 대사의
     // "우리가 처음 받은 지도"가 이것이다), 귀환 목표(지구까지 갈 연료)도 함께 말한다. 바로 앞 대사가 "…살았네요"라서
     // '살았다'는 말은 빼고 나쁜 소식부터 한다. 이 배열은 세이브의 novaSaid 번호와 맞물려 있어 글만 바꾸고 줄 수는 그대로 둔다
@@ -314,16 +314,22 @@ public partial class GameManager
         novaHold = hold;
         FitNovaBox(line);   // 글자가 한 자씩 나오는 동안 창 크기가 흔들리지 않게 전체 대사로 미리 맞춘다
         novaText.text = "";
-        // 새 UI: 탐사 화면에서는 키트 말풍선에, 컷신·검은 화면·보상 창 위에서는 예전 상자에 그린다 (HbBridgeAccess.cs).
+        // 새 UI: 탐사 화면에서는 키트 말풍선에, 컷신·검은 화면·보상 창 위에서는 원본 상자에 그린다 (HbBridgeAccess.cs).
         // 큐·글자 속도·머무는 시간은 아래 원본 코드가 그대로 맡는다 (대사를 기다리는 컷신 코드가 그 값을 본다)
         bool onKit = HbNovaOnKit();
         HbNovaPlace();
         novaRoot.SetActive(!onKit);
         HbNovaSync(onKit);
         novaRoot.transform.SetAsLastSibling();   // 컷신 띠·페이드보다 위에
-        Sfx.Play("ui_move", 0.6f);   // 짧은 전자음
+        // NOVA의 목소리 대신 짧은 기계음 (VARCO Sound, nova_0~4.wav). 직전과 다른 소리를 골라 대사마다 말투가 달라 보이게 한다
+        int blip = Random.Range(0, NovaBlipCount - 1);
+        if (blip >= novaLastBlip) blip++;
+        novaLastBlip = blip;
+        Sfx.Play("nova_" + blip, 0.55f, 0.08f);
     }
 
+    const int NovaBlipCount = 5;
+    int novaLastBlip = -1;
     int novaShownN = -1;
     string novaShownLine;
 
@@ -340,7 +346,7 @@ public partial class GameManager
         HbNovaSync(onKit);
         novaT += dt;
         int n = Mathf.Min(novaCur.Length, Mathf.FloorToInt(novaT * NovaCharsPerSec));
-        // 글자 수가 바뀐 프레임에만 잘라 넣는다 (예전에는 다 찍힌 뒤에도 매 프레임 새 문자열을 만들었다)
+        // 글자 수가 바뀐 프레임에만 잘라 넣는다 (다 찍힌 뒤에 매 프레임 새 문자열을 만들지 않게)
         if (n != novaShownN || !ReferenceEquals(novaCur, novaShownLine))
         {
             novaShownN = n;
@@ -529,7 +535,7 @@ public partial class GameManager
         NovaSayNow("…살았네요. 일단은요.", 1.6f);
         HbOpeningWake();   // 새 UI: 충돌까지 봤다면 화면이 밝아질 즈음 약한 여진 (건너뛰었으면 없음)
         if (fadeImage != null) yield return Fade(1f, 0f, 1f);
-        // 2026-12-15 (사용자 요청): 엔딩의 복선. 화면이 밝아지면 추락 직전에 잡힌 신호가 '이 성계 광물 지도'로 수신된다
+        // 엔딩의 복선. 화면이 밝아지면 추락 직전에 잡힌 신호가 '이 성계 광물 지도'로 수신된다
         // (새 UI: '수신' 알림 카드, HomeboundUiBridge.cs). 바로 뒤 노바 첫 대사(NovaLines 0번)가 이 지도를 설명하고,
         // 엔딩에서 노바가 "우리가 처음 불시착했을 때 받은 그 데이터"라고 짚는 것이 이 알림이다.
         // 컷신을 건너뛰어도 이 정리 구간은 지나므로 새 게임마다 한 번 뜬다
@@ -626,14 +632,14 @@ public partial class GameManager
             }
 
             // 노바 대사 (컷신 시간표)
-            // 2026-12-15 (사용자 요청): 첫 줄에 '지구에 보낼 에너지원'을 찾던 탐사였다는 것을 넣는다. 1회차 끝의 지구 장면
+            // 첫 줄에 '지구에 보낼 에너지원'을 찾던 탐사였다는 것을 넣는다. 1회차 끝의 지구 장면
             // ("지구 에너지망이 바닥났대요")과 마지막 "412일 동안 아무것도 못 찾던 탐사였는데, 집을 찾았네요"가 이 줄을 받는다.
             // 글이 길어진 만큼(1.5초 동안 찍힌다) 머무는 시간을 0.8초에서 1.5초로 늘려, 창이 닫히지 않은 채 3초에 다음 줄로 바로 넘어간다
             if (said < 0) { said = 0; NovaSayNow("탐사 일지 412일째. 지구에 보낼 에너지원, 오늘도 아무것도 못 찾았어요. 축하드려요.", 1.5f); }
             else if (said < 1 && t >= 3f) { said = 1; NovaSayNow("그리고 하나 더. 연료 경고등, 세 번째로 말씀드리는 거예요.", 0.6f); }
             else if (said < 2 && t >= 6f) { said = 2; NovaSayNow("연료 0%. 네, 그 0% 맞아요.", 1.6f); }
             else if (said < 3 && t >= 9f) { said = 3; NovaSayNow("가장 가까운 행성으로 비상 착륙합니다. 꽉 잡으세요. 아, 잡을 데가 없구나.", 0.4f); }
-            // 2026-12-15 (사용자 요청): 엔딩의 복선. 앞 줄이 끝난 직후(약 10.7초) 어디선가 신호가 잡히고, 말이 끝나기 전에
+            // 엔딩의 복선. 앞 줄이 끝난 직후(약 10.7초) 어디선가 신호가 잡히고, 말이 끝나기 전에
             // 12초 충돌(ClearNova)로 끊긴다. 이 신호가 불시착 뒤 받는 광물 지도이고, 엔딩에서 하모니 호의 신호탑이 보낸 것으로 밝혀진다.
             // 소리는 스캔이 광물을 찾을 때의 핑을 낮게 깔아, 신호와 광물을 한 소리로 잇는다
             else if (said < 4 && t >= 10.7f) { said = 4; NovaSayNow("…잠깐, 어디서 신호가…", 1f); Sfx.PlayPitched("scan_find", 0.75f, 0.7f); }

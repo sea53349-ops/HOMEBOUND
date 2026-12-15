@@ -7,9 +7,8 @@ using UnityEngine;
 // VARCO Sound 등으로 만든 효과음 파일(StreamingAssets/Audio/sfx/{id}.wav)을 읽는다.
 // 16비트 PCM WAV만 읽는다. 파일이 없거나 형식이 다르면 실패를 돌려주고, 호출한 쪽이 합성 효과음으로 대신한다.
 // 한 번 읽은 클립은 여기에 남겨 두고 같은 id면 그대로 돌려준다 (부르는 쪽 어디에서도 효과음 클립을 지우지 않는다).
-// 로딩 화면에서 PreloadAllAsync가 파일을 모두 미리 읽어 둔다. 예전에는 효과음마다 처음 날 때 그 자리에서 파일을 읽고 풀어,
-// 첫 스캔·첫 채굴·첫 기지 건설·행성마다 첫 발걸음(파일 4개)에서 화면이 20~50ms 멈칫했다
-// (2026-12-14 오토플레이 처리 시간 기록: UpdateScanner 43·48ms, MoveProbe 28~44ms, UpdateMining 29ms, HandleBaseInput 26ms)
+// 로딩 화면에서 PreloadAllAsync가 파일을 모두 미리 읽어 둔다. 효과음마다 처음 날 때 그 자리에서 파일을 읽고 풀면
+// 첫 스캔·첫 채굴·첫 기지 건설·행성마다 첫 발걸음(파일 4개)에서 화면이 20~50ms 멈칫한다
 public static class SfxFile
 {
     static readonly Dictionary<string, AudioClip> loaded = new Dictionary<string, AudioClip>();
@@ -49,7 +48,7 @@ public static class SfxFile
 
     // 효과음 파일을 모두 미리 읽는다 (GameManager.LoadAssetsAsync가 로딩 화면에서 부른다).
     // 파일 읽기·풀기는 작업 스레드에서 하고(다음 파일을 미리 하나 더), AudioClip 만들기는 메인 스레드에서 한 프레임에 4ms까지만 한다.
-    // 실패한 파일은 건너뛴다: 그 효과음은 처음 날 때 예전처럼 TryLoad가 읽거나 합성음으로 대신한다
+    // 실패한 파일은 건너뛴다: 그 효과음은 처음 날 때 TryLoad가 읽거나 합성음으로 대신한다
     public static async Task PreloadAllAsync()
     {
         if (Application.isBatchMode || AudioSettings.outputSampleRate <= 0) return;   // 소리를 낼 수 없으면 Sfx도 꺼진다
@@ -109,7 +108,7 @@ public static class SfxFile
         {
             string tag = System.Text.Encoding.ASCII.GetString(b, pos, 4);
             int len = BitConverter.ToInt32(b, pos + 4);
-            if (len < 0) return null;   // 깨진 길이: 예전 코드는 뒤로 돌아가 같은 자리를 끝없이 돌 수 있었다
+            if (len < 0) return null;   // 깨진 길이: 그대로 두면 뒤로 돌아가 같은 자리를 끝없이 돌 수 있다
             int body = pos + 8;
             if (tag == "fmt ")
             {

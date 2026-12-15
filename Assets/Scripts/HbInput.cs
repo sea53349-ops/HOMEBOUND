@@ -225,8 +225,8 @@ public partial class GameManager
     }
 
     // 튜토리얼 단계의 노바 대사 (예전 UI: TutorialNova 그대로)
-    // 2026-12-15 (사용자 요청): 1·2·5단계에 엔딩으로 이어지는 한 마디를 더했다 (광물 지도와 그 지도를 보낸 은인, 집까지 먼 길).
-    // 까닭은 Tutorial.cs TutorialNova 위 설명과 같고, 키 안내 부분은 바꾸지 않았다
+    // 1·2·5단계에 엔딩으로 이어지는 한 마디가 있다 (광물 지도와 그 지도를 보낸 은인, 집까지 먼 길).
+    // 까닭은 Tutorial.cs TutorialNova 위 설명과 같고, 키 안내 부분은 원본과 같다
     string HbTutorialNova(int step)
     {
         if (!UseNewUi) return TutorialNova[step];

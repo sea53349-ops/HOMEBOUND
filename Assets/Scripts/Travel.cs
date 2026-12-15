@@ -40,7 +40,7 @@ public partial class GameManager
 
         travelLabel = MakeText(canvas, 30, TextAnchor.MiddleCenter);
         travelLabel.fontStyle = FontStyle.Bold;
-        // 노바 대화창(바닥에서 138~254)이 비행 중에도 말하므로 그 위로 올린다 (예전 120은 대화창과 겹쳤다)
+        // 노바 대화창(바닥에서 138~254)이 비행 중에도 말하므로 그 위로 올린다
         Place(travelLabel.rectTransform, new Vector2(0, 270), new Vector2(1000, 56), new Vector2(0.5f, 0));
         AddReadable(travelLabel);   // 밝은 행성 표면 위에서도 읽히게
         travelLabel.gameObject.SetActive(false);
@@ -50,7 +50,7 @@ public partial class GameManager
     IEnumerator Fade(float from, float to, float time)
     {
         // 한 프레임에 50ms 넘게는 나아가지 않는다: 행성 생성처럼 무거운 프레임 바로 뒤에는 deltaTime이 0.33초로 커져,
-        // 0.4초짜리 페이드가 한 프레임 만에 83% 건너뛰고 화면이 툭 튀어나왔다 (2026-12-14 오토플레이 측정)
+        // 0.4초짜리 페이드가 한 프레임 만에 83% 건너뛰고 화면이 툭 튀어나온다
         for (float t = 0; t < time; t += Mathf.Min(Time.deltaTime, 0.05f))
         {
             fadeImage.color = new Color(0, 0, 0, Mathf.Lerp(from, to, t / time));
@@ -65,9 +65,9 @@ public partial class GameManager
     {
         traveling = true;
         travelPanelOpen = false;   // 이동 목록은 출발과 함께 닫는다 (도착 뒤 열린 채로 남지 않게)
-        // 다른 행성으로 떠날 때 싣고 있던 화물은 창고로 자동으로 내린다 (정제 배율 없이 그대로: 재해가 생긴 뒤 바꿨다. 정제는 기지 제출·드론만).
-        // 예전에는 기지에서 F로 제출하지 않으면 캔 광물이 창고에 들어가지 않은 채 화물칸에만 남았다
-        // 지구 귀환 비행은 빼야 한다: 귀환하면 창고는 비워지고 화물칸만 다음 회차로 이어지므로, 여기서 내리면 화물이 사라졌다
+        // 다른 행성으로 떠날 때 싣고 있던 화물은 창고로 자동으로 내린다 (정제 배율 없이 그대로. 정제는 기지 제출·드론만).
+        // 그래야 기지에서 F로 제출하지 않고 떠나도 캔 광물이 화물칸에만 남지 않는다
+        // 지구 귀환 비행은 빼야 한다: 귀환하면 창고는 비워지고 화물칸만 다음 회차로 이어지므로, 여기서 내리면 화물이 사라진다
         if (!endingFlight && state.CargoTotal > 0)
         {
             bool refineLost = state.RefineMultiplier > 1.0001;
@@ -104,7 +104,7 @@ public partial class GameManager
         if (travelLabel != null) travelLabel.gameObject.SetActive(false);
         HbTravelEnd();   // 새 UI: 예외로 끊겼을 때도 키트의 이동 띠를 걷는다
         // 엔딩 비행(지구·미지의 행성)은 검은 화면인 채로 끝낸다: 다음 화면(탐사 결과·감사 문구)을 부르는 쪽이 화면을 연다.
-        // 예전에는 여기서 암석 행성과 HUD가 잠깐 보인 뒤에야 결과 창이 떴다. 예외로 끊긴 경우에는 검은 화면에 갇히지 않게 연다
+        // 여기서 열면 암석 행성과 HUD가 잠깐 보인 뒤에야 결과 창이 뜬다. 예외로 끊긴 경우에는 검은 화면에 갇히지 않게 연다
         bool stayDark = finished && planetOverride != null;
         if (!stayDark && !inTitle && !paused) hud.SetActive(true);
         traveling = false;
@@ -149,7 +149,7 @@ public partial class GameManager
         // 우주선: 지금까지 연 단계 중 가장 높은 단계의 우주선 (1단계 로버는 날지 않으므로 2단계부터)
         int shipIdx = Mathf.Clamp(state.CurrentStage, 1, Balance.Planets.Length - 1);   // (크기 표는 shipTier로 본다)
         // 우주선은 강화 레벨 그대로의 모습 (행성마다 달라지지 않는다). 다만 0단계(probe_stage1)는 바퀴 달린 로버라 우주를 날지 않는다:
-        // 오프닝에서 불시착하는 우주선(1단계, probe_ship)으로 난다. 예전에는 강화 Lv1(0단계)로 얼음 행성에 갈 때 로버가 별 사이를 날았다 (평가 보고서 4-3 · 스크린샷 18)
+        // 오프닝에서 불시착하는 우주선(1단계, probe_ship)으로 난다 (로버가 별 사이를 날지 않게)
         int shipTier = Mathf.Max(1, state.ProbeTier);
         Transform ship = null;
         var shipTpl = TierTemplate(probeTemplates, shipTier);
@@ -169,7 +169,7 @@ public partial class GameManager
             ship = s.transform;
         }
 
-        // 추진 화염: 입체 불꽃 (EnginePlume.cs). 예전 2D 불꽃 그림 한 장은 옆에서 보면 납작하고 약해 보였다.
+        // 추진 화염: 입체 불꽃 (EnginePlume.cs). 2D 불꽃 그림 한 장은 옆에서 보면 납작하고 약해 보인다.
         // 노즐 위치는 우주선 모델의 맨 뒤(-Z)에서 잰다.
         EnginePlume plume = null;
         Vector3 nozzle = new Vector3(0f, 0f, -1.5f);
@@ -304,7 +304,7 @@ public partial class GameManager
         }
         HbTravelProgress(1f);
 
-        // 엔딩 귀환: 지구 앞에서 잠깐 머문다 (2026-12-14, 평가 보고서 7장 4번: 예전 1·2회차 귀환에는 지구가 화면에 나오지 않았다).
+        // 엔딩 귀환: 지구 앞에서 잠깐 머문다.
         // 우주선은 엔진을 줄이며 미끄러지고, 카메라는 뒤로 빠지며 화면 가운데에 지구를 크게 담는다. 그동안 노바가 도착 대사를 한다.
         // 아래 이동 띠는 이 장면이 끝날 때까지 남겨 둔다 (노바 대화 상자는 띠가 떠 있는 동안 화면 위쪽에 뜬다, HbBridgeAccess.cs)
         if (arriveHold > 0f)
@@ -367,7 +367,7 @@ public partial class GameManager
         EnterPlanet(p);   // 하늘·안개·땅을 다시 만든다
         UpdateCamera();
         // 행성을 만든 프레임(0.2~0.5초)과 그 뒤 첫 그리기(텍스처·메시 올리기, 입자 미리 채우기)는 화면이 검은 동안 지나가게 두 프레임 기다린다.
-        // 예전에는 바로 페이드를 시작해 멈춘 화면이 반쯤 밝아진 채로 보였고, 착륙 고리도 검은 화면 뒤에서 이미 반쯤 퍼져 있었다
+        // 바로 페이드를 시작하면 멈춘 화면이 반쯤 밝아진 채로 보이고, 착륙 고리도 검은 화면 뒤에서 이미 반쯤 퍼진다
         yield return null;
         yield return null;
         VfxPop(VfxLandingTex, probe.position + Vector3.up * 0.05f, new Vector2(7f, 7f), 1.2f, Color.white, true);   // 착륙 충격파 링
@@ -375,6 +375,7 @@ public partial class GameManager
         {
             if (!inTitle && !paused) hud.SetActive(true);
             HbTravelLanded(p);   // 새 UI: 도착한 행성 이름을 크게 띄운다
+            CrystalRuleLanded(p);
             yield return Fade(1f, 0f, 0.4f);
         }
         traveling = false;
