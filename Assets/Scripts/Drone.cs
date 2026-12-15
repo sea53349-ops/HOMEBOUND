@@ -8,7 +8,9 @@ using UnityEngine;
 // 작아지며 몸으로 들어간다. 나는 동안 아래로 뿜는 추진 불티 · 꼬리 빛줄기 · 배 밑 빛 번짐이 보이고,
 // 출발·기지 도착·귀환 순간에 빛이 번쩍인다.
 // 재해 경고가 뜬 순간부터 끝날 때까지 드론이 뜨지 못한다 (경고를 보고 F 한 번으로 피해를 0으로 만들던 것을 막는다):
-// 화물이 쌓이면 경고 전에 미리 보내 두거나, 기지로 돌아가거나, 피해 가며 버텨야 한다. 이미 날고 있는 드론은 그대로 간다.
+// 화물이 쌓이면 경고 전에 미리 보내 두거나, 기지로 돌아가거나, 피해 가며 버텨야 한다. 이미 날고 있는 드론은 화물을 무사히 기지에 내리지만,
+// 재해(경고~진행) 중에 기지에 닿으면 그대로 기지에 머물다가 재해가 끝난 뒤 돌아온다. 머무는 동안 재사용 시계가 멈춘다:
+// '경고 직전에 보낸다'는 화물을 지키는 대신 재해 뒤 한동안 드론을 못 쓰는 선택이 된다.
 public partial class GameManager
 {
     GameObject droneTemplate;     // 드론 모델 (scout_drone.glb, 가장 긴 변 2.5m)
@@ -23,6 +25,7 @@ public partial class GameManager
     float droneDockYaw;           // 귀환 지점(가슴 앞)을 정하는 시선 방향: 마우스를 휙 돌려도 드론이 튀지 않게 천천히 따라간다
     Vector3 droneBaseScale = Vector3.one;   // 모델 원래 배율 (템플릿이 2.5m에 맞춘 값)
     Vector3 droneLastPos;         // 지난 프레임 위치 (나는 방향으로 기울이는 데 쓴다)
+    bool droneSheltered;          // 재해 중이라 기지 위에 머무는 중 (재해가 끝나면 돌아온다)
 
     // 나는 동안의 이펙트 (드론의 자식. 드론이 작아지면 함께 작아진다)
     Transform droneFx;
@@ -37,7 +40,7 @@ public partial class GameManager
     void UpdateDrone(float dt)
     {
         if (paused || inTitle) return;
-        if (droneTimer > 0f) droneTimer -= dt;   // 재사용 대기시간은 다른 행성에 있거나 비행 중에도 줄어든다
+        if (droneTimer > 0f && !droneSheltered) droneTimer -= dt;   // 재사용 대기시간은 다른 행성에 있거나 비행 중에도 줄어든다 (재해로 기지에 머무는 동안은 멈춘다)
         if (traveling) return;
         bool active = state.HasDrone && mode == Mode.Planet && probe != null && state.IsBaseBuilt(planetIndex);
         if (!active)
@@ -81,7 +84,15 @@ public partial class GameManager
             speed = Mathf.Max(Balance.DroneSpeed * 1.3f, state.MoveSpeed * 1.5f);
         }
         float len = 0.5f * (Vector3.Distance(a, b) + Vector3.Distance(a, c) + Vector3.Distance(c, b));   // 곡선 길이 어림값
-        droneT += dt / Mathf.Max(1f, len / speed);
+        // 재해 중 기지에 닿은 드론: 기지 위에 머문다 (돌아오는 길을 시작하지 않는다). 재해가 끝나면 이어서 돌아온다
+        bool shelterNow = droneDelivered && droneT <= 1.0001f && DroneGrounded;
+        if (shelterNow != droneSheltered)
+        {
+            droneSheltered = shelterNow;
+            if (shelterNow) ShowFeedback("드론이 " + Balance.HazardNames[HazardKind] + " 동안 기지에 머뭅니다  ·  끝나면 돌아옵니다");
+        }
+        if (droneSheltered) droneT = 1f;
+        else droneT += dt / Mathf.Max(1f, len / speed);
 
         if (!droneDelivered && droneT >= 1f)
         {
@@ -97,6 +108,7 @@ public partial class GameManager
             // 기지 위에서 빛이 번지고 광석 빛 방울이 떠오른다
             VfxPop(VfxWarpTex, droneTo, new Vector2(4f, 4f), 0.6f, DroneCyan);
             VfxPop(VfxOrbTex, droneTo, new Vector2(2.2f, 2.2f), 0.7f, new Color(0.75f, 1f, 0.9f, 1f), false, 1.2f);
+            if (DroneGrounded) droneT = 1f;   // 재해 중: 다음 프레임부터 기지 위에 머문다
         }
 
         if (droneT >= 2f)
@@ -160,6 +172,7 @@ public partial class GameManager
         string why = null;
         if (!state.HasDrone) why = "탐사기지 근처에서 " + KeyWith(KeyInteract, "F", "로", "로") + " 제출할 수 있습니다 (드론을 강화하면 어디서나 " + KeyWith(KeyInteract, "F", "로", "로") + " 화물을 보낼 수 있습니다)";
         else if (!state.IsBaseBuilt(planetIndex)) why = "이 행성엔 기지가 없어 드론을 보낼 수 없습니다";
+        else if (droneSheltered) why = DroneGroundedNote();
         else if (droneBusy) why = "드론이 화물을 나르는 중입니다";
         else if (DroneGrounded) why = DroneGroundedNote();
         else if (droneTimer > 0f) why = "드론 준비 중: " + Mathf.CeilToInt(droneTimer) + "초";
@@ -178,6 +191,7 @@ public partial class GameManager
     string DroneHudText()
     {
         if (!DroneCanUse()) return "";
+        if (droneSheltered) return "   <color=#ff8a70>드론 기지 대기 (" + Balance.HazardNames[HazardKind] + ")</color>";
         if (droneBusy) return "   <color=#8a93a0>드론 운반 중</color>";
         if (DroneGrounded) return "   <color=#ff8a70>드론 대기 (" + Balance.HazardNames[HazardKind] + ")</color>";
         if (droneTimer > 0f) return "   <color=#8a93a0>드론 " + Mathf.CeilToInt(droneTimer) + "초</color>";
@@ -410,6 +424,7 @@ public partial class GameManager
         }
         droneBusy = false;
         droneDelivered = false;
+        droneSheltered = false;
         droneLoad = null;
     }
 }

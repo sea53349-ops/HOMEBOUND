@@ -392,6 +392,8 @@ public partial class GameManager
         if (novaCur == null)
         {
             if (novaQueue.Count == 0) { HideNova(); return; }
+            // 강화 창이 열린 동안은 새 대사를 미룬다 (말풍선이 강화 목록을 가린다). 튜토리얼 중에는 강화 안내가 필요하니 예외
+            if (upPanelOpen && state.Data.tutorialStep >= TutorialDone) { HideNova(); return; }
             ShowNovaLine(novaQueue.Dequeue(), 3.4f);
         }
         bool onKit = HbNovaOnKit();
@@ -785,6 +787,7 @@ public partial class GameManager
         }
         traveling = true;
         hud.SetActive(false);
+        TravelHidePlanetUi();   // 키트 HUD·알림·안내 카드·빛 기둥·화살표도 걷는다 (Travel.cs. 빛 기둥은 뒤이은 TravelTo 정리가 되돌린다)
         if (pickaxeInstance != null) pickaxeInstance.SetActive(false);
         SetCutsceneUI(true);
         if (cutHint != null) cutHint.SetActive(false);

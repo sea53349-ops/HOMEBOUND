@@ -113,13 +113,18 @@ public partial class GameManager
         {
             chunks.transform.position = at;
             var main = chunks.main;
+            // 조각 크기(ShardMinM~ShardMaxM)는 터질 때마다 다시 넣는다: 실행 중에 값을 바꿔도 다음 파편부터 바로 반영된다
             if (ApplyShardModel(chunks, ore))
             {
                 // VARCO 파편 모델: 모양을 살리려고 가로·세로·깊이를 같은 비율로 키운다 (모델 크기를 1로 맞춘 뒤 곱한다)
+                main.startSize = new ParticleSystem.MinMaxCurve(ShardMinM, ShardMaxM);
                 main.startSizeMultiplier = sizeK / shardMeshSize[ore];
             }
             else
             {
+                main.startSizeX = new ParticleSystem.MinMaxCurve(ShardMinM, ShardMaxM);
+                main.startSizeY = new ParticleSystem.MinMaxCurve(ShardMinM * 0.6f, ShardMaxM * 0.6f);
+                main.startSizeZ = new ParticleSystem.MinMaxCurve(ShardMinM * 0.9f, ShardMaxM * 0.85f);
                 main.startSizeXMultiplier = sizeK;
                 main.startSizeYMultiplier = sizeK;
                 main.startSizeZMultiplier = sizeK;

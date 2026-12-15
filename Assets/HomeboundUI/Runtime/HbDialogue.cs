@@ -80,8 +80,21 @@ namespace HbUiKit
             more = HbUI.Img("more", panel.rt, HbSprites.IconDown, HbTheme.Accent);
             HbUI.Place(more.rectTransform, HbUI.BR, HbUI.MC, new Vector2(-18f, 16f), new Vector2(16f, 16f));
             more.enabled = false;
+            if (solid) SetSolid(true);
 
             HbRuntime.AddTicker(Tick);
+        }
+
+        static bool solid;
+
+        /// <summary>말풍선 바탕을 불투명하게 합니다. 강화 창처럼 글자가 많은 창 위에 뜰 때 밑의 글자가 비쳐 섞이지 않게 씁니다.</summary>
+        public static void SetSolid(bool on)
+        {
+            solid = on;
+            if (panel == null || panel.fill == null) return;
+            Color c = HbTheme.PanelFill;
+            if (on) c.a = 0.98f;
+            panel.fill.color = c;
         }
 
         /// <summary>대사 한 줄을 보여 줍니다. hold 를 음수로 두면 글자 수에 맞춰 자동으로 정합니다.</summary>

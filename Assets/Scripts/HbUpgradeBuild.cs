@@ -29,6 +29,10 @@ public partial class GameManager
     Text hbBuildStatus;   // 제목 패널 아래 띠: 1분 생산량과 갈림길 (두 줄, 가운데 정렬)
     Image hbBuildBuyBg, hbBuildBuyOre;
     Text hbBuildBuyLabel;
+    Text[] hbBuildHold;   // 제목 줄의 보유 광물 숫자
+    Text hbBuildKeysText, hbBuildResLabel;   // 제목 줄 조작 안내, 연구 버튼 글 (키 이름이 바뀌면 다시 쓴다)
+    bool hbResearchFromBuild;
+    int hbResearchOpenFrame = -1;   // 강화 창에서 연구 창을 열었다: 연구 창을 닫으면 강화 창으로 돌아온다
 
     // 배치 (세로 1080 기준. 가로는 화면비에 따라 1440~2520)
     const float BuildColW = 640f;      // 패널 하나의 폭
@@ -39,6 +43,7 @@ public partial class GameManager
     const float BuildMargin = 24f;     // 화면 위·아래 여백
     const float BuildBlockGap = 8f;    // 제목 → 상태 띠 → 패널 → 설명 사이
     const float BuildBuyW = 280f, BuildBuyH = 64f;   // 구매 버튼
+    const float BuildHoldW = 132f;     // 제목 줄의 보유 광물 한 칸 폭
     // 줄 카드 높이·줄 사이: 설정의 '글자 크기: 크게'(1.2배)에서는 카드를 키우고 간격을 줄여 같은 화면에 들어가게 한다
     static bool BuildLarge => HbTheme.FontScale > 1.01f;
     static float BuildRowHBase => BuildLarge ? 86f : 84f;
@@ -117,7 +122,7 @@ public partial class GameManager
         tr.anchorMin = new Vector2(0f, 0f); tr.anchorMax = new Vector2(0.4f, 1f);
         tr.offsetMin = new Vector2(24f, 0f); tr.offsetMax = Vector2.zero;
         var keys = BText(head.transform, BF(24), TextAnchor.MiddleRight, false);
-        keys.text = "<color=" + TcDim + ">↑↓ 고르기 · Enter 강화 · Esc 닫기</color>";
+        hbBuildKeysText = keys;   // 바꾼 키 이름을 따라가게 HbBuildRefresh가 쓴다
         var kr = keys.rectTransform;
         kr.anchorMin = new Vector2(0.3f, 0f); kr.anchorMax = new Vector2(1f, 1f);
         kr.offsetMin = Vector2.zero; kr.offsetMax = new Vector2(-24f, 0f);
@@ -126,14 +131,29 @@ public partial class GameManager
         res.transform.SetParent(head.transform, false);
         var resBg = res.GetComponent<Image>();
         HbHolo.Sliced(resBg, HbHolo.CardSprite(HbHolo.Card.Normal));
-        PlaceRect(resBg.rectTransform, new Vector2(136f, 0f), new Vector2(BF(24) * 4f + 32f, BuildTitleH - 16f), new Vector2(0f, 0.5f));
+        float resW = BF(24) * 5f + 40f;   // "연구 Q ▸"
+        PlaceRect(resBg.rectTransform, new Vector2(136f, 0f), new Vector2(resW, BuildTitleH - 16f), new Vector2(0f, 0.5f));
         var resBtn = res.GetComponent<Button>();
         resBtn.transition = Selectable.Transition.None;
         resBtn.navigation = new Navigation { mode = Navigation.Mode.None };
         resBtn.onClick.AddListener(HbBuildOpenResearch);
         var resLabel = BText(res.transform, BF(24), TextAnchor.MiddleCenter, false);
-        resLabel.text = "<color=" + TcAccent + ">연구 ▸</color>";
+        hbBuildResLabel = resLabel;
         StretchFull(resLabel.rectTransform);
+        // 보유 광물 (제목 줄 가운데): 이 창에서 가장 중요한 값인데, 탐사 화면 오른쪽 위의 광물 칸은 이 창의 제목 줄에 가려진다
+        float holdX = 136f + resW + 32f;
+        hbBuildHold = new Text[Balance.OreName.Length];
+        for (int o = 0; o < hbBuildHold.Length; o++)
+        {
+            var oi = HbHolo.Child(head.transform, "HoldOre" + o);
+            oi.preserveAspect = true;
+            oi.sprite = OreSprite(o);
+            oi.enabled = oi.sprite != null;
+            PlaceRect(oi.rectTransform, new Vector2(holdX + o * BuildHoldW, 0f), new Vector2(32f, 32f), new Vector2(0f, 0.5f));
+            var ot = BText(head.transform, BF(26), TextAnchor.MiddleLeft, true);
+            PlaceRect(ot.rectTransform, new Vector2(holdX + o * BuildHoldW + 38f, 0f), new Vector2(BuildHoldW - 44f, BuildTitleH - 8f), new Vector2(0f, 0.5f));
+            hbBuildHold[o] = ot;
+        }
         y += BuildTitleH + BuildBlockGap;
 
         // 상태 띠 (제목 패널 밖, 가운데 기준): 자동 생산 "지금 1분에 +N" / 이번 회차 갈림길. HbBuildRefresh가 값이 바뀔 때마다 고친다
@@ -350,6 +370,15 @@ public partial class GameManager
     {
         if (hbBuildRoot == null || hbUpMap == null) return;
         if (hbBuildStatus != null) hbBuildStatus.text = HbBuildStatusLine();
+        string rk = KeyLabel(KeyResearch, "Q");
+        if (hbBuildKeysText != null) hbBuildKeysText.text = "<color=" + TcDim + ">↑↓ 고르기 · Enter 강화 · Esc 닫기</color>";
+        if (hbBuildResLabel != null) hbBuildResLabel.text = "<color=" + TcAccent + ">연구</color> <color=" + TcDim + ">" + rk + "</color> <color=" + TcAccent + ">▸</color>";
+        if (hbBuildHold != null)
+            for (int o = 0; o < hbBuildHold.Length && o < state.Data.warehouse.Length; o++)
+            {
+                double have = state.Data.warehouse[o];
+                hbBuildHold[o].text = "<color=" + (have > 0 ? TcText : TcMuted) + ">" + HbNum(have) + "</color>";
+            }
         for (int k = 0; k < hbUpMap.Length; k++)
         {
             int i = hbUpMap[k];
@@ -630,7 +659,17 @@ public partial class GameManager
             Sfx.Play("fail", 0.6f);
             return;
         }
+        hbResearchFromBuild = true;
+        hbResearchOpenFrame = Time.frameCount;   // 연 키가 같은 프레임에 연구 창을 다시 닫지 않게 (Prestige.cs UpdateExpeditionPanel)
         Sfx.Play("ui_confirm", 0.6f);
+    }
+
+    // 연구 창을 닫았다 (Prestige.cs CloseExpeditionScreen, 탐사 중에 연 창만): 강화 창에서 열었으면 강화 창으로 돌아온다
+    void HbResearchClosed()
+    {
+        if (!hbResearchFromBuild) return;
+        hbResearchFromBuild = false;
+        if (UseNewUi && AtBase()) OpenUpgradePanel(true);
     }
 
     // 키보드: ↑↓ 로 칸을 고르고 Enter 로 강화 (휠도 같다)
@@ -651,15 +690,20 @@ public partial class GameManager
             HbBuildRefresh();
         }
         if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) HbBuildBuy(hbBuildSel);
+        if (KeyDown(KeyResearch, KeyCode.Q)) HbBuildOpenResearch();   // 연구 창 (닫으면 강화 창으로 돌아온다)
     }
 
     // 상태 띠 두 줄: "자동 생산  지금 1분에 +N (기지 N곳)" / "갈림길  큰 화물칸 · …"
     string HbBuildStatusLine()
     {
-        double perMin = state.DrillPerMinute * state.BaseCount;
+        // 시추는 지금 서 있는 행성의 기지만 그 행성 광물을 쌓는다 (GameState.DrillTick)
+        bool hereBase = planetIndex >= 0 && planetIndex < Balance.Planets.Length && state.IsBaseBuilt(planetIndex);
+        double perMin = hereBase ? state.DrillPerMinute : 0;
         string prod = perMin > 0
-            ? "<color=" + TcDim + ">자동 생산</color>  지금 1분에 <color=" + TcGood + ">+" + HbNum(perMin) + "</color>  <color=" + TcDim + ">(기지 " + state.BaseCount + "곳)</color>"
-            : "<color=" + TcDim + ">자동 생산  시추 설비를 강화하면 기지가 스스로 캡니다</color>";
+            ? "<color=" + TcDim + ">자동 생산</color>  지금 1분에 <color=" + TcGood + ">+" + HbNum(perMin) + " " + Balance.OreName[Balance.Planets[planetIndex].ore] + "</color>  <color=" + TcDim + ">(이 행성 기지)</color>"
+            : state.HasDrill
+                ? "<color=" + TcDim + ">자동 생산  이 행성에 기지가 없어 시추가 멈춰 있어요</color>"
+                : "<color=" + TcDim + ">자동 생산  시추 설비를 강화하면 이 행성 기지가 스스로 캡니다</color>";
         return prod + "\n<color=" + TcDim + ">갈림길</color>  " + ForkSummary();
     }
 }

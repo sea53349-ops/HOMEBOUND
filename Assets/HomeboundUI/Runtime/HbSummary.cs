@@ -53,7 +53,7 @@ namespace HbUiKit
         /// <summary>배경 그림을 아주 느리게 확대합니다(초당 비율). 0 이면 멈춘 그림.</summary>
         public static float BackdropZoomPerSecond = 0.004f;
 
-        const float PanelW = 660f, RowH = 62f, CountTime = 0.7f, WideRowW = 1600f;
+        const float PanelW = 660f, MaxTableW = 1500f, RowH = 62f, CountTime = 0.7f, WideRowW = 1600f;
 
         sealed class Row
         {
@@ -135,6 +135,8 @@ namespace HbUiKit
 
             // 기록 줄
             int n = stats == null ? 0 : stats.Length;
+            float tableW = PanelW;
+            var labels = new List<Text>();
             for (int i = 0; i < n; i++)
             {
                 var r = new Row { count = stats[i].count, suffix = stats[i].value, y = y - i * RowH - RowH * 0.5f };
@@ -155,6 +157,40 @@ namespace HbUiKit
                 var line = HbUI.Img("line", r.rt, HbSprites.White, HbUI.A(HbTheme.Line, 0.22f));
                 HbUI.Place(line.rectTransform, HbUI.BL, HbUI.BL, Vector2.zero, new Vector2(PanelW, 1f));
                 rows.Add(r);
+
+                // 이름과 값(셈이 끝난 값 기준)이 한 줄에 들어가게 표 폭을 넓힌다 ('무한 모드 기록'처럼 긴 값이 이름 쪽으로 넘쳐 겹쳤다)
+                if (!wide)
+                {
+                    string shown = r.value.text;
+                    if (r.count >= 0) r.value.text = ValueText(r.count, r.suffix);
+                    float need = 38f + Mathf.Ceil(label.preferredWidth) + 32f + Mathf.Ceil(r.value.preferredWidth) + 6f;
+                    r.value.text = shown;
+                    tableW = Mathf.Max(tableW, need);
+                }
+                labels.Add(wide ? null : label);
+            }
+            // 표 폭 맞추기 (최대 1500, 그래도 넘치면 값 글자를 줄인다)
+            tableW = Mathf.Min(tableW, MaxTableW);
+            if (tableW > PanelW + 0.5f)
+            {
+                ruleRt.sizeDelta = new Vector2(tableW, ruleRt.sizeDelta.y);
+                for (int i = 0; i < rows.Count; i++)
+                {
+                    rows[i].rt.sizeDelta = new Vector2(tableW, RowH);
+                    var ln = rows[i].rt.Find("line") as RectTransform;
+                    if (ln != null) ln.sizeDelta = new Vector2(tableW, 1f);
+                }
+            }
+            for (int i = 0; i < rows.Count && i < labels.Count; i++)
+            {
+                if (labels[i] == null) continue;
+                float labW = Mathf.Ceil(labels[i].preferredWidth) + 8f;
+                labels[i].rectTransform.sizeDelta = new Vector2(labW, labels[i].rectTransform.sizeDelta.y);
+                float valW = tableW - 38f - labW - 32f;
+                rows[i].value.rectTransform.sizeDelta = new Vector2(valW, rows[i].value.rectTransform.sizeDelta.y);
+                rows[i].value.resizeTextForBestFit = true;
+                rows[i].value.resizeTextMinSize = HbTheme.SizeBody;
+                rows[i].value.resizeTextMaxSize = HbTheme.SizeTitle + 4;
             }
 
             // "계속" 안내: 줄이 다 나온 뒤에 나타납니다.

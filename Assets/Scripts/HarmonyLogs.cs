@@ -1,6 +1,6 @@
 using HbUiKit;
 
-// 하모니 호의 기록 조각: 2·3회차에 행성마다 처음 스캔으로 광물을 찾으면 조각 하나가 함께 잡힌다 (회차당 4개, 모두 8개).
+// 하모니 호의 기록 조각: 2·3회차에 행성마다 처음 스캔으로 광물을 찾으면 조각 하나가 함께 잡힌다 (회차당 4개, 모두 8개). 행성과 상관없이 찾은 순서대로 1→8.
 // 정사: 하모니 호는 이 성계에서 연료를 반쯤 모았지만 엔진이 망가져 지구까지는 못 가고, 떠나기 전에 광물 지도를 그려 신호로 보낸 뒤
 //   남은 연료로 성계 바깥 미지의 행성까지 날아가 연료 0%로 비상 착륙했다. 조각은 이 순서대로 적는다 (1~4 연료·엔진, 5~7 지도·신호, 8 미지의 행성으로).
 // 2회차 조각은 '먼저 온 탐사선이 있었다', 3회차 조각은 '그들이 지도를 그려 신호로 보냈다'까지 알려 주고,
@@ -54,9 +54,10 @@ public partial class GameManager
         int run = state.Data.expedition;
         if (found <= 0 || run < 2 || planetIndex < 0 || planetIndex >= 4) return;
         if (HarmonyFoundThisRun(planetIndex)) return;   // 한 회차에 행성마다 하나
-        bool early = (state.Data.harmonyLogs & (1 << planetIndex)) == 0, late = (state.Data.harmonyLogs & (1 << (4 + planetIndex))) == 0;
-        // 앞 조각(2회차 몫)부터 찾는다: 2회차에 놓친 조각은 3회차에 먼저 나오고, 3회차 몫은 그 뒤(자유 탐사)에 이어서 나온다
-        int idx = early ? planetIndex : run >= 3 && late ? 4 + planetIndex : -1;
+        // 조각은 행성 번호가 아니라 찾은 순서대로 나온다: 아직 못 찾은 조각 가운데 가장 앞 번호 (2회차 1→4, 3회차 5→8).
+        //   어느 행성에서 먼저 스캔하든 이야기 순서(연료 → 엔진 → 지도 → 신호 → 미지의 행성)가 지켜진다.
+        //   2회차에는 앞 네 조각까지만, 3회차부터는 놓친 앞 조각을 먼저 채운 뒤 뒤 조각. 세이브 비트는 예전처럼 '조각 번호'라 옛 세이브와 맞는다
+        int idx = NextHarmonyLog(run);
         if (idx < 0) return;
         state.Data.harmonyLogs |= 1 << idx;
         state.Data.harmonyRunMask |= 1 << planetIndex;
@@ -69,6 +70,14 @@ public partial class GameManager
         NovaEnqueueAs(HarmonyLogSpeaker, HarmonyLogLines[idx]);
         NovaEnqueue(HarmonyNovaLines[idx]);
         HbAchievements.Report(AchHarmony, n);
+    }
+
+    // 이번 회차에 나올 다음 조각 번호 (없으면 -1)
+    int NextHarmonyLog(int run)
+    {
+        int limit = run >= 3 ? HarmonyLogCount : run == 2 ? 4 : 0;
+        for (int i = 0; i < limit; i++) if ((state.Data.harmonyLogs & (1 << i)) == 0) return i;
+        return -1;
     }
 
     // 한 회차에 행성마다 하나. 회차가 바뀌면 CompleteExpedition이 새 세이브를 만들며 비운다

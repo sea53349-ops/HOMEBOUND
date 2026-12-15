@@ -13,12 +13,18 @@ namespace HbUiKit
         public string title;
         /// <summary>효과 설명. 여러 줄이어도 됩니다.</summary>
         public string body;
+        /// <summary>카드 위쪽 그림 (StreamingAssets 기준 경로). 비우면 HbChoice.ResolveArt 로 찾고, 파일이 없으면 accent 색 그라데이션.</summary>
+        public string art;
+        /// <summary>카드 색 (그림이 없을 때의 그라데이션, 고른 카드의 테두리). a 가 0이면 테마 강조색.</summary>
+        public Color accent;
 
         public HbChoiceCard(string title, string body, string tag = null)
         {
             this.title = title;
             this.body = body;
             this.tag = tag;
+            art = null;
+            accent = default(Color);
         }
     }
 
@@ -36,19 +42,37 @@ namespace HbUiKit
         /// <summary>true 면 열려 있는 동안 Time.timeScale 을 0으로 둡니다.</summary>
         public static bool FreezeTime = true;
 
+        /// <summary>카드 그림·색을 게임 쪽에서 정해 주는 곳 (heading, 카드). 그림 경로를 돌려주고, accent 를 바꿔도 됩니다.</summary>
+        public delegate string ArtResolver(string heading, ref HbChoiceCard card);
+        public static ArtResolver ResolveArt;
+
         public static bool IsVisible { get { return visible; } }
         public static int Selected { get { return selected; } }
         public static int Count { get { return cards.Count; } }
 
-        const float CardW = 400f, CardH = 400f, Gap = 28f;
+        // 카드: 위쪽 그림(ArtH, 그림 4:3을 가운데 잘라 씀) + 꼬리표·제목 + 본문(340×230, 24px로 7줄). 그림을 넣으며 높이 400→556
+        const float CardW = 400f, ArtH = 186f, ArtInset = 8f, BodyY = ArtInset + ArtH + 114f, BodyH = 230f, CardH0 = BodyY + BodyH + 18f, Gap = 28f, MaxExtraH = 132f;
+        // 지금 카드 높이: 본문이 7줄을 넘는 카드가 있으면 모든 카드를 함께 늘린다 (회차 보상의 연구 카드는 지금·받으면 두 줄이 길다)
+        static float CardH = CardH0;
+        const float HoverTime = 0.12f, HoverScale = 1.04f, PressScale = 0.95f;
+        // 블록 위아래 폭 (카드 가운데 기준): 위로 안내·제목, 아래로 조작 안내
+        const float AboveCard = 132f, BelowCard = 80f;
+        // 아래쪽에 비워 둘 자리 (노바 말풍선: 화면 아래에서 약 260px)
+        const float ReserveBottom = 270f, TopMargin = 24f;
 
         sealed class Card
         {
             public RectTransform rt;
             public HbPanel panel;
             public Text title;
+            public RawImage art;
+            public Image artShade;
+            public Color accent;
             public float sel;
         }
+
+        static RectTransform block;
+        static Vector2Int fitScreen;
 
         static Canvas canvas;
         static CanvasGroup group;
@@ -83,39 +107,108 @@ namespace HbUiKit
             var dim = HbUI.Img("dim", root, HbSprites.White, new Color(0f, 0.01f, 0.03f, 0.78f));
             HbUI.Fill(dim.rectTransform);
 
-            var cap = HbUI.Label("caption", root, caption ?? "", HbTheme.SizeBody, HbTheme.Gold, TextAnchor.MiddleCenter, true);
-            HbUI.Place(cap.rectTransform, HbUI.MC, HbUI.MC, new Vector2(0f, CardH * 0.5f + 108f), new Vector2(1200f, 30f));
-            var head = HbUI.Label("heading", root, heading ?? "", 44, HbTheme.Text, TextAnchor.MiddleCenter, true);
-            HbUI.Place(head.rectTransform, HbUI.MC, HbUI.MC, new Vector2(0f, CardH * 0.5f + 62f), new Vector2(1400f, 56f));
+            CardH = CardH0;
+            float extraH = 0f;
+            var bodies = new List<Text>();
+            // 카드·안내 묶음: 화면 세로가 짧으면(21:9 등) 묶음 전체를 줄여 아래 노바 말풍선 자리를 비운다 (FitBlock)
+            block = HbUI.Rect("block", root);
+            HbUI.Place(block, HbUI.MC, HbUI.MC, Vector2.zero, new Vector2(10f, 10f));
+
+            // 위쪽 안내 한 줄: 길면 두 줄로 접는다 (예전에는 1200px 한 줄이라 긴 첫 안내가 넘쳤다)
+            var cap = HbUI.Label("caption", block, caption ?? "", HbTheme.SizeBody, HbTheme.Gold, TextAnchor.LowerCenter, true);
+            cap.horizontalOverflow = HorizontalWrapMode.Wrap;
+            cap.verticalOverflow = VerticalWrapMode.Overflow;
+            HbUI.Place(cap.rectTransform, HbUI.MC, HbUI.BC, new Vector2(0f, CardH * 0.5f + 96f), new Vector2(1320f, 32f));
+            var head = HbUI.Label("heading", block, heading ?? "", 44, HbTheme.Text, TextAnchor.MiddleCenter, true);
+            HbUI.Place(head.rectTransform, HbUI.MC, HbUI.MC, new Vector2(0f, CardH * 0.5f + 58f), new Vector2(1400f, 56f));
 
             int n = items.Length;
             float totalW = n * CardW + (n - 1) * Gap;
             for (int i = 0; i < n; i++)
             {
+                HbChoiceCard item = items[i];
+                string artPath = item.art;
+                if (ResolveArt != null)
+                {
+                    try { string p = ResolveArt(heading, ref item); if (string.IsNullOrEmpty(artPath)) artPath = p; }
+                    catch (Exception e) { Debug.LogException(e); }
+                }
                 var c = new Card();
-                c.panel = HbUI.Panel("card" + i, root, true, true);
+                c.accent = item.accent.a > 0.01f ? item.accent : HbTheme.Accent;
+                c.panel = HbUI.Panel("card" + i, block, true, true);
                 c.rt = c.panel.rt;
                 HbUI.Place(c.rt, HbUI.MC, HbUI.MC, new Vector2(-totalW * 0.5f + CardW * 0.5f + i * (CardW + Gap), -10f), new Vector2(CardW, CardH));
 
-                var key = HbUI.Label("num", c.rt, (i + 1).ToString(), HbTheme.SizeSmall, HbTheme.TextMuted, TextAnchor.MiddleRight, true);
-                HbUI.Place(key.rectTransform, HbUI.TR, HbUI.TR, new Vector2(-28f, -24f), new Vector2(60f, 24f));
-                var tag = HbUI.Label("tag", c.rt, items[i].tag ?? "", HbTheme.SizeSmall, HbTheme.Gold, TextAnchor.MiddleLeft, true);
-                HbUI.Place(tag.rectTransform, HbUI.TL, HbUI.TL, new Vector2(30f, -24f), new Vector2(CardW - 110f, 24f));
-                c.title = HbUI.Label("title", c.rt, items[i].title ?? "", 34, HbTheme.Text, TextAnchor.MiddleLeft, true);
-                HbUI.Place(c.title.rectTransform, HbUI.TL, HbUI.TL, new Vector2(30f, -62f), new Vector2(CardW - 60f, 44f));
+                // 위쪽 그림 칸: 그림이 있으면 칸을 꽉 채워(가운데 잘라) 넣고, 없으면 카드 색 그라데이션
+                c.art = new GameObject("art", typeof(RectTransform), typeof(RawImage)).GetComponent<RawImage>();
+                c.art.transform.SetParent(c.rt, false);
+                c.art.raycastTarget = false;
+                HbUI.Place(c.art.rectTransform, HbUI.TC, HbUI.TC, new Vector2(0f, -ArtInset), new Vector2(CardW - 2f * ArtInset, ArtH));
+                Texture2D tex = LoadArt(artPath);
+                if (tex != null)
+                {
+                    c.art.texture = tex;
+                    c.art.color = Color.white;
+                    c.art.uvRect = CoverUv(tex, CardW - 2f * ArtInset, ArtH);
+                }
+                else
+                {
+                    var g = HbSprites.GradV;
+                    c.art.texture = g != null ? g.texture : null;
+                    c.art.color = HbUI.A(c.accent, 0.55f);
+                }
+                // 그림 아래쪽을 카드 바탕색으로 눌러 글자 칸과 자연스럽게 잇는다
+                c.artShade = HbUI.Img("artShade", c.rt, HbSprites.GradV, HbUI.A(HbTheme.PanelFill, 0.9f));
+                HbUI.Place(c.artShade.rectTransform, HbUI.TC, HbUI.TC, new Vector2(0f, -ArtInset - ArtH * 0.55f), new Vector2(CardW - 2f * ArtInset, ArtH * 0.45f));
+
+                var key = HbUI.Label("num", c.rt, (i + 1).ToString(), HbTheme.SizeSmall, HbTheme.Text, TextAnchor.MiddleRight, true);
+                HbUI.Place(key.rectTransform, HbUI.TR, HbUI.TR, new Vector2(-24f, -18f), new Vector2(60f, 28f));
+                var tag = HbUI.Label("tag", c.rt, item.tag ?? "", HbTheme.SizeSmall, HbTheme.Gold, TextAnchor.MiddleLeft, true);
+                HbUI.Place(tag.rectTransform, HbUI.TL, HbUI.TL, new Vector2(30f, -(ArtInset + ArtH + 6f)), new Vector2(CardW - 60f, 28f));
+                c.title = HbUI.Label("title", c.rt, item.title ?? "", 34, HbTheme.Text, TextAnchor.MiddleLeft, true);
+                HbUI.Place(c.title.rectTransform, HbUI.TL, HbUI.TL, new Vector2(30f, -(ArtInset + ArtH + 34f)), new Vector2(CardW - 60f, 44f));
                 var rule = HbUI.Img("rule", c.rt, HbSprites.White, HbUI.A(HbTheme.Line, 0.6f));
-                HbUI.Place(rule.rectTransform, HbUI.TL, HbUI.TL, new Vector2(30f, -118f), new Vector2(CardW - 60f, 2f));
-                var body = HbUI.Label("body", c.rt, items[i].body ?? "", HbTheme.SizeBody, HbTheme.TextDim, TextAnchor.UpperLeft);
+                HbUI.Place(rule.rectTransform, HbUI.TL, HbUI.TL, new Vector2(30f, -(BodyY - 14f)), new Vector2(CardW - 60f, 2f));
+                var body = HbUI.Label("body", c.rt, item.body ?? "", HbTheme.SizeBody, HbTheme.TextDim, TextAnchor.UpperLeft);
                 body.horizontalOverflow = HorizontalWrapMode.Wrap;
                 body.verticalOverflow = VerticalWrapMode.Overflow;
                 body.lineSpacing = 1.25f;
-                HbUI.Place(body.rectTransform, HbUI.TL, HbUI.TL, new Vector2(30f, -138f), new Vector2(CardW - 60f, CardH - 170f));
+                HbUI.Place(body.rectTransform, HbUI.TL, HbUI.TL, new Vector2(30f, -BodyY), new Vector2(CardW - 60f, BodyH));
+                // 7줄을 넘는 본문: 카드를 아래로 늘린다(최대 MaxExtraH). 그래도 넘치면 한 단계 작은 글자까지 줄인다
+                float over = body.preferredHeight - BodyH;
+                if (over > 2f)
+                {
+                    extraH = Mathf.Max(extraH, Mathf.Min(MaxExtraH, Mathf.Ceil(over)));
+                    if (over > MaxExtraH)
+                    {
+                        body.verticalOverflow = VerticalWrapMode.Truncate;
+                        body.resizeTextForBestFit = true;
+                        body.resizeTextMinSize = HbTheme.SizeSmall;
+                        body.resizeTextMaxSize = HbTheme.SizeBody;
+                        Debug.LogWarning("[HbChoice] 카드 본문이 너무 깁니다: " + item.title);
+                    }
+                }
+                bodies.Add(body);
                 cards.Add(c);
             }
 
+            if (extraH > 0f)
+            {
+                CardH = CardH0 + extraH;
+                for (int i = 0; i < cards.Count; i++)
+                {
+                    cards[i].rt.sizeDelta = new Vector2(CardW, CardH);
+                    bodies[i].rectTransform.sizeDelta = new Vector2(CardW - 60f, BodyH + extraH);
+                }
+                cap.rectTransform.anchoredPosition = new Vector2(0f, CardH * 0.5f + 96f);
+                head.rectTransform.anchoredPosition = new Vector2(0f, CardH * 0.5f + 58f);
+            }
+
             float x = -150f;
-            x = Hint(root, "←→", HintSelect, x) + 30f;
-            Hint(root, "Enter", HintConfirm, x);
+            x = Hint(block, "←→", HintSelect, x) + 30f;
+            Hint(block, "Enter", HintConfirm, x);
+            fitScreen = new Vector2Int(-1, -1);
+            FitBlock();
 
             cards[selected].sel = 1f;
             for (int i = 0; i < cards.Count; i++) Apply(cards[i]);
@@ -126,10 +219,65 @@ namespace HbUiKit
             HbRuntime.AddTicker(Tick);
         }
 
+        static readonly Dictionary<string, Texture2D> artCache = new Dictionary<string, Texture2D>();
+
+        // 카드 그림을 StreamingAssets 에서 한 번 읽어 둔다. 파일이 아직 없으면 캐시하지 않아, 나중에 생긴 파일을 다음 번에 쓴다
+        static Texture2D LoadArt(string relativePath)
+        {
+            if (string.IsNullOrEmpty(relativePath)) return null;
+            Texture2D tex;
+            if (artCache.TryGetValue(relativePath, out tex) && tex != null) return tex;
+            try
+            {
+                string path = System.IO.Path.Combine(Application.streamingAssetsPath, relativePath);
+                if (!System.IO.File.Exists(path)) return null;
+                tex = new Texture2D(2, 2, TextureFormat.RGBA32, true);
+                if (!tex.LoadImage(System.IO.File.ReadAllBytes(path), false)) { UnityEngine.Object.Destroy(tex); return null; }
+                tex.wrapMode = TextureWrapMode.Clamp;
+                tex.filterMode = FilterMode.Trilinear;
+                tex.name = System.IO.Path.GetFileNameWithoutExtension(relativePath);
+                artCache[relativePath] = tex;
+                return tex;
+            }
+            catch (Exception e) { Debug.LogWarning("[HbChoice] 카드 그림을 읽지 못했습니다: " + relativePath + " " + e.Message); return null; }
+        }
+
+        // 칸을 꽉 채우도록 가운데를 잘라 쓰는 uv (그림 비율이 칸과 달라도 늘어나지 않게)
+        static Rect CoverUv(Texture tex, float w, float h)
+        {
+            float ta = (float)tex.width / Mathf.Max(1, tex.height), ba = w / h;
+            if (ta > ba) { float u = ba / ta; return new Rect((1f - u) * 0.5f, 0f, u, 1f); }
+            float v = ta / ba;
+            return new Rect(0f, (1f - v) * 0.5f, 1f, v);
+        }
+
+        // 묶음 크기·자리: 위 여백 TopMargin, 아래로 노바 말풍선 자리(ReserveBottom)를 비우고 그 사이 가운데에 둔다. 모자라면 줄인다
+        static void FitBlock()
+        {
+            if (block == null || canvas == null) return;
+            var size = new Vector2Int(Screen.width, Screen.height);
+            if (size == fitScreen) return;
+            fitScreen = size;
+            Vector2 refRes = HbTheme.ReferenceResolution;
+            float m = HbTheme.CanvasMatch;
+            float scale = Mathf.Pow(Screen.width / refRes.x, 1f - m) * Mathf.Pow(Screen.height / refRes.y, m);
+            float canvasH = Screen.height / Mathf.Max(0.01f, scale);
+            float canvasW = Screen.width / Mathf.Max(0.01f, scale);
+            float total = CardH + AboveCard + BelowCard;
+            float avail = canvasH - TopMargin - ReserveBottom;
+            int n = Mathf.Max(1, cards.Count);
+            float wide = n * CardW + (n - 1) * Gap + 80f;
+            float s = Mathf.Min(1f, avail / total, canvasW / wide);
+            float topY = TopMargin + Mathf.Max(0f, (avail - total * s) * 0.5f);
+            float centerFromTop = topY + s * (CardH * 0.5f + AboveCard);
+            block.localScale = new Vector3(s, s, 1f);
+            block.anchoredPosition = new Vector2(0f, canvasH * 0.5f - centerFromTop + s * 10f);
+        }
+
         static float Hint(Transform parent, string key, string label, float x)
         {
             float kw;
-            float y = -CardH * 0.5f - 58f;
+            float y = -CardH * 0.5f - 52f;
             var k = HbUI.KeyCap(parent, key, 30f, out kw);
             HbUI.Place(k, HbUI.MC, HbUI.ML, new Vector2(x, y), new Vector2(kw, 30f));
             x += kw + 10f;
@@ -152,6 +300,17 @@ namespace HbUiKit
             if (!visible) return;
             HbTheme.Sfx(HbSfx.Confirm);
             int pick = selected;
+            // 누른 카드가 살짝 눌렸다 돌아오며 사라진다
+            if (pick >= 0 && pick < cards.Count)
+            {
+                Card pc = cards[pick];
+                HbTween.Run(0.18f, k =>
+                {
+                    if (pc.rt == null) return;
+                    float press = k < 0.4f ? Mathf.Lerp(1f, PressScale, k / 0.4f) : Mathf.Lerp(PressScale, 1f, (k - 0.4f) / 0.6f);
+                    pc.rt.localScale = Vector3.one * press * HoverScale;
+                }, null, HbEase.OutQuad, 0f, pc);
+            }
             Action<int> cb = onChosen;
             Hide();
             if (cb != null) cb(pick);
@@ -172,6 +331,7 @@ namespace HbUiKit
         static void Tick(float dt)
         {
             if (canvas == null || !visible) return;
+            FitBlock();   // 창 크기가 바뀌면 다시 맞춘다
 #if ENABLE_LEGACY_INPUT_MANAGER
             if (Time.frameCount != showFrame && !HbPause.IsVisible && !HbSettings.IsVisible)
             {
@@ -194,7 +354,8 @@ namespace HbUiKit
                 }
             }
 #endif
-            float lerp = 1f - Mathf.Exp(-dt * 14f);
+            // 올리기·고르기 반응은 약 0.12초 (HoverTime)
+            float lerp = 1f - Mathf.Exp(-dt * (3f / HoverTime));
             for (int i = 0; i < cards.Count; i++)
             {
                 Card c = cards[i];
@@ -208,17 +369,22 @@ namespace HbUiKit
 
         static void Apply(Card c)
         {
+            // 고른(마우스를 올린) 카드: 테두리·빛이 카드 색으로, 바탕이 그 색 쪽으로 조금 밝아지고, 살짝 커진다
             float s = c.sel;
-            c.panel.fill.color = Color.Lerp(HbTheme.PanelFill, HbTheme.PanelFillActive, s);
-            c.panel.line.color = Color.Lerp(HbUI.A(HbTheme.Line, HbTheme.LineAlpha), HbTheme.Accent, s);
-            if (c.panel.glow != null) c.panel.glow.color = HbUI.A(HbTheme.Accent, 0.5f * s);
+            Color activeFill = Color.Lerp(HbTheme.PanelFill, c.accent, 0.16f);
+            activeFill.a = HbTheme.PanelFillActive.a;
+            c.panel.fill.color = Color.Lerp(HbTheme.PanelFill, activeFill, s);
+            c.panel.line.color = Color.Lerp(HbUI.A(HbTheme.Line, HbTheme.LineAlpha), c.accent, s);
+            if (c.panel.glow != null) c.panel.glow.color = HbUI.A(c.accent, 0.5f * s);
             c.title.color = Color.Lerp(HbTheme.Text, HbTheme.Gold, s);
-            c.rt.localScale = Vector3.one * (1f + 0.04f * s);
+            if (c.art != null && c.art.texture != null && c.art.color.a > 0.99f)
+                c.art.color = Color.Lerp(new Color(0.78f, 0.80f, 0.86f, 1f), Color.white, s);   // 그림: 고르지 않은 카드는 조금 어둡게
+            c.rt.localScale = Vector3.one * (1f + (HoverScale - 1f) * s);
         }
 
         internal static void ResetStatics()
         {
-            canvas = null; group = null;
+            canvas = null; group = null; block = null;
             cards.Clear();
             onChosen = null;
             selected = 0; visible = false; froze = false; savedScale = 1f; showFrame = -1;

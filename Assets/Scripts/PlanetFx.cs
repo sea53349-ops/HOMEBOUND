@@ -44,7 +44,7 @@ public partial class GameManager
     LineRenderer meteorLine;
     float rockDustAcc, meteorTimer;
     static readonly Vector3 RockWind = new Vector3(0.83f, 0f, -0.55f);   // 먼지 바람 방향 (수평)
-    public static Vector2 MeteorInterval = new Vector2(5f, 12f);         // 먼 유성 간격(초)
+    public static Vector2 MeteorInterval = new Vector2(20f, 45f);        // 먼 유성 간격(초). 잦으면 재해(유성우)와 헷갈린다
 
     // ---------- 만들기 / 지우기 ----------
 
@@ -69,7 +69,7 @@ public partial class GameManager
         {
             case 0:
                 SpawnRockDust();
-                meteorTimer = Random.Range(1.5f, 4f);   // 첫 유성은 착륙 직후 금방 (첫인상)
+                meteorTimer = Random.Range(4f, 8f);   // 첫 유성은 착륙 뒤 조금 있다가 (첫인상)
                 break;
             case 1: SpawnAurora(); break;
             case 2:
@@ -97,7 +97,8 @@ public partial class GameManager
         {
             case 0:
                 UpdateRockDust(pp, dt);
-                meteorTimer -= dt;
+                // 재해 경고·진행 중에는 평소 유성을 멈춘다 (재해 단계는 읽기만 한다)
+                if (hazardPhase == HazardPhase.Idle) meteorTimer -= dt;
                 if (meteorTimer <= 0f)
                 {
                     meteorTimer = Random.Range(MeteorInterval.x, MeteorInterval.y);
@@ -209,7 +210,7 @@ public partial class GameManager
             velocity = RockWind * Random.Range(7f, 13f) + Vector3.up * Random.Range(-0.2f, 0.3f),
             startSize = Random.Range(9f, 22f),
             startLifetime = Mathf.Max(1.5f, life),
-            startColor = new Color(0.62f, 0.66f, 0.74f, Random.Range(0.1f, 0.2f)),
+            startColor = new Color(0.62f, 0.66f, 0.74f, Random.Range(0.2f, 0.35f)),   // 예전 0.1~0.2는 화면에서 거의 안 보였다 (50m 안은 비워 광물은 가리지 않는다)
         };
         rockDust.Emit(ep, 1);
     }
@@ -417,6 +418,26 @@ public partial class GameManager
         int flickers = Random.Range(4, 7);
         float stepT = 0.5f / flickers;
         Color baseCol = new Color(0.78f, 0.7f, 1f);
+        // 흔들림·번쩍임을 끈 설정(HbShakeMul 0)이면 깜빡이지 않는다: 한 번 그리고 0.7초에 걸쳐 서서히 사라진다 (광과민 배려)
+        if (HbShakeOff || HbShakeMul <= 0.001f)
+        {
+            ShapeBolt(lines[0], start, end, 18, toGround ? 26f : 34f);
+            for (int b = 1; b < lines.Count; b++)
+            {
+                Vector3 from = lines[0].GetPosition(Random.Range(4, 13));
+                ShapeBolt(lines[b], from, from + (end - start).normalized * Random.Range(40f, 110f) + side * Random.Range(-90f, 90f), 9, 14f);
+            }
+            SkyFlashKick(0.1f);
+            for (float t = 0f; t < 0.7f; t += Time.deltaTime)
+            {
+                if (holder == null) yield break;
+                float a0 = 0.6f * (1f - t / 0.7f);
+                foreach (var l in lines) { l.startColor = l.endColor = new Color(baseCol.r, baseCol.g, baseCol.b, a0); l.enabled = true; }
+                yield return null;
+            }
+            if (holder != null) Destroy(holder);
+            yield break;
+        }
         for (int f = 0; f < flickers; f++)
         {
             if (holder == null) yield break;
@@ -431,7 +452,7 @@ public partial class GameManager
             }
             float a = bright ? 1f : 0.45f;
             foreach (var l in lines) { l.startColor = l.endColor = new Color(baseCol.r, baseCol.g, baseCol.b, a); l.enabled = true; }
-            SkyFlashKick(bright ? 0.5f : 0.2f);
+            SkyFlashKick(bright ? 0.32f : 0.12f);   // 세기를 낮췄다 (예전 0.5/0.2: 화면 전체가 너무 번쩍였다)
             float hold = stepT * Random.Range(0.4f, 0.8f);
             yield return new WaitForSeconds(hold);
             if (holder == null) yield break;
@@ -494,7 +515,8 @@ public partial class GameManager
     void UpdateSkyFlash(float dt)
     {
         if (skyFlash == null) return;
-        skyFlashLevel = Mathf.MoveTowards(skyFlashLevel, 0f, dt * 2.2f);
+        // 번쩍임을 끈 설정이면 천천히 가라앉는다 (깜빡임 없이 한 번)
+        skyFlashLevel = Mathf.MoveTowards(skyFlashLevel, 0f, dt * (HbShakeOff || HbShakeMul <= 0.001f ? 0.4f : 2.2f));
         skyFlash.intensity = skyFlashLevel;
         skyFlash.enabled = skyFlashLevel > 0.001f;
     }

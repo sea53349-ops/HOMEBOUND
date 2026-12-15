@@ -147,6 +147,31 @@ namespace HbUiKit
             HbRuntime.AddTicker(Tick);
         }
 
+        static Canvas overlayCanvas;
+        static int overlayOrder;
+
+        /// <summary>
+        /// 알림·대사 층을 다른 화면(강화 창, 고르기 카드 등) 위로 올립니다. order 가 0 이면 HUD 캔버스 순서로 돌아갑니다.
+        /// 전체 화면 창이 떠 있는 동안 알림과 노바 대사가 창 뒤에 가려 읽히지 않던 것을 막습니다.
+        /// </summary>
+        public static void SetOverlayOnTop(int order)
+        {
+            if (!IsBuilt) return;
+            if (order == overlayOrder && (overlayCanvas != null) == (order != 0)) return;
+            overlayOrder = order;
+            if (overlayCanvas == null)
+            {
+                if (order == 0) return;
+                overlayCanvas = overlay.gameObject.AddComponent<Canvas>();
+            }
+            overlayCanvas.overrideSorting = order != 0;
+            overlayCanvas.sortingOrder = order;
+            HbDialogue.SetSolid(order != 0);   // 다른 창 위에서는 말풍선 바탕을 불투명하게 (밑의 글자가 비쳐 섞이지 않게)
+        }
+
+        /// <summary>알림·대사 층이 다른 창 위로 올라가 있는가 (SetOverlayOnTop). 알림 카드는 이때 바탕을 불투명하게 그립니다.</summary>
+        public static bool OverlayRaised { get { return overlayCanvas != null && overlayCanvas.overrideSorting; } }
+
         /// <summary>HUD 전체를 보이거나 숨깁니다. (알림과 대사는 남습니다)</summary>
         public static void SetVisible(bool visible, float duration = 0.25f)
         {
@@ -171,7 +196,8 @@ namespace HbUiKit
 
         // ══ 목표 (왼쪽 위) ════════════════════════════════════
 
-        const float ObjW = 440f, RowH = 46f, ObjHead = 82f;
+        const float ObjW = 440f, ObjMaxW = 600f, RowH = 50f, ObjHead = 82f;
+        static float objW = ObjW;   // 지금 목표 패널 폭 (이름과 값이 길면 넓힌다, FitObjective)
 
         sealed class GoalRow
         {
@@ -208,13 +234,13 @@ namespace HbUiKit
                 int idx = rows.Count;
                 var r = new GoalRow();
                 r.rt = HbUI.Rect("goal" + idx, objPanel.rt);
-                HbUI.Place(r.rt, HbUI.TL, HbUI.TL, new Vector2(P, -ObjHead - idx * RowH), new Vector2(ObjW - 2f * P, RowH - 8f));
+                HbUI.Place(r.rt, HbUI.TL, HbUI.TL, new Vector2(P, -ObjHead - idx * RowH), new Vector2(objW - 2f * P, RowH - 8f));
                 r.icon = HbUI.Img("icon", r.rt, HbSprites.IconDiamond, HbTheme.TextDim);
-                HbUI.Place(r.icon.rectTransform, HbUI.TL, HbUI.MC, new Vector2(11f, -14f), new Vector2(22f, 22f));
-                r.label = HbUI.Label("label", r.rt, "", HbTheme.Px(20), HbTheme.Text);
-                HbUI.Place(r.label.rectTransform, HbUI.TL, HbUI.TL, new Vector2(32f, 0f), new Vector2(220f, 28f));
-                r.value = HbUI.Label("value", r.rt, "", HbTheme.Px(20), HbTheme.Text, TextAnchor.MiddleRight, true);
-                HbUI.Place(r.value.rectTransform, HbUI.TR, HbUI.TR, Vector2.zero, new Vector2(200f, 28f));
+                HbUI.Place(r.icon.rectTransform, HbUI.TL, HbUI.MC, new Vector2(11f, -16f), new Vector2(22f, 22f));
+                r.label = HbUI.Label("label", r.rt, "", HbTheme.SizeBody, HbTheme.Text);
+                HbUI.Place(r.label.rectTransform, HbUI.TL, HbUI.TL, new Vector2(32f, 0f), new Vector2(220f, 32f));
+                r.value = HbUI.Label("value", r.rt, "", HbTheme.SizeBody, HbTheme.Text, TextAnchor.MiddleRight, true);
+                HbUI.Place(r.value.rectTransform, HbUI.TR, HbUI.TR, Vector2.zero, new Vector2(200f, 32f));
                 r.bar = HbUI.Bar("bar", r.rt, HbTheme.Accent, false);
                 var b = r.bar.rt;
                 b.anchorMin = new Vector2(0f, 0f); b.anchorMax = new Vector2(1f, 0f); b.pivot = new Vector2(0.5f, 0f);
@@ -286,7 +312,43 @@ namespace HbUiKit
             if (n != objRowCount)
             {
                 objRowCount = n;
-                objPanel.rt.sizeDelta = new Vector2(ObjW, ObjHead + n * RowH + 8f);
+                objPanel.rt.sizeDelta = new Vector2(objW, ObjHead + n * RowH + 8f);
+            }
+            FitObjective(n);
+        }
+
+        // 목표 줄의 이름(왼쪽)과 값(오른쪽)이 겹치지 않게: 값은 글 폭만큼, 이름은 남은 폭을 쓴다.
+        // 둘을 합친 폭이 패널보다 길면 패널을 ObjMaxW까지 넓히고, 그래도 넘치면 이름 글자를 한 단계(SizeSmall)까지만 줄인다
+        static void FitObjective(int n)
+        {
+            const float iconW = 32f, gap = 16f;
+            float need = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                GoalRow r = rows[i];
+                need = Mathf.Max(need, iconW + Mathf.Ceil(r.label.preferredWidth) + gap + Mathf.Ceil(r.value.preferredWidth));
+            }
+            float titleNeed = objTitle != null ? Mathf.Ceil(objTitle.preferredWidth) : 0f;
+            float w = Mathf.Clamp(Mathf.Max(need, titleNeed) + 2f * P, ObjW, ObjMaxW);
+            if (!Mathf.Approximately(w, objW))
+            {
+                objW = w;
+                objPanel.rt.sizeDelta = new Vector2(objW, objPanel.rt.sizeDelta.y);
+                objTitle.rectTransform.sizeDelta = new Vector2(objW - 2f * P, objTitle.rectTransform.sizeDelta.y);
+            }
+            float rowW = objW - 2f * P;
+            for (int i = 0; i < n; i++)
+            {
+                GoalRow r = rows[i];
+                r.rt.sizeDelta = new Vector2(rowW, r.rt.sizeDelta.y);
+                float vw = Mathf.Min(Mathf.Ceil(r.value.preferredWidth) + 2f, rowW * 0.5f);
+                r.value.rectTransform.sizeDelta = new Vector2(vw, r.value.rectTransform.sizeDelta.y);
+                float lw = rowW - iconW - gap - vw;
+                r.label.rectTransform.sizeDelta = new Vector2(lw, r.label.rectTransform.sizeDelta.y);
+                r.label.resizeTextForBestFit = false;
+                bool tight = r.label.preferredWidth > lw;
+                r.label.resizeTextForBestFit = tight;
+                if (tight) { r.label.resizeTextMinSize = HbTheme.SizeSmall; r.label.resizeTextMaxSize = HbTheme.SizeBody; }
             }
         }
 
@@ -415,7 +477,7 @@ namespace HbUiKit
                 HbUI.Place(c.shape.rectTransform, HbUI.ML, HbUI.MC, new Vector2(40f, -14f), i == 3 ? new Vector2(11f, 11f) : new Vector2(15f, 15f));
                 if (i == 2) c.shape.rectTransform.localEulerAngles = new Vector3(0f, 0f, 90f);
                 c.shape.enabled = oreShapes;
-                c.count = HbUI.Label("count", c.rt, "0", HbTheme.Px(22), HbTheme.Text, TextAnchor.MiddleLeft, true);
+                c.count = HbUI.Label("count", c.rt, "0", HbTheme.SizeBody, HbTheme.Text, TextAnchor.MiddleLeft, true);
                 HbUI.Place(c.count.rectTransform, HbUI.ML, HbUI.ML, new Vector2(54f, 0f), new Vector2(ChipW - 56f, 30f));
                 chips[i] = c;
             }
@@ -661,8 +723,10 @@ namespace HbUiKit
                 if (!unlocked && !hintShown && !string.IsNullOrEmpty(planets[i].lockHint))
                 {
                     hintShown = true;
-                    var hint = HbUI.Label("hint", node, planets[i].lockHint, HbTheme.SizeTiny, HbTheme.TextDim, TextAnchor.MiddleCenter);
-                    HbUI.Place(hint.rectTransform, HbUI.TC, HbUI.BC, new Vector2(0f, 12f), new Vector2(260f, 20f));
+                    // 밝은 땅 위에서도 읽히게 한 단계 큰 글자 + 그림자 (예전 18px 흐린 글자는 바닥색에 묻혔다)
+                    var hint = HbUI.Label("hint", node, planets[i].lockHint, HbTheme.SizeSmall, HbTheme.TextDim, TextAnchor.MiddleCenter);
+                    hint.horizontalOverflow = HorizontalWrapMode.Overflow;
+                    HbUI.Place(hint.rectTransform, HbUI.TC, HbUI.BC, new Vector2(0f, 4f), new Vector2(320f, 26f));
                 }
             }
         }
@@ -709,7 +773,7 @@ namespace HbUiKit
             for (int i = 0; i < hints.Length; i++)
             {
                 keys[i] = HbUI.KeyCap(promptRt, hints[i].key, keyH, out keyW[i]);
-                labels[i] = HbUI.Label("label", promptRt, hints[i].label, HbTheme.Px(22), HbTheme.Text);
+                labels[i] = HbUI.Label("label", promptRt, hints[i].label, HbTheme.SizeBody, HbTheme.Text);
                 labelW[i] = Mathf.Ceil(labels[i].preferredWidth);
                 total += keyW[i] + gapKeyLabel + labelW[i];
                 if (i > 0) total += gapItems;
@@ -899,7 +963,7 @@ namespace HbUiKit
         static void ClearState()
         {
             rows.Clear();
-            objTitleStr = null; objRowCount = -1;
+            objTitleStr = null; objRowCount = -1; objW = ObjW;
             fuelVal = -1f; fuelPctShown = -1; fuelReady = false;
             cargoCur = -1; cargoMax = -1; cargoFull = false;
             navCache = null; navCurrent = int.MinValue;

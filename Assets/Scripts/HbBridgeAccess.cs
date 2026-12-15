@@ -65,6 +65,48 @@ public partial class GameManager
 
         HomeboundUiBridge.Create();
         HbMenusInit();   // 일시정지·설정·강화 창 (HbMenus.cs)
+        HbChoice.ResolveArt = HbChoiceArt;   // 갈림길 카드 그림·색 (아래)
+    }
+
+    // 갈림길 카드의 그림과 색. 그림: StreamingAssets/Art/UI/Cards/card_<갈림길>_<카드 번호>.png (없으면 갈림길 색 그라데이션)
+    //   갈림길 이름은 Balance 번호 순서: haul, dig, earn, hazard, scan. 카드 번호는 그 갈림길의 1·2·3번 카드 (무한 모드에서 두 장만 나와도 같은 번호)
+    static readonly string[] ForkArtKey = { "haul", "dig", "earn", "hazard", "scan" };
+    // 갈림길 구분은 테두리 색으로 (그림의 배경 조명만으로는 약한 카드가 있다): 나르는 청록, 캐는 주황, 버는 금, 재해 빨강, 스캔 하늘
+    static readonly Color[] ForkAccent =
+    {
+        new Color32(56, 226, 210, 255),   // 나르는: 청록
+        new Color32(255, 150, 60, 255),   // 캐는: 주황
+        new Color32(255, 200, 64, 255),   // 버는: 금
+        new Color32(255, 92, 76, 255),    // 재해: 빨강
+        new Color32(110, 190, 255, 255),  // 스캔: 하늘
+    };
+    static readonly Color RelicAccent = new Color32(176, 120, 255, 255);   // 유물: 보라
+    static readonly string[] RelicArtKey = { "foresight", "supply", "expansion" };   // Balance.RelicNames 순서
+    static readonly string[] ResearchArtKey = { "mining", "refining", "drilling", "cargo", "landing" };   // Balance.Perks 순서
+    static readonly Color ResearchAccent = new Color32(110, 120, 255, 255);   // 연구: 남보라 (유물 보라와 구분)
+    string HbChoiceArt(string heading, ref HbChoiceCard card)
+    {
+        // 회차 보상: 유물 카드는 relic_<이름>.png + 보라 테두리, 연구 카드는 research_<이름>.png + 남보라 테두리
+        string cardTitle = card.title;
+        int pk = System.Array.FindIndex(Balance.Perks, d => d.name == cardTitle);
+        if (pk >= 0 && card.tag == "연구")
+        {
+            card.accent = ResearchAccent;
+            return pk < ResearchArtKey.Length ? "Art/UI/Cards/research_" + ResearchArtKey[pk] + ".png" : null;
+        }
+        int r = System.Array.IndexOf(Balance.RelicNames, card.title);
+        if (r >= 0 && card.tag == "유물")
+        {
+            card.accent = RelicAccent;
+            return r < RelicArtKey.Length ? "Art/UI/Cards/relic_" + RelicArtKey[r] + ".png" : null;
+        }
+        int k = System.Array.IndexOf(ForkTitles, heading);
+        if (k < 0) return null;
+        card.accent = ForkAccent[k];
+        var all = ForkAllCards(k, System.Math.Max(2, state.Data.expedition));
+        for (int i = 0; i < all.Length; i++)
+            if (all[i].title == card.title) return "Art/UI/Cards/card_" + ForkArtKey[k] + "_" + (i + 1) + ".png";
+        return null;
     }
 
     static void HbOff(Component c)
@@ -213,6 +255,11 @@ public partial class GameManager
                                || HbSettings.IsVisible || HbPause.IsVisible || slotMode != SlotMode.None
                                || upPanelOpen || travelPanelOpen || hbBuildShown;
     internal bool HbBusyScene => traveling || endingFlight || openingPlaying;
+
+    // 알림·노바 대사 층(HbHud 덧층)을 올릴 그리기 순서. 0이면 HUD 순서 그대로.
+    //   강화 창(950) 위, 갈림길·오프라인 보상 카드 위. 일시정지·설정은 그대로 둔다(메뉴 위에 대사가 뜨지 않게)
+    internal int HbOverlayLift => hbBuildShown ? 960
+                                : (HbChoice.IsVisible || HbIdle.IsVisible) && !paused && !HbSettings.IsVisible ? HbTheme.MenuSortingOrder + 18 : 0;
 
     // 기지·탐사선 앞에서 상호작용 키가 지금 하는 일 (Tutorial.cs UpdateInteractPrompt가 정한다). 없으면 null.
     // 새 UI에서는 커서 옆 옛 안내 대신 키트의 아래 가운데 행동 안내로 띄운다 (HomeboundUiBridge.PushPrompts)

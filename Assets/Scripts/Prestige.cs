@@ -102,6 +102,7 @@ public partial class GameManager
     void EnsureExpeditionUI()
     {
         if (expeditionPanel != null) return;
+        if (UseNewUi) { EnsureExpeditionUIKit(); return; }   // 새 UI: 강화 창과 같은 홀로그램 화면 (아래). 예전 UI 코드는 그대로 둔다
         var canvas = uiCanvas.transform;
         expeditionPanel = MakeScreen(canvas, new Color(0.01f, 0.02f, 0.05f, 0.92f));
         // 연구 다섯 줄 + 기록 보관함 버튼이 들어가게 예전(700)보다 높다
@@ -137,6 +138,7 @@ public partial class GameManager
     void RefreshExpeditionUI()
     {
         var d = state.Data;
+        if (perkCost != null) { RefreshExpeditionUIKit(); return; }
         if (expMode == ExpMode.Browse)
         {
             expTitle.text = "<b>연구</b>";
@@ -162,6 +164,154 @@ public partial class GameManager
             // 곱 연구는 (1 + 레벨당 효과)^레벨, 덧셈 연구(긴 정박)는 레벨당 × 레벨 (Balance.PerkLine)
             perkLabels[k].text = "<b>" + p.name + "</b>  Lv " + lv + "   <size=15><color=#c8d4e0>" + Balance.PerkLine(k, lv) + "</color></size>"
                                + "\n<size=16>" + (maxed ? "<color=#9aa8b8>최대 레벨" : (can ? "<color=#9fe8ff>" : "<color=#ff7a6a>") + "항성 데이터 " + Balance.Format(Balance.PerkCost(k, lv))) + "</color></size>";
+        }
+    }
+
+    // ---------- 새 UI 연구 창 (강화 창과 같은 홀로그램 패널·카드, 글자 24px 이상) ----------
+    // 배치 (원본 캔버스 기준 세로 1080. 21:9 창에서는 세로가 약 940까지 줄어든다):
+    //   위쪽 660px 안에 제목 줄(보유 항성 데이터) · 안내 · 연구 다섯 줄 · 버튼 두 개를 두고,
+    //   아래쪽은 원본 노바 대화 상자(아래에서 138~254px) 자리로 비워 둔다. 예전 창은 860px 높이라 대화 상자가 마지막 줄을 덮었다
+    Text[] perkCost;      // 연구 줄 오른쪽 위: 비용
+    Text[] perkState;     // 연구 줄 오른쪽 아래: 연구 가능 / N 부족 / 최대
+    Text expHold;         // 제목 줄 오른쪽: 보유 항성 데이터 (이 창에서 가장 중요한 값)
+    const float ExpW = 1040f, ExpTop = 16f, ExpTitleH = 64f, ExpInfoH = 84f, ExpRowH = 72f, ExpBtnH = 60f, ExpGap = 8f, ExpPad = 24f;
+
+    void EnsureExpeditionUIKit()
+    {
+        expeditionPanel = new GameObject("ResearchScreen", typeof(RectTransform), typeof(Image));
+        expeditionPanel.transform.SetParent(uiCanvas.transform, false);
+        var dim = expeditionPanel.GetComponent<Image>();
+        dim.color = new Color(HbHolo.NavyDeep.r, HbHolo.NavyDeep.g, HbHolo.NavyDeep.b, 0.92f);
+        StretchFull(dim.rectTransform);
+        var hex = HbHolo.Child(expeditionPanel.transform, "Hex");
+        HbHolo.Tiled(hex, HbHolo.Hex(), new Color(HbHolo.Cyan.r, HbHolo.Cyan.g, HbHolo.Cyan.b, 0.03f));
+        StretchFull(hex.rectTransform);
+        var top = expeditionPanel.transform;
+
+        // 제목 줄: 왼쪽 "연구", 오른쪽 보유 항성 데이터(금색, 가장 크게)
+        float y = ExpTop;
+        var head = HbHolo.BuildPanel(top, "Header");
+        PlaceRect(head.rectTransform, new Vector2(0, -y), new Vector2(ExpW, ExpTitleH), new Vector2(0.5f, 1f));
+        expTitle = BText(head.transform, BF(36), TextAnchor.MiddleLeft, true);
+        var tr = expTitle.rectTransform;
+        tr.anchorMin = Vector2.zero; tr.anchorMax = new Vector2(0.6f, 1f);
+        tr.offsetMin = new Vector2(ExpPad, 0f); tr.offsetMax = Vector2.zero;
+        expHold = BText(head.transform, BF(30), TextAnchor.MiddleRight, true);
+        var hr = expHold.rectTransform;
+        hr.anchorMin = new Vector2(0.4f, 0f); hr.anchorMax = Vector2.one;
+        hr.offsetMin = Vector2.zero; hr.offsetMax = new Vector2(-ExpPad, 0f);
+        y += ExpTitleH + ExpGap;
+
+        // 안내 (두세 줄): 이번 탐사 결과, 연구 설명, 회차 수치
+        expInfo = BText(top, BF(24), TextAnchor.MiddleCenter, false);
+        expInfo.horizontalOverflow = HorizontalWrapMode.Wrap;
+        expInfo.lineSpacing = 1.05f;
+        PlaceRect(expInfo.rectTransform, new Vector2(0, -y), new Vector2(ExpW, ExpInfoH), new Vector2(0.5f, 1f));
+        y += ExpInfoH + ExpGap;
+
+        // 연구 줄: 왼쪽 이름·레벨 / 효과, 오른쪽 비용 / 상태. 고른 줄은 강화 창의 '고른 칸' 카드로 바뀐다
+        int n = Balance.Perks.Length;
+        perkCost = new Text[n];
+        perkState = new Text[n];
+        for (int k = 0; k < n; k++)
+        {
+            int idx = k;
+            var b = ExpCard(top, "Perk" + k, new Vector2(0, -y), new Vector2(ExpW, ExpRowH));
+            b.onClick.AddListener(() => TryBuyPerk(idx));
+            var lab = BText(b.transform, BF(24), TextAnchor.MiddleLeft, false);
+            lab.lineSpacing = 1.0f;
+            var lr = lab.rectTransform;
+            lr.anchorMin = Vector2.zero; lr.anchorMax = new Vector2(0.72f, 1f);
+            lr.offsetMin = new Vector2(ExpPad, 4f); lr.offsetMax = new Vector2(0f, -4f);
+            var cost = BText(b.transform, BF(26), TextAnchor.UpperRight, true);
+            PlaceRect(cost.rectTransform, new Vector2(-ExpPad, -8f), new Vector2(ExpW * 0.28f - ExpPad, 30f), new Vector2(1f, 1f));
+            var st = BText(b.transform, BF(24), TextAnchor.LowerRight, false);
+            PlaceRect(st.rectTransform, new Vector2(-ExpPad, 8f), new Vector2(ExpW * 0.28f - ExpPad, 30f), new Vector2(1f, 0f));
+            perkBtns.Add(b);
+            perkLabels.Add(lab);
+            perkCost[k] = cost;
+            perkState[k] = st;
+            y += ExpRowH + ExpGap;
+        }
+
+        // 버튼 두 개 (나란히): 기록 보관함 · 출발/돌아가기. 조작 안내는 버튼 아래 한 줄
+        float bw = (ExpW - ExpGap) * 0.5f;
+        var arch = ExpCard(top, "Archive", new Vector2(-(bw + ExpGap) * 0.5f, -y), new Vector2(bw, ExpBtnH));
+        arch.onClick.AddListener(ShowHarmonyArchive);   // 찾은 기록 조각을 다시 읽는다 (HarmonyLogs.cs)
+        var al = BText(arch.transform, BF(26), TextAnchor.MiddleCenter, true);
+        al.text = "하모니 호 기록 보관함";
+        StretchFull(al.rectTransform);
+        departBtn = ExpCard(top, "Depart", new Vector2((bw + ExpGap) * 0.5f, -y), new Vector2(bw, ExpBtnH));
+        departBtn.onClick.AddListener(DepartNextExpedition);
+        departLabel = BText(departBtn.transform, BF(26), TextAnchor.MiddleCenter, true);
+        StretchFull(departLabel.rectTransform);
+        y += ExpBtnH + ExpGap;
+        var keys = BText(top, BF(24), TextAnchor.MiddleCenter, false);
+        keys.text = "<color=" + TcDim + ">↑↓ 고르기 · Enter 연구 · Esc 닫기</color>";
+        PlaceRect(keys.rectTransform, new Vector2(0, -y), new Vector2(ExpW, 32f), new Vector2(0.5f, 1f));
+
+        expeditionPanel.transform.SetAsLastSibling();
+        expeditionPanel.SetActive(false);
+    }
+
+    // 홀로그램 카드 버튼: 평소 Normal, 마우스를 올리거나 키보드로 고르면 Selected 카드로 바뀐다
+    Button ExpCard(Transform parent, string name, Vector2 pos, Vector2 size)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
+        go.transform.SetParent(parent, false);
+        var img = go.GetComponent<Image>();
+        HbHolo.Sliced(img, HbHolo.CardSprite(HbHolo.Card.Normal));
+        PlaceRect(img.rectTransform, pos, size, new Vector2(0.5f, 1f));
+        var b = go.GetComponent<Button>();
+        b.targetGraphic = img;
+        b.transition = Selectable.Transition.SpriteSwap;
+        var ss = new SpriteState();
+        ss.highlightedSprite = HbHolo.CardSprite(HbHolo.Card.Selected);
+        ss.selectedSprite = HbHolo.CardSprite(HbHolo.Card.Selected);
+        ss.pressedSprite = HbHolo.CardSprite(HbHolo.Card.Selected);
+        b.spriteState = ss;
+        var nav = b.navigation;
+        nav.mode = Navigation.Mode.Automatic;
+        b.navigation = nav;
+        return b;
+    }
+
+    void RefreshExpeditionUIKit()
+    {
+        var d = state.Data;
+        expTitle.text = "<color=" + TcText + ">" + (expMode == ExpMode.Browse ? "연구" : "지구 도착 · 탐사 완료") + "</color>";
+        expHold.text = "<size=" + BF(24) + "><color=" + TcDim + ">항성 데이터</color></size>  <color=" + TcGold + ">" + HbNum(d.starData) + "</color>";
+        if (expMode == ExpMode.Browse)
+            expInfo.text = "<color=" + TcDim + ">항성 데이터로 연구합니다. 연구는 바로 효과가 있고 다음 탐사에도 남습니다</color>";
+        else
+            expInfo.text = "이번 탐사로 항성 데이터 <color=" + TcGold + ">+" + HbNum(lastStarGain) + "</color>"
+                         + "\n<color=" + TcDim + ">" + (d.finalSeen && d.runEndRun == Balance.FinalExpedition
+                                  ? "무한 모드가 열렸습니다. 강화·화물·기지를 그대로 가지고 계속 탐사합니다"   // 마지막 엔딩 뒤 첫 이어하기
+                                  : "지구에 에너지가 더 필요합니다. 강화·화물·기지는 그대로 이어집니다") + "</color>"
+                         + "\n<color=" + TcDim + ">" + (expMode == ExpMode.Depart ? "다음 탐사" : "이번 탐사") + "  ·  강화 비용 </color><color=" + TcGold + ">×" + Balance.Format(state.CostExpScale)
+                         + "</color><color=" + TcDim + ">  ·  목표 광물 </color><color=" + TcGold + ">×" + Balance.Format(state.ExpScale) + "</color>";
+        for (int k = 0; k < Balance.Perks.Length; k++)
+        {
+            var p = Balance.Perks[k];
+            int lv = d.perks[k];
+            bool maxed = Balance.PerkMaxed(k, lv);
+            bool can = state.CanBuyPerk(k);
+            double cost = Balance.PerkCost(k, lv);
+            // 살 수 없는 줄은 이름을 흐리게, 비용을 빨갛게 하고 모자란 양을 적는다 (강화 창과 같은 규칙)
+            string nameCol = maxed ? TcGold : can ? TcText : TcDim;
+            perkLabels[k].text = "<color=" + nameCol + ">" + BoldFor(perkLabels[k], p.name) + "  Lv " + lv + "</color>"
+                               + "\n<color=" + TcDim + ">" + Balance.PerkLine(k, lv) + "</color>";
+            if (maxed)
+            {
+                perkCost[k].text = "";
+                perkState[k].text = "<color=" + TcGold + ">최대 레벨</color>";
+            }
+            else
+            {
+                perkCost[k].text = "<color=" + (can ? TcText : TcBad) + ">◆ " + HbNum(cost) + "</color>";
+                perkState[k].text = can ? "<color=" + TcGood + ">연구 가능</color>"
+                                        : "<color=" + TcBad + ">" + HbNum(System.Math.Max(1, System.Math.Ceiling(cost - d.starData))) + " 부족</color>";
+            }
         }
     }
 
@@ -212,7 +362,7 @@ public partial class GameManager
         uiConsumedFrame = Time.frameCount;   // 닫은 Enter·Esc가 게임 조작으로 이어지지 않게
         Cursor.lockState = CursorLockMode.Locked;
         Cursor.visible = false;
-        if (!resumed) return;
+        if (!resumed) { HbResearchClosed(); return; }   // 강화 창에서 열었으면 강화 창으로 돌아간다 (HbUpgradeBuild.cs)
         runEndResuming = false;
         state.Data.runEndStep = 0;
         state.Save();
@@ -245,7 +395,7 @@ public partial class GameManager
         if (!expeditionOpen) return;
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
-        if (expMode == ExpMode.Browse && Input.GetKeyDown(KeyCode.Escape)) { CloseExpeditionScreen(); return; }
+        if (expMode == ExpMode.Browse && (Input.GetKeyDown(KeyCode.Escape) || (UseNewUi && Time.frameCount != hbResearchOpenFrame && KeyDown(KeyResearch, KeyCode.Q)))) { CloseExpeditionScreen(); return; }
         EnsureSelected(departBtn);
     }
 

@@ -15,11 +15,12 @@ public partial class GameManager
     Text[] travelRowTag;       // 오른쪽 상태 표 (현재 위치 / 이동 가능 / 잠김 …)
     // 배치 (1920×1080 기준). 틀은 코드로 만든 9분할 홀로그램 패널 (HbHolo.cs).
     // 16:9 틀 그림을 세로로 늘려 깔면 줄이 그림 속 칸과 어긋나고 틀 밖으로 넘치므로 쓰지 않는다.
-    const float TravelPanelW = 560f;
+    const float TravelPanelW = 600f;
     const float TravelPad = 16f;
     const float TravelHeadH = 44f;
     static float TravelRowH => HbTheme.FontScale > 1.01f ? 84f : 72f;   // 글자 크기 '크게'에서는 줄을 키운다
     const float TravelRowGap = 8f;
+    static float TravelTagW => 150f * HbTheme.FontScale;   // 오른쪽 상태 표 ("현재 위치", "조건 미달") 폭
     const float TravelListMaxH = 600f;   // 줄이 더 늘어나면 이 높이에서 멈추고 스크롤한다
     static readonly string[] TravelIconPaths =
     {
@@ -46,9 +47,10 @@ public partial class GameManager
         rt.sizeDelta = new Vector2(TravelPanelW, panelH);
 
         // 머리글 + 강조선
-        var title = MakeText(shipListRoot.transform, HbTheme.Px(24), TextAnchor.MiddleLeft);
+        // 제목은 제목 글꼴(원래 굵다)이라 <b>를 붙이지 않는다. 조작 안내는 한 단계 작게(SizeSmall, 예전 17px)
+        var title = MakeText(shipListRoot.transform, HbTheme.Px(28), TextAnchor.MiddleLeft);
         title.supportRichText = true;
-        title.text = "<b>행성 이동</b>   <size=17><color=" + HbHolo.TxtSub + ">숫자 키로 출발 · Esc 닫기</color></size>";
+        title.text = "행성 이동   <size=" + HbTheme.SizeSmall + "><color=" + HbHolo.TxtSub + ">숫자 키로 출발 · Esc 닫기</color></size>";
         var tr = title.rectTransform;
         tr.anchorMin = new Vector2(0f, 1f); tr.anchorMax = new Vector2(1f, 1f); tr.pivot = new Vector2(0.5f, 1f);
         tr.offsetMin = new Vector2(TravelPad + 8f, -(TravelPad + TravelHeadH));
@@ -135,7 +137,7 @@ public partial class GameManager
             ki.sprite = KeycapSprite();
             ki.raycastTarget = false;
             PlaceRect(ki.rectTransform, new Vector2(12f, 0f), new Vector2(30f, 34f), new Vector2(0f, 0.5f));
-            var kt = MakeText(key.transform, HbTheme.Px(20), TextAnchor.MiddleCenter);
+            var kt = MakeText(key.transform, HbTheme.Px(22), TextAnchor.MiddleCenter);
             kt.text = k < rows - 1 ? (k + 1).ToString() : EndingKeyNumber.ToString();
             kt.color = new Color(0.12f, 0.14f, 0.18f);
             kt.fontStyle = FontStyle.Bold;
@@ -158,16 +160,18 @@ public partial class GameManager
             travelRowIcon[k] = ii;
 
             // 이름 (가운데 왼쪽), 상태 표 (오른쪽)
-            travelRowText[k] = MakeText(row.transform, HbTheme.Px(23), TextAnchor.MiddleLeft);
+            travelRowText[k] = MakeText(row.transform, HbTheme.Px(26), TextAnchor.MiddleLeft);
+            travelRowText[k].verticalOverflow = VerticalWrapMode.Overflow;   // 두 줄(이름 + 귀환 안내)이 줄 높이에 딱 맞아도 통째로 사라지지 않게
             travelRowText[k].supportRichText = true;
             var trt = travelRowText[k].rectTransform;
             trt.anchorMin = Vector2.zero;
             trt.anchorMax = Vector2.one;
             trt.offsetMin = new Vector2(124f, 0f);
-            trt.offsetMax = new Vector2(-150f, 0f);
-            travelRowTag[k] = MakeText(row.transform, HbTheme.Px(17), TextAnchor.MiddleRight);
+            trt.offsetMax = new Vector2(-(TravelTagW + 24f), 0f);
+            travelRowTag[k] = MakeText(row.transform, HbTheme.Px(24), TextAnchor.MiddleRight);
             travelRowTag[k].supportRichText = true;
-            PlaceRect(travelRowTag[k].rectTransform, new Vector2(-16f, 0f), new Vector2(150f, 30f * HbTheme.FontScale), new Vector2(1f, 0.5f));
+            travelRowTag[k].font = UiFont;   // 상태 표는 본문 글꼴 (24px라 MakeText가 제목 글꼴을 고른다)
+            PlaceRect(travelRowTag[k].rectTransform, new Vector2(-16f, 0f), new Vector2(TravelTagW, 34f * HbTheme.FontScale), new Vector2(1f, 0.5f));
         }
         shipListRoot.SetActive(false);
     }
@@ -226,8 +230,8 @@ public partial class GameManager
         bool hatch = look == HbHolo.Card.Locked, scan = look == HbHolo.Card.Selected;
         if (travelRowHatch[k].gameObject.activeSelf != hatch) travelRowHatch[k].gameObject.SetActive(hatch);
         if (travelRowScan[k].gameObject.activeSelf != scan) travelRowScan[k].gameObject.SetActive(scan);
-        string s = "<color=" + nameColor + "><b>" + name + "</b></color>";
-        if (!string.IsNullOrEmpty(sub)) s += "\n<size=" + HbTheme.Px(15) + "><color=" + HbHolo.TxtSub + ">" + sub + "</color></size>";
+        string s = "<color=" + nameColor + ">" + BoldFor(travelRowText[k], name) + "</color>";
+        if (!string.IsNullOrEmpty(sub)) s += "\n<size=" + HbTheme.SizeSmall + "><color=" + HbHolo.TxtSub + ">" + sub + "</color></size>";
         if (travelRowText[k].text != s) travelRowText[k].text = s;
         if (travelRowTag[k].text != tag) travelRowTag[k].text = tag;
         travelRowIcon[k].color = dark ? new Color(0.25f, 0.27f, 0.32f, 1f) : Color.white;

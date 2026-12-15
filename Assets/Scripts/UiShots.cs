@@ -136,23 +136,30 @@ public partial class GameManager
         EnterPlanet(0);
         StartGame();
         HbGameLoaded();
+        UiShotsSettleForks();   // 기지/탐사선 레벨 때문에 갈림길 창이 떠서 HUD 캡처를 가리지 않게
+        yield return new WaitForSeconds(0.3f);
+        UiShotsSettleForks();
         yield return Shot("10_hud_landing", 2.5f);
+        HbFontAudit("10_hud_landing");
 
         // 스캔 + 알림 + 노바 대사
         foreach (var dep in deposits) { if (Dist(dep.pos, probe.position) < 40f && !dep.scanned) { dep.scanned = true; state.MarkScanned(dep.index); ShowDeposit(dep, true); } }
         ShowFeedback("스캔 완료: 자원 6개 발견");
         NovaEnqueue("화면 검수용 대사예요. 새 말풍선이 글 길이에 맞게 뜨는지, 다른 패널과 겹치지 않는지 봐 주세요.");
         yield return Shot("11_hud_scan_toast_nova", 2.5f);
+        HbFontAudit("11_hud_scan_toast_nova");
 
         // 화물 가득
         state.AddCargo(0, state.CargoCap);
         ShowFeedback("화물칸이 가득 찼습니다. 기지에서 F로 제출하세요");
         yield return Shot("12_hud_cargo_full", 1.5f);
+        HbFontAudit("12_hud_cargo_full");
 
         // 재해 경고 띠와 진행 중
         hazardPhase = HazardPhase.Idle; hazardWait = 0.01f;
         probe.position = new Vector3(40f, SurfaceY(40f, 10f) + 0.5f, 10f);
         yield return Shot("13_hazard_warning", 2f);
+        HbFontAudit("13_hazard_warning");
         hazardT = 0.05f;
         yield return Shot("14_hazard_active", 3.5f);
         HazardHitFx(true);   // 재해에 맞은 순간: 붉은 테두리·흔들림
@@ -167,27 +174,18 @@ public partial class GameManager
         yield return Shot("21_submitted", 1.0f);
         OpenUpgradePanel(true);
         yield return Shot("22_upgrade_panel", 1.2f);
+        HbFontAudit("22_upgrade_panel");
         OpenUpgradePanel(false);
 
-        // 강화 갈림길 카드 (Forks.cs)
-        d.forks = new int[Balance.ForkCount];
-        if (state.EvolvesThisRun < 1) d.levels[(int)Balance.Up.BaseEvolve]++;
-        TryOfferFork();
-        yield return Shot("25_fork_choice", 0.8f);
-        if (HbChoice.IsVisible) HbChoice.Confirm();
-        yield return new WaitForSeconds(0.4f);
-        // 재해 대응 갈림길 (첫 재해를 겪은 뒤)
-        d.runHazards = 1;
-        TryOfferFork();
-        yield return Shot("25b_fork_hazard", 0.8f);
-        if (HbChoice.IsVisible) HbChoice.Confirm();
-        yield return new WaitForSeconds(0.4f);
+        // 강화 갈림길 카드 (Forks.cs): 1회차·2회차의 다섯 장 모두 (회차마다 문구가 다르다)
+        yield return UiShotsForkCards();
         UiShotsSettleForks();   // 남은 갈림길을 미리 골라, 뒤의 캡처(레벨을 올리는 장면)에서 갈림길 창이 화면을 가리지 않게 한다
 
         // 오프라인 보상 (Idle.cs)
         if (d.levels[(int)Balance.Up.Drill] < 1) d.levels[(int)Balance.Up.Drill] = 1;
         OfferOfflineReward(3 * 3600);
         yield return Shot("26_offline_reward", 0.8f);
+        HbFontAudit("26_offline_reward");
         if (HbIdle.IsVisible) HbIdle.Collect();
         yield return new WaitForSeconds(0.4f);
 
@@ -196,6 +194,7 @@ public partial class GameManager
         yield return null;
         travelPanelOpen = true;
         yield return Shot("24_travel_panel", 0.8f);
+        HbFontAudit("24_travel_panel");
         travelPanelOpen = false;
 
         // 일시정지와 설정
@@ -272,6 +271,7 @@ public partial class GameManager
         yield return null;
         OpenUpgradePanel(true);
         yield return Shot("65_kit_upgrade", 1.2f);
+        HbFontAudit("65_kit_upgrade");
 
         // 잠긴 줄을 고른 상태 (심층 스캐너: 선행 강화 조건)
         HbUpgradePanel.MoveSelection(1);
@@ -288,9 +288,19 @@ public partial class GameManager
         HbUpgradePanel.MoveSelection(1);
         HbUpgradePanel.MoveSelection(1);
         yield return Shot("67_kit_upgrade_over_goal", 0.8f);
+        HbFontAudit("67_kit_upgrade_over_goal");
         OpenUpgradePanel(false);
         HbUiShotsCloseOverlays();
         yield return Shot("68_kit_closed", 0.6f);   // 모두 닫은 뒤 탐사 화면으로 돌아왔는지
+
+        // 연구 창 (탐사 중에 기지에서 연 상태)
+        if (OpenResearchPanel())
+        {
+            yield return Shot("69_research", 0.8f);
+            HbFontAudit("69_research");
+            CloseExpeditionScreen();
+            yield return null;
+        }
 
         // ── 70번대: 2단계(연출)와 5단계(튜토리얼) ──
         ClearNova();
@@ -336,6 +346,7 @@ public partial class GameManager
         HbToast.ClearAll();
         HomeboundUiBridge.OnScanSummary(0, 3);
         yield return Shot("73_scan_summary", 0.8f);
+        HbFontAudit("73_scan_summary");
         HbToast.ClearAll();
 
         // 기지 건설 직후: 기지를 등진 채 지은 상황에서 카메라가 돌아보는 중간과 끝
@@ -359,6 +370,7 @@ public partial class GameManager
         ClearNova();
         OpenUpgradePanel(true);
         yield return Shot("77_tutorial_upgrade_step", 1.2f);
+        HbFontAudit("77_tutorial_upgrade_step");
         OpenUpgradePanel(false);
         HbTutorial.Stop();
         System.Array.Copy(keepLevels, d.levels, keepLevels.Length);
@@ -369,10 +381,32 @@ public partial class GameManager
         // 도착 배너가 떠 있는 동안 일시정지를 열면 배너가 바로 내려가 메뉴를 가리지 않아야 한다
         HomeboundUiBridge.OnTravelArrived(Balance.Planets[0].name, Balance.Planets[0].desc, true);
         yield return Shot("78_arrival_banner", 0.9f);
+        HbFontAudit("78_arrival_banner");
         if (!paused) PauseGame();
         yield return Shot("79_pause_right_after_banner", 0.4f);
         HbUiShotsCloseOverlays();
         yield return null;
+
+        // 회차 끝 기록 화면과 회차 보상 카드 (가장 긴 경우: 무한 모드 기록 줄, 지난 탐사 대비). 고르지 않고 닫는다
+        {
+            int run0 = d.runEndRun, step0 = d.runEndStep, free0 = d.freeRuns;
+            double best0 = d.freeBestSeconds, gain0 = d.freeBestGain, prevS0 = d.runEndPrevSeconds, prevG0 = d.runEndPrevGain, rs0 = d.runEndSeconds, rg0 = d.runEndGain;
+            bool fb0 = d.runEndFreeBest;
+            d.runEndRun = Balance.FinalExpedition + 2; d.freeRuns = 12; d.freeBestSeconds = 3725; d.freeBestGain = 12345678;
+            d.runEndFreeBest = true; d.runEndSeconds = 3725; d.runEndGain = 12345678; d.runEndPrevSeconds = 4100; d.runEndPrevGain = 9876543;
+            ShowRunEnd();
+            yield return Shot("79b_run_summary", 5.0f);   // 줄이 하나씩 나온다
+            HbFontAudit("79b_run_summary");
+            HbSummary.Hide(0f);
+            yield return new WaitForSeconds(0.3f);
+            OfferRunReward();
+            yield return Shot("79c_run_reward", 1.0f);
+            HbFontAudit("79c_run_reward");
+            HbChoice.Hide();
+            d.runEndRun = run0; d.runEndStep = step0; d.freeRuns = free0; d.freeBestSeconds = best0; d.freeBestGain = gain0;
+            d.runEndPrevSeconds = prevS0; d.runEndPrevGain = prevG0; d.runEndSeconds = rs0; d.runEndGain = rg0; d.runEndFreeBest = fb0;
+            yield return new WaitForSeconds(0.4f);
+        }
 
         // ── 80번대: 마감 (광물 모양 표시, 글자 크기 '크게', 연료가 오르는 까닭) ──
         // 사용자의 실제 설정을 바꾸지 않는다: 두 설정 모두 PlayerPrefs에 쓰지 않는 길로만 켜고, 끝나면 처음 값으로 되돌린다.
@@ -410,6 +444,18 @@ public partial class GameManager
         yield return Shot("82_large_upgrade", 1.2f);
         HbFontAudit("82_large_upgrade");
         OpenUpgradePanel(false);
+        yield return null;
+        if (OpenResearchPanel())
+        {
+            yield return Shot("82b_large_research", 0.8f);
+            HbFontAudit("82b_large_research");
+            CloseExpeditionScreen();
+            yield return null;
+        }
+        travelPanelOpen = true;
+        yield return Shot("82c_large_travel", 0.8f);
+        HbFontAudit("82c_large_travel");
+        travelPanelOpen = false;
 
         // '크게': 일시정지(조작법 표 포함)와 설정
         if (!paused) PauseGame();
@@ -450,7 +496,7 @@ public partial class GameManager
         var corners = new Vector3[2];
         foreach (var cv in FindObjectsByType<Canvas>())
         {
-            if (!cv.isRootCanvas || !cv.name.StartsWith("Hb", StringComparison.Ordinal)) continue;
+            if (!cv.isRootCanvas || !cv.gameObject.activeInHierarchy) continue;   // 키트 캔버스와 예전 캔버스(연구 창·행성 이동 목록) 모두
             rects.Clear(); names.Clear();
             foreach (var t in cv.GetComponentsInChildren<UnityEngine.UI.Text>(false))
             {
@@ -491,6 +537,47 @@ public partial class GameManager
         GameLog.Write("글자 검사 [" + shot + "] 끝: 의심 " + found + "건 (글자 배수 " + HbTheme.FontScale + ", 화면 " + Screen.width + "x" + Screen.height + ")");
     }
 
+    // 갈림길 카드 다섯 장을 회차별로 찍는다. 기지/탐사선 레벨을 '회차 시작 + 1·2·3'으로 맞춰 차례로 띄우고, 끝나면 처음 값으로 되돌린다
+    IEnumerator UiShotsForkCards()
+    {
+        var d = state.Data;
+        int ev = (int)Balance.Up.BaseEvolve;
+        int exp0 = d.expedition, lv0 = d.levels[ev];
+        bool hasStart = d.runStartLevels != null && ev < d.runStartLevels.Length;
+        int start0 = hasStart ? d.runStartLevels[ev] : 0;
+        int[] forks0 = d.forks != null ? (int[])d.forks.Clone() : new int[Balance.ForkCount];
+        if (HbChoice.IsVisible) HbChoice.Confirm();
+        yield return new WaitForSeconds(0.4f);
+        for (int run = 1; run <= 2; run++)
+        {
+            d.expedition = run;
+            d.forks = new int[Balance.ForkCount];
+            for (int step = 1; step <= 3; step++)
+            {
+                if (hasStart) d.runStartLevels[ev] = 0;
+                d.levels[ev] = step;
+                for (int guard = 0; guard < 3 && state.ForkDue >= 0; guard++)
+                {
+                    int k = state.ForkDue;
+                    forkHoldUntil = 0f;
+                    if (!forkOpen) TryOfferFork();
+                    float w = 0f;
+                    while (!HbChoice.IsVisible && w < 3f) { w += Time.unscaledDeltaTime; yield return null; }
+                    string name = "25_fork_r" + run + "_" + k;
+                    yield return Shot(name, 0.8f);
+                    HbFontAudit(name);
+                    if (HbChoice.IsVisible) HbChoice.Confirm();
+                    yield return new WaitForSeconds(0.5f);
+                }
+            }
+        }
+        d.expedition = exp0;
+        d.levels[ev] = lv0;
+        if (hasStart) d.runStartLevels[ev] = start0;
+        d.forks = forks0;
+        yield return null;
+    }
+
     // 캡처용: 지금 고를 수 있는 갈림길을 모두 1번으로 골라 둔다 (떠 있던 갈림길 창도 닫는다)
     void UiShotsSettleForks()
     {
@@ -499,7 +586,7 @@ public partial class GameManager
         {
             int k = state.ForkDue;
             if (k < 0) break;
-            state.ChooseFork(k, 1);
+            state.ChooseFork(k, state.ForkOffered(k)[0]);   // 무한 모드는 두 장만 나오고 빠지는 카드가 돈다
         }
     }
 
@@ -510,7 +597,7 @@ public partial class GameManager
         if (!UseNewUi) yield break;
         int w0 = Screen.width, h0 = Screen.height;
         FullScreenMode m0 = Screen.fullScreenMode;
-        var sizes = new[] { new Vector2Int(1920, 1200), new Vector2Int(2560, 1080) };
+        var sizes = new[] { new Vector2Int(1600, 1000), new Vector2Int(1920, 822) };   // 16:10, 21:9 (모니터 1920x1080 안에 들어가는 크기)
         string[] tags = { "1610", "219" };
         HbUiShotsCloseOverlays();
         UiShotsSettleForks();
@@ -530,10 +617,36 @@ public partial class GameManager
             HbFontAudit("9" + a + "1_r" + tags[a] + "_notice");
             ClearBigNotices();
 
+            // 갈림길 카드 세 장 (2회차 '나르는 방식'): 화면 세로가 짧을 때 카드 묶음이 줄어 노바 말풍선 자리를 비우는지
+            {
+                var dd = state.Data;
+                int exp0 = dd.expedition;
+                int[] forks0 = (int[])dd.forks.Clone();
+                dd.expedition = 2;
+                dd.forks = new int[Balance.ForkCount];
+                HbChoice.Show(ForkCaption(Balance.ForkHaul), ForkTitles[Balance.ForkHaul], ForkCards(Balance.ForkHaul, out _), _ => { });
+                NovaEnqueue("화면비 검수: 카드와 말풍선이 겹치지 않는지 봐 주세요.");
+                yield return Shot("9" + a + "5_r" + tags[a] + "_fork", 1.5f);
+                HbFontAudit("9" + a + "5_r" + tags[a] + "_fork");
+                HbChoice.Hide();
+                ClearNova();
+                dd.expedition = exp0;
+                dd.forks = forks0;
+                yield return new WaitForSeconds(0.4f);
+            }
+
             OpenUpgradePanel(true);
             yield return Shot("9" + a + "2_r" + tags[a] + "_upgrade", 1.2f);
             HbFontAudit("9" + a + "2_r" + tags[a] + "_upgrade");
             OpenUpgradePanel(false);
+            yield return null;
+            if (OpenResearchPanel())
+            {
+                yield return Shot("9" + a + "4_r" + tags[a] + "_research", 0.8f);
+                HbFontAudit("9" + a + "4_r" + tags[a] + "_research");
+                CloseExpeditionScreen();
+                yield return null;
+            }
 
             if (!paused) PauseGame();
             yield return Shot("9" + a + "3_r" + tags[a] + "_pause", 1.0f);

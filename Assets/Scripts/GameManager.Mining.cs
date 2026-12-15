@@ -348,7 +348,7 @@ public partial class GameManager
             string nm = Balance.MiningTools[t].name;
             ShowBigNotice("<size=30><color=#9fb4c8>새 채굴 도구</color></size>\n<size=46><color=#ffd76a><b>" + nm + "</b></color></size>", 3.5f);
             NovaEnqueue(t == Balance.MiningTools.Length - 1
-                ? "채굴 드릴이에요. 녹슨 곡괭이로 시작했는데 여기까지 왔네요. 채굴 팔은 이걸로 끝까지 올렸어요."
+                ? "채굴 드릴이에요. 녹슨 곡괭이로 시작했는데 여기까지 왔네요."
                 : nm + "로 바꿨어요. 채굴이 한결 빨라질 거예요.");
             Sfx.Play("fanfare");
         }

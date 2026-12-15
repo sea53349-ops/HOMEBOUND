@@ -76,7 +76,7 @@ public partial class GameManager
             state.Save();
             ShowFeedback("출발 전 화물 자동 보관 +" + Balance.Format(got) + (refineLost ? " (정제 없음. 기지에서 " + KeyWith(KeyInteract, "F", "로", "로") + " 내면 정제 적용)" : " (창고)"));
         }
-        bool finished = false;
+        bool finished = false, failed = false;
         var inner = TravelSequence(p, label, planetOverride, arriveHold, arriveLine);
         while (true)
         {
@@ -89,14 +89,17 @@ public partial class GameManager
             catch (System.Exception e)
             {
                 Debug.LogError("비행 연출 오류: " + e);
+                GameLog.Write("비행 연출 오류: " + e.Message);
+                failed = true;
                 break;
             }
             yield return cur;
         }
-        finished = true;
+        finished = !failed;   // 예전에는 예외로 끊겨도 늘 true였다 (끊긴 엔딩 비행이 검은 화면에 갇혔다)
 
         // 정리: 어떤 경로로 끝나도 이 행동을 보장한다
         TravelLiftCleanup();   // 이륙 장면 도중 끊겼다면 탐사선 자리·화염을 되돌린다
+        TravelShowPlanetUi();  // 이륙 때 숨긴 빛 기둥을 되돌린다 (HUD·화살표·카드는 탐사 화면으로 돌아오면 스스로 다시 뜬다)
         if (travelRoot != null) Destroy(travelRoot.gameObject);   // 예외로 끊겼을 때 남은 임시 장면을 치운다
         travelRoot = null;
         ReleaseTravelMats();
@@ -105,12 +108,30 @@ public partial class GameManager
         cam.farClipPlane = 900f;
         if (travelLabel != null) travelLabel.gameObject.SetActive(false);
         HbTravelEnd();   // 새 UI: 예외로 끊겼을 때도 키트의 이동 띠를 걷는다
+        if (failed) TravelRestoreWorldLook();   // 우주 조명·하늘·지구 귀환 씬이 남지 않게 지금 행성의 모습으로 되돌린다
         // 엔딩 비행(지구·미지의 행성)은 검은 화면인 채로 끝낸다: 다음 화면(탐사 결과·감사 문구)을 부르는 쪽이 화면을 연다.
         // 여기서 열면 암석 행성과 HUD가 잠깐 보인 뒤에야 결과 창이 뜬다. 예외로 끊긴 경우에는 검은 화면에 갇히지 않게 연다
         bool stayDark = finished && planetOverride != null;
         if (!stayDark && !inTitle && !paused) hud.SetActive(true);
         traveling = false;
-        if (finished && !stayDark && fadeImage != null) fadeImage.color = new Color(fadeImage.color.r, fadeImage.color.g, fadeImage.color.b, 0f);
+        if (!stayDark && fadeImage != null) fadeImage.color = new Color(fadeImage.color.r, fadeImage.color.g, fadeImage.color.b, 0f);
+    }
+
+    // 비행이 예외로 끊겼을 때: 지금 있는 행성의 하늘·안개·조명·카메라를 되돌린다 (정리 중 또 예외가 나도 나머지 정리는 이어지게)
+    void TravelRestoreWorldLook()
+    {
+        try
+        {
+            UnloadEarthReturnScene();
+            if (planetIndex >= 0 && planetIndex < Balance.Planets.Length && !inTitle)
+            {
+                var def = Balance.Planets[planetIndex];
+                ApplySky(def);
+                ApplyAtmosphere(def);
+            }
+            if (worldReady && probe != null) UpdateCamera();
+        }
+        catch (System.Exception e) { Debug.LogError("비행 정리 오류: " + e); }
     }
 
     // 검은 화면(페이드)을 바로 걷는다
@@ -125,15 +146,19 @@ public partial class GameManager
         EnsureTravelUI();
         if (pickaxeInstance != null) pickaxeInstance.SetActive(false);
         probeVel = Vector3.zero;
-        Sfx.Play("takeoff");
-        SpawnPing(probe.position, 3.5f);   // 이륙 먼지 링 (기존 파동 재사용)
-        VfxPop(VfxSteamTex, probe.position, new Vector2(5f, 5f), 1.8f, new Color(1f, 1f, 1f, 0.75f), false, 2.5f);   // 이륙 증기
+        TravelHidePlanetUi();   // 이륙 장면을 가리지 않게 행성 UI(HUD·알림·안내 카드·빛 기둥·화살표)를 먼저 걷는다
+        // 이륙 소리는 일반 이동에서만. 엔딩 비행은 앞 장면(LiftoffSequence·미지의 행성 상승)이 이미 냈다 (두 번 나지 않게)
+        bool endingLeg = planetOverride != null || endingFlight;
+        // 다시 가는 행성: 비행을 짧게 하고 상호작용·점프 키로 건너뛸 수 있다. 처음 가는 행성과 엔딩 비행은 그대로 보여 준다
+        bool quickTrip = !endingLeg && !HbFirstVisitPeek(p);
+        float cruiseTime = quickTrip ? TravelTimeRepeat : TravelTime;
+        if (!endingLeg) Sfx.Play("takeoff");
         Sfx.StopAmbience();
 
         // 일반 행성 이동: 세워 둔 탐사선이 화염을 뿜으며 떠오르는 짧은 장면 (처음 가는 행성이면 조금 길게).
         // 엔딩 비행(이미 LiftoffSequence로 이륙했다)과 검은 화면에서 시작하는 비행은 건너뛴다. 끝 무렵 검게 닫힌다
-        if (planetOverride == null && !endingFlight && parkedProbe != null && fadeImage.color.a < 0.5f)
-            yield return TravelLiftoff(HbFirstVisitPeek(p) ? TravelLiftFirst : TravelLiftRepeat);
+        if (!endingLeg && parkedProbe != null && fadeImage.color.a < 0.5f)
+            yield return TravelLiftoff(quickTrip ? TravelLiftRepeat : TravelLiftFirst, quickTrip);
         else
             yield return Fade(fadeImage.color.a, 1f, 0.35f);   // 이미 검은 화면(엔딩의 두 번째 비행)이면 한 프레임 밝아지지 않게 지금 값에서 시작
         TravelLiftCleanup();
@@ -252,13 +277,16 @@ public partial class GameManager
         travelLabel.color = new Color(0.85f, 0.93f, 1f, 0f);
         travelLabel.gameObject.SetActive(!UseNewUi);
         // 새 UI: 비행 문구는 키트의 아래 띠(목적지 + 진행 막대)가 대신한다. 3D 비행 장면은 그대로다
-        HbTravelBegin(travelLabel.text, label == null ? Balance.Planets[p].desc : null);
+        string tip = label == null ? Balance.Planets[p].desc : null;
+        if (quickTrip) tip = KeyLabel(KeyInteract, "F") + " / " + KeyLabel(KeyJump, "Space") + " 건너뛰기";
+        HbTravelBegin(travelLabel.text, tip);
 
         var fadeIn = StartCoroutine(Fade(1f, 0f, 0.45f));
-        for (float t = 0f; t < TravelTime; t += Time.deltaTime)
+        for (float t = 0f; t < cruiseTime; t += Time.deltaTime)
         {
-            float k = t / TravelTime;
+            float k = t / cruiseTime;
             float dt = Time.deltaTime;
+            if (quickTrip && t > TravelSkipGuard && TravelSkipPressed()) break;   // 다시 가는 행성: 키로 건너뛴다 (바로 착륙 페이드)
 
             // 우주선은 진행 방향(+Z)으로 날고, 살짝 좌우로 기울며 흔들린다
             if (ship != null)
@@ -303,7 +331,7 @@ public partial class GameManager
                 lr.SetPosition(1, Vector3.zero);
             }
 
-            float labelA = Mathf.Clamp01(t / 0.5f) * Mathf.Clamp01((TravelTime - t) / 0.5f);
+            float labelA = Mathf.Clamp01(t / 0.5f) * Mathf.Clamp01((cruiseTime - t) / 0.5f);
             travelLabel.color = new Color(0.85f, 0.93f, 1f, labelA);
             HbTravelProgress(k);
             yield return null;
@@ -364,7 +392,7 @@ public partial class GameManager
         Sfx.TravelLoop(false);
         Sfx.Play("land");
 
-        yield return Fade(0f, 1f, 0.35f);
+        yield return Fade(fadeImage.color.a, 1f, 0.35f);   // 건너뛰기로 들어오는 페이드 도중이면 지금 값에서 (한 번 밝아지지 않게)
         travelLabel.gameObject.SetActive(false);
         ReleaseTravelMats();
         KeepStreaks(streaks);   // 줄기는 장면과 함께 지우지 않고 다음 비행에 다시 쓴다
@@ -394,7 +422,11 @@ public partial class GameManager
     // 조정 값: 길이(초)는 이 두 숫자만 바꾸면 된다. 마지막 TravelLiftFadeTime초 동안 화면이 검게 닫힌다
     public static float EndingMusicArriveLevel = 0.6f;   // 지구 도착 때 엔딩 곡 크기 (크레딧에서 1)
     public static float EndingMusicArriveFade = 4f;
-    public static float TravelLiftRepeat = 1.0f;    // 이미 가 본 행성으로 갈 때
+    public static float TravelLiftRepeat = 0.8f;    // 이미 가 본 행성으로 갈 때 (키로 건너뛸 수 있다)
+    public static float TravelTimeRepeat = 1.6f;    // 이미 가 본 행성으로 가는 우주 비행 (처음 가는 행성은 TravelTime 3.4초)
+    public static float TravelSkipGuard = 0.25f;    // 장면이 바뀐 뒤 이만큼은 건너뛰기 키를 받지 않는다 (출발 키가 그대로 먹지 않게)
+
+    bool TravelSkipPressed() => KeyDown(KeyInteract, KeyCode.F) || KeyDown(KeyJump, KeyCode.Space) || Input.GetKeyDown(KeyCode.Return);
     public static float TravelLiftFirst = 1.45f;    // 이번에 켠 뒤 처음 가는 행성 (조금 더 길게 보여 준다)
     public static float TravelLiftFadeTime = 0.35f;
     public static float TravelLiftHeight = 9f;      // 장면 끝까지 떠오르는 높이 (m)
@@ -404,7 +436,7 @@ public partial class GameManager
     Transform travelLiftProbe;
     Vector3 travelLiftFrom;
 
-    IEnumerator TravelLiftoff(float time)
+    IEnumerator TravelLiftoff(float time, bool skippable = false)
     {
         var pt = parkedProbe.transform;
         travelLiftProbe = pt;
@@ -413,6 +445,8 @@ public partial class GameManager
         float size = Mathf.Max(2f, Mathf.Max(b.size.x, Mathf.Max(b.size.y, b.size.z)));
         Vector3 nozzleOff = new Vector3(b.center.x, b.min.y + 0.15f, b.center.z) - travelLiftFrom;
         travelLiftPlume = MakeLiftPlume(pt.parent, size);   // Story.cs (엔딩 이륙과 같은 화염)
+        float groundY = SurfaceY(b.center.x, b.center.z);
+        bool dustDone = false;
         Vector3 camPos = cam.transform.position;
         Quaternion camRot0 = cam.transform.rotation;
         float fadeFrom = fadeImage.color.a;
@@ -422,6 +456,11 @@ public partial class GameManager
             float k = t / time;
             float ign = Mathf.Clamp01(t / 0.25f);
             float rise = TravelLiftHeight * k * k;   // 천천히 떠서 점점 빨라진다
+            if (!dustDone && t >= TravelDustDelay)
+            {
+                dustDone = true;
+                TravelLiftDust(new Vector3(b.center.x, groundY, b.center.z), size);   // 화염이 땅에 닿는 순간 엔진 아래 땅에서 먼지가 퍼진다
+            }
             pt.position = travelLiftFrom + Vector3.up * rise;
             if (travelLiftPlume != null)
             {
@@ -433,6 +472,8 @@ public partial class GameManager
             Quaternion want = look.sqrMagnitude > 0.01f ? Quaternion.LookRotation(look) : camRot0;
             cam.transform.rotation = Quaternion.Slerp(camRot0, want, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / 0.5f)));
             cam.transform.position = camPos + Random.insideUnitSphere * TravelLiftShake * (1f - k) * HbShakeMul;
+            if (skippable && t > TravelSkipGuard && t < time - TravelLiftFadeTime && TravelSkipPressed())
+                t = time - TravelLiftFadeTime;   // 건너뛰기: 바로 검게 닫히는 구간으로
             float fadeStart = time - TravelLiftFadeTime;
             if (t >= fadeStart) fadeImage.color = new Color(0f, 0f, 0f, Mathf.Lerp(fadeFrom, 1f, (t - fadeStart) / TravelLiftFadeTime));
             yield return null;
@@ -444,10 +485,153 @@ public partial class GameManager
     // 이륙 장면이 끝났거나 끊겼을 때: 화염을 지우고 탐사선을 제자리로 (행성을 다시 만들기 전에 끊기면 떠 있는 채로 남지 않게)
     void TravelLiftCleanup()
     {
+        TravelDustClear();
         if (travelLiftPlume != null) Destroy(travelLiftPlume.gameObject);
         travelLiftPlume = null;
         if (travelLiftProbe != null) travelLiftProbe.position = travelLiftFrom;
         travelLiftProbe = null;
+    }
+
+    // ---------- 이륙 바닥 먼지 ----------
+    // 엔진 아래 땅에서 납작한 먼지 고리가 바깥으로 퍼지며 사라지고, 낮게 깔린 연기 몇 덩이가 옆으로 밀려난다.
+    // 색은 행성 흙 색(가산 혼합이라 어두운 색일수록 옅게 보인다), 크기는 탐사선 크기(가장 긴 변)에 맞춘다.
+    // 조정 값
+    public static float TravelDustDelay = 0.1f;        // 점화 뒤 먼지가 시작되는 시간 (화염이 땅에 닿는 순간)
+    public static float TravelDustLife = 1.1f;         // 먼지 고리·연기가 사라지기까지 (일반 이동 이륙 장면 1.0~1.45초)
+    public static float TravelDustRingScale = 2.6f;    // 고리가 퍼지는 최종 지름 = 탐사선 크기 × 이 값
+    public static float TravelDustRingAlpha = 0.45f;
+    public static int TravelDustPuffs = 6;             // 낮게 깔리는 연기 덩이 수
+    public static float TravelDustPuffSize = 0.55f;    // 연기 한 덩이의 최종 크기 = 탐사선 크기 × 이 값
+    public static float TravelDustPuffReach = 1.1f;    // 연기가 밀려나는 거리 = 탐사선 크기 × 이 값
+    public static float TravelDustPuffAlpha = 0.35f;
+    // 행성별 흙 색 (암석, 얼음, 크리스탈, 용암)
+    public static readonly Color[] TravelDustColor =
+    {
+        new Color(0.72f, 0.66f, 0.58f), new Color(0.82f, 0.9f, 1f), new Color(0.68f, 0.56f, 0.86f), new Color(0.62f, 0.36f, 0.24f),
+    };
+
+    readonly List<GameObject> travelDustGos = new List<GameObject>();
+
+    void TravelLiftDust(Vector3 ground, float size)
+    {
+        Color c = TravelDustColor[Mathf.Clamp(planetIndex, 0, TravelDustColor.Length - 1)];
+        size = Mathf.Clamp(size, 2f, 12f);
+        // 땅에 눕힌 고리 (착륙 충격파 그림 재사용): 바깥으로 퍼지며 옅어진다
+        var ringMat = VfxAdditiveMat(VfxLandingTex, null);
+        var puffMat = VfxAdditiveMat(VfxSteamTex, null);
+        if (ringMat == null && puffMat == null) return;
+        StartCoroutine(TravelDustRun(ground, size, c, ringMat, puffMat));
+    }
+
+    GameObject TravelDustQuad(Material mat, Vector3 pos, out MeshRenderer mr)
+    {
+        var go = new GameObject("LiftDust");
+        go.transform.position = pos;
+        go.AddComponent<MeshFilter>().sharedMesh = QuadMesh();
+        mr = go.AddComponent<MeshRenderer>();
+        mr.sharedMaterial = mat;
+        mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        mr.receiveShadows = false;
+        travelDustGos.Add(go);
+        return go;
+    }
+
+    IEnumerator TravelDustRun(Vector3 ground, float size, Color c, Material ringMat, Material puffMat)
+    {
+        var mpb = new MaterialPropertyBlock();
+        MeshRenderer ringMr = null;
+        GameObject ring = ringMat != null ? TravelDustQuad(ringMat, ground + Vector3.up * 0.06f, out ringMr) : null;
+        if (ring != null) ring.transform.rotation = Quaternion.Euler(90f, Random.value * 360f, 0f);
+        int n = puffMat != null ? Mathf.Max(0, TravelDustPuffs) : 0;
+        var puffs = new GameObject[n];
+        var puffMr = new MeshRenderer[n];
+        var dirs = new Vector3[n];
+        float a0 = Random.value * 360f;
+        for (int i = 0; i < n; i++)
+        {
+            float ang = (a0 + i * 360f / n + Random.Range(-15f, 15f)) * Mathf.Deg2Rad;
+            dirs[i] = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * Random.Range(0.8f, 1.1f);
+            puffs[i] = TravelDustQuad(puffMat, ground, out puffMr[i]);
+        }
+        float life = Mathf.Max(0.3f, TravelDustLife);
+        for (float t = 0f; t < life; t += Time.deltaTime)
+        {
+            float k = t / life;
+            float ease = 1f - (1f - k) * (1f - k) * (1f - k);   // 빨리 퍼지고 천천히 멈춘다
+            float fadeIn = Mathf.Clamp01(t / 0.08f);
+            if (ring != null && ringMr != null)
+            {
+                float d = size * TravelDustRingScale * Mathf.Lerp(0.3f, 1f, ease);
+                ring.transform.localScale = new Vector3(d, d, 1f);
+                mpb.SetColor("_TintColor", new Color(c.r, c.g, c.b, TravelDustRingAlpha * fadeIn * (1f - k) * (1f - k)));
+                ringMr.SetPropertyBlock(mpb);
+            }
+            for (int i = 0; i < n; i++)
+            {
+                if (puffs[i] == null) continue;
+                float reach = size * TravelDustPuffReach * ease;
+                var tr = puffs[i].transform;
+                tr.position = ground + dirs[i] * (size * 0.25f + reach) + Vector3.up * (size * (0.08f + 0.1f * ease));   // 낮게 깔린 채 밀려난다
+                float s = size * TravelDustPuffSize * Mathf.Lerp(0.45f, 1f, ease);
+                tr.localScale = new Vector3(s * 1.4f, s, 1f);   // 옆으로 퍼진 납작한 덩이
+                if (cam != null) tr.rotation = cam.transform.rotation;
+                mpb.SetColor("_TintColor", new Color(c.r, c.g, c.b, TravelDustPuffAlpha * fadeIn * (1f - k)));
+                puffMr[i].SetPropertyBlock(mpb);
+            }
+            yield return null;
+        }
+        TravelDustClear();
+    }
+
+    void TravelDustClear()
+    {
+        for (int i = 0; i < travelDustGos.Count; i++)
+            if (travelDustGos[i] != null) Destroy(travelDustGos[i]);
+        travelDustGos.Clear();
+    }
+
+    // ---------- 이륙·비행 동안 행성 UI 숨기기 ----------
+    // 키트 HUD(목표·광물·행동 안내·나침반)·옛 HUD·알림 카드·큰 안내 카드·배너, 월드 표지(빛 기둥·귀환 화살표·광물 표식·재해 원·쌓임 숫자).
+    // 되돌리기: HUD·화살표·표식·쌓임 숫자·안내 카드는 탐사 화면으로 돌아오면 각자의 매 프레임 갱신이 다시 띄운다.
+    // 빛 기둥만 여기서 끈 것을 TravelShowPlanetUi(TravelTo의 정리 단계)가 되돌린다
+    bool travelBeamsHidden;
+
+    void TravelHidePlanetUi()
+    {
+        if (hud != null) hud.SetActive(false);
+        if (UseNewUi)
+        {
+            HbUiKit.HbHud.SetVisible(false, 0.12f);   // 다리도 비행 중(HbExploring=false)이면 숨기지만 0.25초 늦다
+            HbUiKit.HbToast.ClearAll();
+            HbUiKit.HbScreenFx.BannerHide();
+        }
+        if (bigCur != null && !bigHidden) { bigHidden = true; BigCardHide(true); }   // 큰 안내 카드: 남은 시간을 멈추고 내린다 (도착 뒤 다시 뜬다)
+        if (hazardPhase != HazardPhase.Idle) ResetHazard();   // 재해 원·낙하물·경고 띠
+        HbOreMarksClear();
+        if (returnArrows != null) SetReturnArrowsActive(false);
+        if (unknownGroundArrow != null) unknownGroundArrow.gameObject.SetActive(false);
+        if (pileLabel != null) pileLabel.gameObject.SetActive(false);
+        if (!travelBeamsHidden)
+        {
+            travelBeamsHidden = true;
+            foreach (var d in deposits)
+            {
+                if (d.beam != null) d.beam.enabled = false;
+                if (d.core != null) d.core.enabled = false;
+            }
+        }
+    }
+
+    void TravelShowPlanetUi()
+    {
+        if (!travelBeamsHidden) return;
+        travelBeamsHidden = false;
+        if (hazardBeamsHidden) return;   // 방전 폭풍이 끈 상태면 재해 쪽이 되돌린다
+        foreach (var d in deposits)
+        {
+            if (d.beam != null) d.beam.enabled = true;
+            if (d.core != null) d.core.enabled = true;
+        }
     }
 
     // ---------- 별 줄기 재사용 ----------

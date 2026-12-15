@@ -1722,7 +1722,12 @@ public partial class GameManager : MonoBehaviour
         }
         HideNova();
         state.Data.finalSeen = true;   // 엔딩을 끝까지 봤다
+        // 엔딩 기록과 회차 넘기기를 한 번에 저장한다: 크레딧 중에 끄면 finalSeen만 남고 회차가 그대로라
+        //   이어하기 뒤 5를 누르면 지구 귀환 비행이 다시 돌았다 (메타 디렉터 채점)
+        AchieveRunDone(state.Data.runSeconds);
+        double gain = state.CompleteExpedition();
         state.Save();
+        GameLog.Write("마지막 엔딩 끝: 항성 데이터 +" + gain + " → 자유 탐사 " + state.Data.expedition + "회차");
 
         // 5) 크레딧 → 감사 문구 → 타이틀
         yield return CreditsRoll();
@@ -1730,9 +1735,6 @@ public partial class GameManager : MonoBehaviour
         // 무한 모드 안내: 엔딩 뒤에도 이어하기로 계속 탐사할 수 있다
         yield return ThanksCard("<b>무한 모드가 열렸습니다</b>\n<size=26><color=#c8d4e0>이어하기를 누르면 지금의 기지·강화를 그대로 가지고 계속 탐사해요.\n목표 광물과 강화 최대 레벨이 끝없이 커집니다.</color></size>", 4.5f);
         // 엔딩 뒤 자유 탐사: 이 세이브를 5회차로 넘겨 둔다. 이어하기를 하면 강화·기지가 이어진 채로 계속 캘 수 있다
-        AchieveRunDone(state.Data.runSeconds);
-        double gain = state.CompleteExpedition();
-        GameLog.Write("마지막 엔딩 끝: 항성 데이터 +" + gain + " → 자유 탐사 " + state.Data.expedition + "회차");
         lastStage = -1;
         regrowAt.Clear();
         endingReadyNotified = false;

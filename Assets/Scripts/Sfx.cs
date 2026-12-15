@@ -505,6 +505,10 @@ public static class Sfx
     }
 
     public static bool ScorePlaying(string file) => scoreWant == file && score != null && score.isPlaying;
+    // 지금 걸린 장면 음악의 재생 위치(초). 그 곡이 아니거나 멈춰 있으면 -1 (엔딩 곡을 곡 구조에 맞춰 끊을 때 쓴다)
+    public static float ScoreTime(string file) => scoreFile == file && score != null && score.isPlaying ? score.time : -1f;
+    // 장면 음악이 아직 들리는가 (줄어드는 중 포함). 타이틀 곡이 엔딩 곡과 겹치지 않게 기다릴 때 쓴다
+    public static bool ScoreAudible => score != null && score.isPlaying && scoreGain > 0.01f;
 
     static System.Collections.IEnumerator LoadScoreCo(string file)
     {
@@ -674,13 +678,13 @@ public static class Sfx
             // 재해·엔딩 (VARCO Sound 파일, 2026-12-15). 같은 소리가 겹쳐 쌓이지 않게
             case "hazard_warn": return 1.2f;    // 경고 사이렌 (파일 2.2초)
             case "hazard_start": return 1.5f;   // 재해 시작 울림 (3.5초)
-            case "meteor_whistle": return 0.25f; // 운석 낙하음 (2.3초, 여러 개가 연달아 떨어진다)
+            case "meteor_whistle": return 0.25f; // 운석 낙하음 (1.25초로 잘랐다: 낙하 1.1초에 맞춤. 여러 개가 연달아 떨어진다)
             case "meteor_boom": return 0.2f;    // 운석 충돌 (3.6초)
             case "thunder": return 0.35f;       // 번개 (3.8초)
             case "erupt_roar": return 0.6f;     // 분출 굉음 (3.4초)
             case "blizzard_wind": return 2.5f;  // 눈보라 바람 (5.2초 루프 파일. 계속 깔려면 SetLoop)
             case "tower_on": return 0.5f;       // 신호탑 켜짐 (2.6초)
-            case "tower_final": return 3f;      // 마지막 신호탑 (5.2초)
+            case "tower_final": return 3f;      // 마지막 신호탑 (4.2초, 정점 2.55초)
             case "shatter_big": return 0.12f;   // 광물이 깨지는 큰 소리 (1.3초. 광역 채굴로 여러 개가 한꺼번에 깨질 때 쌓이지 않게)
             case "jump": return 0.25f;          // 점프 (0.45초)
             case "jump_land": return 0.2f;      // 착지 (0.32초)
@@ -784,21 +788,45 @@ public static class Sfx
             case "ui_confirm": return 0.45f;
             case "takeoff": return 0.65f;
             case "land": return 0.65f;
-            // 재해·엔딩 (파일은 모두 최고 -3dB로 맞췄다. 크기는 귀로 확인하지 못해 역할별 비중으로만 정했다)
-            case "hazard_warn": return 0.5f;
-            case "hazard_start": return 0.6f;
-            case "meteor_whistle": return 0.45f;
-            case "meteor_boom": return 0.7f;
-            case "thunder": return 0.6f;
-            case "erupt_roar": return 0.65f;
-            case "blizzard_wind": return 0.4f;
-            case "tower_on": return 0.6f;
-            case "tower_final": return 0.75f;
-            case "shatter_big": return 0.5f;   // 깨짐 합성음(harvest) 위에 겹쳐 깔린다
-            case "jump": return 0.4f;          // 점프·착지는 발걸음(0.42) 정도로 작게
-            case "jump_land": return 0.45f;
+            // 재해·엔딩 (VARCO 파일 12개를 활성 RMS로 다시 맞췄다, 2026-12-15: 일회성 -18dB, 경고 사이렌 -16dB, 눈보라 루프 -22dB,
+            // 점프 -23dB·착지 -24dB). 아래 값을 곱한 실효 크기: 채굴 타격 약 -16.4dB, 발걸음 약 -29dB 기준
+            case "hazard_warn": return 1f;      // 실효 -16dB, 2.2초 이어지는 사이렌: 채굴 타격(-16.4)보다 또렷하게
+            case "hazard_start": return 0.8f;   // -20dB
+            case "meteor_whistle": return 0.6f; // -22dB (가까울수록 크게: 부르는 쪽 0.12~0.5배)
+            case "meteor_boom": return 0.85f;   // -19dB (거리 배율은 부르는 쪽)
+            case "thunder": return 0.8f;
+            case "erupt_roar": return 0.85f;
+            case "blizzard_wind": return 0.6f;  // 루프 -22dB × 0.6 = -26.4dB: 바람이 깔리되 발걸음·대사를 덮지 않게
+            case "tower_on": return 0.75f;      // -20.5dB
+            case "tower_final": return 0.95f;   // -18.4dB: 엔딩 클라이맥스 (정점에서 배경 소리를 덕킹한다, UnknownPlanet.cs)
+            case "shatter_big": return 0.6f;    // -22.4dB: 깨짐 합성음(harvest) 위에 겹쳐 깔린다
+            case "jump": return 0.5f;           // -29dB: 발걸음(-29dB)과 같은 크기
+            case "jump_land": return 0.45f;     // -31dB: 점프보다 조금 작게
         }
         return 0.5f;
+    }
+
+    // ---------------- 덕킹: 큰 순간(마지막 신호탑 등)에 배경 소리(환경음·음악·장면 음악)를 잠깐 낮춘다 ----------------
+    // level: 낮춘 크기 배율(0~1), hold: 낮춘 채 유지(초), attack/release: 내려가고 돌아오는 시간(초). 효과음은 건드리지 않는다
+    static float duckLevel = 1f, duckStart = -100f, duckAttack = 0.1f, duckHold, duckRelease = 1f;
+    public static void Duck(float level, float hold, float attack = 0.12f, float release = 1.2f)
+    {
+        duckLevel = Mathf.Clamp01(level);
+        duckHold = Mathf.Max(0f, hold);
+        duckAttack = Mathf.Max(0.01f, attack);
+        duckRelease = Mathf.Max(0.01f, release);
+        duckStart = Time.unscaledTime;
+    }
+    static float DuckMul()
+    {
+        float t = Time.unscaledTime - duckStart;
+        if (t < 0f) return 1f;
+        if (t < duckAttack) return Mathf.Lerp(1f, duckLevel, t / duckAttack);
+        t -= duckAttack;
+        if (t < duckHold) return duckLevel;
+        t -= duckHold;
+        if (t < duckRelease) return Mathf.Lerp(duckLevel, 1f, Mathf.SmoothStep(0f, 1f, t / duckRelease));
+        return 1f;
     }
 
     // 매 프레임: 페이드/일시정지/비행 루프 반영 (timeScale 영향 없음)
@@ -806,6 +834,7 @@ public static class Sfx
     {
         if (!Ready) return;
         float m = Mathf.Clamp01(Master);
+        float bg = m * DuckMul();   // 배경 소리(환경음·음악·장면 음악)에만 덕킹을 곱한다
         pauseMul = Mathf.MoveTowards(pauseMul, paused ? 0.3f : 1f, dt * 3f);
 
         if (amb != null)
@@ -817,7 +846,7 @@ public static class Sfx
                 ambGain[k] = Mathf.MoveTowards(ambGain[k], ambTarget[k], dt / AmbFade);
                 // 등전력 크로스페이드
                 float g = Mathf.Sin(ambGain[k] * Mathf.PI * 0.5f);
-                s.volume = g * AmbLevel * m * pauseMul;
+                s.volume = g * AmbLevel * bg * pauseMul;
                 if (ambGain[k] <= 0f && ambTarget[k] <= 0f && s.isPlaying) s.Stop();
             }
         }
@@ -832,9 +861,9 @@ public static class Sfx
             if (!travelOn && travelGain <= 0f && travel.isPlaying) travel.Stop();
         }
 
-        TickMusic(dt, m);
-        TickSpots(dt, m);
-        TickScore(dt, m);
+        TickMusic(dt, bg);
+        TickSpots(dt, bg);
+        TickScore(dt, bg);
         TickLoop(dt, m);
     }
 

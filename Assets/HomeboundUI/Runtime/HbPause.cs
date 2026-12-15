@@ -110,24 +110,44 @@ namespace HbUiKit
             // 조작법 표 (아래)
             int n = Controls == null ? 0 : Controls.Length;
             int perCol = Mathf.Max(1, Mathf.CeilToInt(n / 3f));
-            float ctrlH = n > 0 ? 62f + perCol * 40f + 14f : 0f;
-            const float CtrlW = 1160f;
+            float rowH = Mathf.Max(40f, Mathf.Ceil(HbTheme.SizeBody * 1.6f));
+            float ctrlH = n > 0 ? 62f + perCol * rowH + 14f : 0f;
+            float CtrlW = 1160f;
             if (n > 0)
             {
                 var cp = HbUI.Panel("controls", root, false, false);
-                HbUI.Place(cp.rt, HbUI.BC, HbUI.BC, new Vector2(0f, 48f), new Vector2(CtrlW, ctrlH));
                 var cap = HbUI.Label("caption", cp.rt, ControlsCaption, HbTheme.SizeSmall, HbTheme.Gold, TextAnchor.MiddleLeft, true);
                 HbUI.Place(cap.rectTransform, HbUI.TL, HbUI.TL, new Vector2(30f, -16f), new Vector2(300f, 26f));
-                float colW = (CtrlW - 60f) / 3f;
+                // 세 칸의 폭을 글에 맞춘다: 칸마다 가장 넓은 키 + 가장 긴 설명. (예전에는 칸 폭이 같아 긴 설명이 다음 칸의 키에 닿았다)
+                var keys = new RectTransform[n];
+                var kws = new float[n];
+                var ctrlLabels = new Text[n];
+                var keyColW = new float[3];
+                var labColW = new float[3];
                 for (int i = 0; i < n; i++)
                 {
-                    int col = i / perCol, row = i % perCol;
-                    float x = 30f + col * colW, y = -62f - row * 40f;
-                    float kw;
-                    var k = HbUI.KeyCap(cp.rt, Controls[i].key, 30f, out kw);
-                    HbUI.Place(k, HbUI.TL, HbUI.ML, new Vector2(x, y), new Vector2(kw, 30f));
-                    var t = HbUI.Label("label", cp.rt, Controls[i].label, HbTheme.SizeBody, HbTheme.Text);
-                    HbUI.Place(t.rectTransform, HbUI.TL, HbUI.ML, new Vector2(x + Mathf.Max(kw, 96f) + 14f, y), new Vector2(colW - 130f, 30f));
+                    int col = Mathf.Min(2, i / perCol);
+                    keys[i] = HbUI.KeyCap(cp.rt, Controls[i].key, 30f, out kws[i]);
+                    ctrlLabels[i] = HbUI.Label("label", cp.rt, Controls[i].label, HbTheme.SizeBody, HbTheme.Text);
+                    ctrlLabels[i].horizontalOverflow = HorizontalWrapMode.Overflow;
+                    keyColW[col] = Mathf.Max(keyColW[col], Mathf.Max(kws[i], 60f));
+                    labColW[col] = Mathf.Max(labColW[col], Mathf.Ceil(ctrlLabels[i].preferredWidth));
+                }
+                const float side = 30f, keyGap = 14f, colGap = 40f;
+                float sum = 0f;
+                for (int c = 0; c < 3; c++) sum += keyColW[c] + keyGap + labColW[c];
+                CtrlW = Mathf.Max(CtrlW, side * 2f + sum + colGap * 2f);
+                float extra = (CtrlW - side * 2f - sum - colGap * 2f) / 3f;   // 남는 폭은 세 칸에 나눠 준다
+                HbUI.Place(cp.rt, HbUI.BC, HbUI.BC, new Vector2(0f, 48f), new Vector2(CtrlW, ctrlH));
+                var colX = new float[3];
+                colX[0] = side;
+                for (int c = 1; c < 3; c++) colX[c] = colX[c - 1] + keyColW[c - 1] + keyGap + labColW[c - 1] + extra + colGap;
+                for (int i = 0; i < n; i++)
+                {
+                    int col = Mathf.Min(2, i / perCol), row = i % perCol;
+                    float x = colX[col], y = -62f - row * rowH;
+                    HbUI.Place(keys[i], HbUI.TL, HbUI.ML, new Vector2(x, y), new Vector2(kws[i], 30f));
+                    HbUI.Place(ctrlLabels[i].rectTransform, HbUI.TL, HbUI.ML, new Vector2(x + keyColW[col] + keyGap, y), new Vector2(labColW[col] + 4f, rowH - 4f));
                 }
             }
 

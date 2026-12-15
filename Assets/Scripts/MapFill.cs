@@ -103,13 +103,17 @@ public partial class GameManager
         // 랜드마크: 착륙 지점(0°)과 튜토리얼 소품(HeroAngle)을 피해 다른 각도에 놓는다
         float heroA = HeroAngle[p];
         Color manTint = Color.Lerp(Color.white, HorizonTint[Mathf.Clamp(p, 0, 3)], 0.5f);
-        var wreck = SpawnPoi(wreckTemplate, heroA + 75f, def.half * 0.55f, 0.9f, 2f);
+        var wreck = SpawnPoi(wreckTemplate, heroA + 75f, def.half * 0.55f, 0.9f, 2f, false, false, "탐사선 잔해");
         if (wreck != null) TintRenderers(wreck, manTint);
-        var tower = SpawnPoi(towerTemplate, heroA - 95f, def.half * 0.42f, 1f, 2f);
+        var tower = SpawnPoi(towerTemplate, heroA - 95f, def.half * 0.42f, 1f, 2f, false, false, "신호 탑");
         if (tower != null) TintRenderers(tower, manTint);
-        // 행성 고유 랜드마크 (모델 자체가 행성 색이라 물들이지 않는다)
+        // 행성 고유 랜드마크: 행성마다 반드시 하나 (모델 자체가 행성 색이라 물들이지 않는다. 암석 아치의 결정은 모델 그림에서 회녹색으로 바꿨다)
+        // 가장 낮은 땅에 맞춰 경사에서 뜨지 않게 놓는다
         if (p >= 0 && p < landmarkTemplates.Length)
-            SpawnPoi(landmarkTemplates[p], heroA + LandmarkAngle[p], def.half * LandmarkRadius[p], 1f, LandmarkSize[p] * 0.4f);
+        {
+            if (landmarkTemplates[p] == null) GameLog.Write("[맵] 랜드마크 모델 없음: landmark_" + PlanetKey[p] + "_1.glb");
+            else SpawnPoi(landmarkTemplates[p], heroA + LandmarkAngle[p], def.half * LandmarkRadius[p], 1f, LandmarkSize[p] * 0.4f, true, true, "랜드마크");
+        }
 
         // 기지 주변 잔돌: 기지 밖 빈 바닥에 작은 바위를 드문드문 흩는다 (충돌 없음)
         SpawnBasePebbles(p);
@@ -204,27 +208,73 @@ public partial class GameManager
         go.transform.localScale = new Vector3(worldRadius * 2f / Mathf.Max(0.0001f, Mathf.Abs(ls.x)), worldRadius * 2f / Mathf.Max(0.0001f, Mathf.Abs(ls.y)), 1f);
     }
 
-    // 장애물·기지와 겹치지 않는 자리를 6번(바깥으로 3m씩) 찾는다. 끝내 못 찾으면 놓지 않는다 (예전엔 마지막 자리에 겹쳐 놓았다)
-    GameObject SpawnPoi(GameObject t, float angleDeg, float radius, float scale, float clearR = 0f)
+    // 장애물·기지와 겹치지 않는 자리를 찾는다. 처음 자리(바깥으로 3m씩 6번)에서 못 찾으면 로그를 남기고
+    // 비움 반경을 줄이고(100% → 80% → 60%) 반경 배율(1 → 0.85 → 0.7)과 각도(±12°, ±25°)를 바꿔 다시 찾는다.
+    // must(행성 고유 랜드마크)면 그래도 없을 때 맵 전체 둘레를 15°마다 훑어 반드시 한 자리를 찾는다.
+    // lowest면 발밑에서 가장 낮은 땅에 맞춰 놓는다 (큰 랜드마크가 경사에서 떠 보이지 않게)
+    static readonly float[] PoiClearMul = { 1f, 0.8f, 0.6f };
+    static readonly float[] PoiRadiusMul = { 1f, 0.85f, 0.7f };
+    static readonly float[] PoiAngleOff = { 0f, 12f, -12f, 25f, -25f };
+    GameObject SpawnPoi(GameObject t, float angleDeg, float radius, float scale, float clearR = 0f, bool lowest = false, bool must = false, string label = "소품")
     {
         if (t == null) return null;
-        float a = angleDeg * Mathf.Deg2Rad;
+        int pi = Mathf.Clamp(planetIndex, 0, Balance.Planets.Length - 1);
+        float minR = BaseMaxR(planetIndex) + 10f;
+        float maxR = Balance.Planets[pi].half - 3f;
+        float useA = angleDeg, useR = 0f;
         Vector3 pos = Vector3.zero;
         bool found = false;
-        for (int k = 0; k < 6 && !found; k++)
+        int pass = 0;
+        foreach (float cm in PoiClearMul)
         {
-            float r = radius + k * 3f;
-            float x = Mathf.Cos(a) * r, z = Mathf.Sin(a) * r;
-            pos = new Vector3(x, SurfaceY(x, z), z);
-            found = r - clearR > BaseMaxR(planetIndex) + 10f && PoiAreaClear(pos, clearR);
+            foreach (float rm in PoiRadiusMul)
+            {
+                foreach (float ao in PoiAngleOff)
+                {
+                    float cr = clearR * cm;
+                    for (int k = 0; k < 6 && !found; k++)
+                    {
+                        float r = radius * rm + k * 3f;
+                        if (r + cr * 0.5f > maxR) break;
+                        float a = (angleDeg + ao) * Mathf.Deg2Rad;
+                        float x = Mathf.Cos(a) * r, z = Mathf.Sin(a) * r;
+                        pos = new Vector3(x, SurfaceY(x, z), z);
+                        if (r - cr > minR && PoiAreaClear(pos, cr)) { found = true; useA = angleDeg + ao; useR = r; }
+                    }
+                    if (found) break;
+                    if (pass++ == 0) GameLog.Write("[맵] " + label + " 자리 못 찾음 (행성 " + pi + ", 각도 " + angleDeg.ToString("F0") + "°, 반경 " + radius.ToString("F0") + "m, 비움 " + clearR.ToString("F1") + "m) → 반경을 줄여 다시 찾는다");
+                }
+                if (found) break;
+            }
+            if (found) break;
         }
-        if (!found) return null;
+        if (!found && must)
+        {
+            // 마지막: 맵 전체 둘레를 훑는다 (비움 반경 60%)
+            float cr = clearR * 0.6f;
+            for (float r = Mathf.Max(minR + cr + 1f, radius * 0.5f); r <= maxR - cr * 0.5f && !found; r += 4f)
+                for (int s = 0; s < 24 && !found; s++)
+                {
+                    float aDeg = angleDeg + s * 15f;
+                    float a = aDeg * Mathf.Deg2Rad;
+                    float x = Mathf.Cos(a) * r, z = Mathf.Sin(a) * r;
+                    pos = new Vector3(x, SurfaceY(x, z), z);
+                    if (PoiAreaClear(pos, cr)) { found = true; useA = aDeg; useR = r; }
+                }
+        }
+        if (!found)
+        {
+            GameLog.Write("[맵] " + label + " 끝내 자리 없음: 놓지 않는다 (행성 " + pi + ")");
+            return null;
+        }
+        if (pass > 0) GameLog.Write("[맵] " + label + " 다시 찾아 놓음 (각도 " + useA.ToString("F0") + "°, 반경 " + useR.ToString("F0") + "m)");
         var go = Instantiate(t);
         go.SetActive(true);
         go.transform.SetParent(planetRoot, false);
         go.transform.localScale = t.transform.localScale * scale;
-        go.transform.rotation = Quaternion.Euler(0, angleDeg + 180f, 0);
-        PlaceBottomOnGround(go, pos.x, pos.z, SinkDepth);
+        go.transform.rotation = Quaternion.Euler(0, useA + 180f, 0);
+        if (lowest) PlaceOnLowestGround(go, pos.x, pos.z, SinkDepth);
+        else PlaceBottomOnGround(go, pos.x, pos.z, SinkDepth);
         AddObstacle(go);
         return go;
     }

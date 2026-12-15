@@ -17,6 +17,7 @@ public partial class GameManager
     //   1) 못 끝낸 회차 끝 화면(기록 → 회차 보상 → 연구, 마지막 엔딩 뒤 첫 이어하기 포함) → 회차 시작 대사 → 2) 오프라인 보상(꺼져 있으면 건너뜀) → 3) 갈림길(Update의 TryOfferFork)
     void ResumeAfterLoad(double away)
     {
+        PayPendingAchievements(true);   // 이 세이브가 아직 받지 않은 도전 과제 보상 (다른 칸·패치 전 달성분, Achievements.cs)
         if (state.Data.runEndStep > 0) { ResumeRunEnd(away); return; }   // 오프라인 보상은 연구 창을 닫은 뒤 (Prestige.CloseExpeditionScreen)
         if (!OfferOfflineReward(away) && state.Data.rewardPending > 0) OpenRewardPanel();
     }

@@ -39,8 +39,8 @@ namespace HbUiKit
             if (host != null && host.parent == layer) return;
             entries.Clear();
             host = HbUI.Rect("toasts", layer);
-            // 광물 패널 바로 아래에서 시작
-            HbUI.Place(host, HbUI.TR, HbUI.TR, new Vector2(-HbTheme.Margin, -HbTheme.Margin - 58f - 14f), new Vector2(W, 10f));
+            // 광물 패널 아래에서 시작. 광물 칸 밑에 잠깐 떠오르는 "+N"(HbHud.ShowDelta, 약 30px)이 알림 카드에 가리지 않게 그만큼 띄운다
+            HbUI.Place(host, HbUI.TR, HbUI.TR, new Vector2(-HbTheme.Margin, -HbTheme.Margin - 58f - 40f), new Vector2(W, 10f));
             HbRuntime.AddTicker(Tick);
         }
 
@@ -62,6 +62,7 @@ namespace HbUiKit
             e.rt = panel.rt;
             e.group = panel.group;
             panel.line.color = HbUI.A(accent, 0.55f);
+            if (HbHud.OverlayRaised && panel.fill != null) panel.fill.color = HbUI.A(HbTheme.PanelFill, 0.98f);   // 강화 창 위: 밑의 글자가 비치지 않게
 
             var bar = HbUI.Img("accent", panel.rt, HbSprites.White, accent);
             var brt = bar.rectTransform;
@@ -78,16 +79,19 @@ namespace HbUiKit
             }
             float textW = W - textX - 18f;
 
-            var cap = HbUI.Label("caption", panel.rt, caption, HbTheme.SizeTiny, accent, TextAnchor.UpperLeft, true);
-            HbUI.Place(cap.rectTransform, HbUI.TL, HbUI.TL, new Vector2(textX, -11f), new Vector2(textW, 20f));
+            // 제목 한 단계 작게(SizeSmall), 본문은 24px(SizeBody). 긴 본문은 줄을 바꾸고 카드 높이를 글에 맞춘다
+            float capH = Mathf.Ceil(HbTheme.SizeSmall * 1.25f);
+            var cap = HbUI.Label("caption", panel.rt, caption, HbTheme.SizeSmall, accent, TextAnchor.UpperLeft, true);
+            HbUI.Place(cap.rectTransform, HbUI.TL, HbUI.TL, new Vector2(textX, -10f), new Vector2(textW, capH));
 
-            var txt = HbUI.Label("body", panel.rt, body, HbTheme.Px(20), HbTheme.Text, TextAnchor.UpperLeft);
+            float bodyY = 10f + capH + 2f;
+            var txt = HbUI.Label("body", panel.rt, body, HbTheme.SizeBody, HbTheme.Text, TextAnchor.UpperLeft);
             txt.horizontalOverflow = HorizontalWrapMode.Wrap;
-            HbUI.Place(txt.rectTransform, HbUI.TL, HbUI.TL, new Vector2(textX, -33f), new Vector2(textW, 28f));
-            float bodyH = Mathf.Max(26f, Mathf.Ceil(txt.preferredHeight));
+            HbUI.Place(txt.rectTransform, HbUI.TL, HbUI.TL, new Vector2(textX, -bodyY), new Vector2(textW, 32f));
+            float bodyH = Mathf.Max(30f, Mathf.Ceil(txt.preferredHeight));
             txt.rectTransform.sizeDelta = new Vector2(textW, bodyH);
 
-            e.height = Mathf.Max(icon != null ? 70f : 0f, 33f + bodyH + 13f);
+            e.height = Mathf.Max(icon != null ? 70f : 0f, bodyY + bodyH + 12f);
             HbUI.Place(e.rt, HbUI.TR, HbUI.TR, new Vector2(80f, 0f), new Vector2(W, e.height));
             e.group.alpha = 0f;
             e.y = 0f;

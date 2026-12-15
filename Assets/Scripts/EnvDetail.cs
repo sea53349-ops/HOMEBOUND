@@ -117,7 +117,7 @@ public partial class GameManager
             main = null;   // 싹·얼음판은 단색 (반짝이는 표면)
             // 크리스탈 행성의 싹은 흰 수정빛: 보라색으로 하면 보라 광물(OreGlow[2])과 헷갈린다
             if (p == 2) { col = new Color(0.7f, 0.74f, 0.88f); glow = new Color(0.07f, 0.1f, 0.17f); gloss = 0.8f; }
-            else if (p == 0) { col = new Color(0.36f, 0.72f, 0.74f); glow = new Color(0.03f, 0.2f, 0.22f); gloss = 0.7f; }   // 청록 수정 싹 (광물 빛보다 훨씬 약하게)
+            else if (p == 0) { col = new Color(0.5f, 0.6f, 0.46f); glow = Color.black; gloss = 0.45f; }   // 회녹색 돌 싹: 빛을 빼고 초록 쪽으로 옮겨 청색 광물 빛(OreGlow[0])과 헷갈리지 않게
             else { col = new Color(0.82f, 0.93f, 1f); glow = new Color(0.07f, 0.13f, 0.19f); gloss = 0.55f; }   // 깨진 얼음판 (매끈하면 어두운 하늘을 비춰 회색으로 보였다)
         }
         else if (kind == 2) { col = new Color(0.25f, 0.2f, 0.2f); glow = new Color(1f, 0.38f, 0.08f); gloss = 0.2f; }
@@ -191,7 +191,7 @@ public partial class GameManager
             double roll = rng.NextDouble();
             if (p == 1 && roll < 0.2) { kind = 1; plate = true; }   // 깨진 얼음판 (가는 얼음 싹은 나뭇가지처럼 보였다)
             else if (p == 2 && roll < 0.22) kind = 1;   // 흰 수정 싹
-            else if (p == 0 && roll < 0.03) kind = 1;   // 청록 수정 싹 (키아트 톤). 작고 어둡게: 청색 광물과 헷갈리지 않게
+            else if (p == 0 && roll < 0.03) kind = 1;   // 회녹색 돌 싹 (발광 없음). 작고 어둡게: 청색 광물과 헷갈리지 않게
             else if (p == 3 && roll < 0.07) kind = 2;   // 불씨 돌
 
             if (kind == 1 && !plate)

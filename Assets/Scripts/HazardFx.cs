@@ -51,6 +51,15 @@ public partial class GameManager
     MaterialPropertyBlock gustMpb;
     float skyMeteorT;
     readonly bool[] hazardIntroShown = new bool[4];
+    // 첫 재해 카드 조정 값 (UpdateHazardIntroCard)
+    public static float HazardIntroCardSecs = 3.5f;      // 카드가 떠 있는 최대 시간
+    public static float HazardIntroCardY = 322f;         // 화면 가운데에서 위로 (경고 띠와 같은 자리: 접히면 띠가 이어받는다)
+    public static float HazardIntroDismissDelay = 0.4f;  // 뜨자마자 누른 키로 바로 닫히지 않게
+    public static float HazardIntroDismissMove = 3f;     // 탐사선이 이만큼(m) 움직이면 닫는다
+    public static float HazardIntroMoveDelay = 1.2f;     // 이동으로 닫는 것은 이만큼 보여 준 뒤부터 (달리던 중이면 읽기도 전에 사라지지 않게)
+    BigNotice hazardIntroCard;
+    float hazardIntroCardShownAt = -1f;
+    Vector3 hazardIntroCardFrom;
 
     Material FxMat(string tex, string fallbackTex) => VfxAdditiveMat(tex, fallbackTex != null ? VfxAdditiveMat(fallbackTex, null) : null);
 
@@ -158,9 +167,7 @@ public partial class GameManager
         if (m.scorch != null) m.scorch.gameObject.SetActive(false);
         if (m.fireball != null) m.fireball.gameObject.SetActive(true);
         meteors.Add(m);
-        // 떨어지는 소리: 가까운 운석일수록 크게 (파일이 없으면 조용히, Hazard.HazardSfx)
-        float pd = probe != null ? Dist(probe.position, target) : 99f;
-        if (pd < 25f) HazardSfx("meteor_whistle", null, Mathf.Lerp(0.5f, 0.12f, pd / 25f), 0.7f);
+        // 떨어지는 소리(meteor_whistle)는 경고 원이 생길 때 그 자리에서 3D로 낸다 (Hazard.SpawnStrike → HazardSfx3D)
     }
 
     Meteor BuildMeteor()
@@ -191,7 +198,10 @@ public partial class GameManager
             rockGo = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             var c = rockGo.GetComponent<Collider>();
             if (c != null) Destroy(c);
-            rockGo.GetComponent<MeshRenderer>().material.color = new Color(0.25f, 0.22f, 0.2f);
+            // .material을 건드리면 운석마다 재질 사본이 생긴다: 색만 MaterialPropertyBlock으로
+            var rockMpb = new MaterialPropertyBlock();
+            rockMpb.SetColor("_Color", new Color(0.25f, 0.22f, 0.2f));
+            rockGo.GetComponent<MeshRenderer>().SetPropertyBlock(rockMpb);
             rockGo.transform.SetParent(pivot, false);
             rockGo.transform.localScale = Vector3.one * 1.2f;
         }
@@ -261,6 +271,7 @@ public partial class GameManager
     void UpdateMeteors(float dt)
     {
         UpdateLavaFx3D(dt);   // 분출 기둥·튄 용암 덩어리·분출구 덩어리가 식고 가라앉는다 (LavaFx3D.cs). 재해가 없을 때도 돈다
+        int lit = 0;   // 이번 프레임에 켠 운석 점광원 수 (새 운석부터 MeteorLightMax개까지)
         for (int i = meteors.Count - 1; i >= 0; i--)
         {
             var m = meteors[i];
@@ -284,7 +295,7 @@ public partial class GameManager
                     m.mpb.SetColor("_TintColor", new Color(1f, 0.7f, 0.35f, 0.9f));
                     m.fireballMr.SetPropertyBlock(m.mpb);
                 }
-                if (m.light != null) m.light.intensity = (3f + 4f * f) * flick;
+                SetMeteorLight(m, (3f + 4f * f) * flick, ref lit);
                 // 꼬리에서 불티가 흩날린다
                 if (hazardEmbers != null && Random.value < 0.8f)
                     EmitBurst(hazardEmbers, m.go.transform.position, 2, 0.4f, new Vector2(-1f, 2f), new Vector2(0.5f, 2.5f));
@@ -311,7 +322,7 @@ public partial class GameManager
                     m.mpb.SetColor("_TintColor", new Color(1f, 0.5f, 0.2f, 0.9f * (0.35f + 0.65f * heat)));
                     m.scorchMr.SetPropertyBlock(m.mpb);
                 }
-                if (m.light != null) m.light.intensity = 3.5f * heat * flick;
+                SetMeteorLight(m, 3.5f * heat * flick, ref lit);   // 식으면(0.4 아래) 끈다
                 if (hazardEmbers != null && Random.value < 0.35f * heat)
                     EmitBurst(hazardEmbers, m.to + Vector3.up * 0.3f, 1, 0.6f, new Vector2(1f, 3f), new Vector2(0f, 0.5f));
                 if (k >= 1f) { m.phase = 2; m.age = 0f; }
@@ -336,9 +347,20 @@ public partial class GameManager
                 m.mpb.SetColor("_TintColor", new Color(1f, 0.5f, 0.2f, 0.32f * (1f - u)));
                 m.scorchMr.SetPropertyBlock(m.mpb);
             }
-            if (m.light != null) m.light.intensity = 0f;
+            SetMeteorLight(m, 0f, ref lit);
             if (u >= 1f) RetireMeteor(i);
         }
+    }
+
+    // 운석 점광원 상한: 동시에 MeteorLightMax개까지 (새 운석 우선). 식은 운석과 상한을 넘은 운석은 빛을 끈다
+    const int MeteorLightMax = 3;
+    static void SetMeteorLight(Meteor m, float intensity, ref int lit)
+    {
+        if (m.light == null) return;
+        bool on = intensity > 0.4f && lit < MeteorLightMax;
+        if (on) lit++;
+        if (m.light.enabled != on) m.light.enabled = on;
+        if (on) m.light.intensity = intensity;
     }
 
     void MeteorLand(Meteor m)
@@ -452,13 +474,14 @@ public partial class GameManager
         {
             if (t == null) { if (lgo != null) Destroy(lgo); yield break; }
             FaceCamUpright(t);
-            // 두세 번 깜빡이며 사그라든다
+            // 두세 번 깜빡이며 사그라든다. 흔들림·번쩍임을 끈 설정(HbShakeMul 0)이면 깜빡이지 않고 한 번 서서히 사라진다
             float k = a / life;
-            float on = (k < 0.18f || (k > 0.3f && k < 0.45f) || (k > 0.6f && k < 0.7f)) ? 1f : 0.25f;
+            bool noFlicker = HbShakeOff || HbShakeMul <= 0.001f;
+            float on = noFlicker ? 1f : (k < 0.18f || (k > 0.3f && k < 0.45f) || (k > 0.6f && k < 0.7f)) ? 1f : 0.55f;
             float fade = 1f - k;
             mpb.SetColor("_TintColor", new Color(0.75f, 0.85f, 1f, on * fade));
             mr.SetPropertyBlock(mpb);
-            if (l != null) l.intensity = 9f * on * fade;
+            if (l != null) l.intensity = 5f * on * fade;
             yield return null;
         }
         if (t != null) Destroy(t.gameObject);
@@ -850,14 +873,51 @@ public partial class GameManager
     {
         if (kind < 0 || kind >= hazardIntroShown.Length || hazardIntroShown[kind]) return;
         hazardIntroShown[kind] = true;
-        // 큰 안내가 바로 뜨면 경고가 끝날 때까지 위쪽 경고 띠는 숨긴다 (Hazard.cs): 처음 만난 재해는 노바 대사와 큰 카드 둘만 보인다.
-        // 창 때문에 미뤄지면 띠는 그대로 둔다
-        if (!BigNoticeBlocked) hazardIntroUntil = Time.time + Mathf.Max(7f, Balance.HazardWarnSeconds);
-        // 급한 카드: 줄 맨 앞에 서고, 경고·진행 시간이 지나면 버린다 (Tutorial.cs 대기열)
-        ShowBigNotice("<size=40><b><color=#ff8a70>" + Balance.HazardNames[kind] + " 접근</color></b></size>\n"
-            + "<size=28>" + Balance.HazardEffects[kind] + "</size>\n"
-            + "<size=26><color=#ffd76a>" + Balance.HazardAvoid[kind] + "</color></size>", 7f,
-            urgent: true, validFor: Balance.HazardWarnSeconds + 5f);
+        // 카드가 떠 있는 동안만 위쪽 경고 띠를 숨긴다 (같은 자리에 카드가 뜨고, 접히면 띠가 이어받는다. Hazard.cs ShowHazardBanner)
+        if (!BigNoticeBlocked) hazardIntroUntil = Time.time + HazardIntroCardSecs + 0.6f;
+        // 카드는 '무슨 일이 일어나는지'만. 어떻게 피하는지는 노바 대사와 뒤이은 경고 띠가 말한다 (같은 말을 두 번 하지 않는다).
+        // 급한 카드: 줄 맨 앞에 선다. 경고가 끝나기 전에 못 띄웠으면 버린다 (원이 생긴 뒤에는 뜨지 않는다)
+        ShowBigNoticeKit(Balance.HazardNames[kind] + " 접근", Balance.HazardEffects[kind], null, 2, HazardIntroCardSecs,
+            urgent: true, validFor: Mathf.Max(1f, Balance.HazardWarnSeconds - HazardIntroCardSecs));
+        hazardIntroCard = bigNotices.Count > 0 ? bigNotices[0] : null;
+        hazardIntroCardShownAt = -1f;
+    }
+
+    // 첫 재해 카드: 위쪽(경고 띠 자리)에 짧게 띄우고, 키를 누르거나 움직이거나 재해가 시작되면 바로 접는다.
+    // 화면 가운데(조준점·경고 원·낙하 지점)를 가리지 않는다. Tutorial.cs의 카드 대기열은 그대로 쓰고 자리·시간만 바꾼다
+    void UpdateHazardIntroCard()
+    {
+        if (hazardIntroCard == null) return;
+        if (bigCur != hazardIntroCard)
+        {
+            // 대기열에서 버려졌거나 이미 내려갔다
+            if (hazardIntroCardShownAt >= 0f || !bigNotices.Contains(hazardIntroCard)) hazardIntroCard = null;
+            return;
+        }
+        if (hazardIntroCardShownAt < 0f) { hazardIntroCardShownAt = Time.time; hazardIntroCardFrom = probe != null ? probe.position : Vector3.zero; }
+        if (UseNewUi && hbNotice != null)
+        {
+            var p = hbNotice.rt.anchoredPosition;
+            if (!Mathf.Approximately(p.y, HazardIntroCardY)) hbNotice.rt.anchoredPosition = new Vector2(p.x, HazardIntroCardY);
+        }
+        if (hazardPhase != HazardPhase.Warning) { DismissHazardIntroCard(); return; }   // 원이 생기면 바로 접는다
+        if (bigHidden) return;
+        float shown = Time.time - hazardIntroCardShownAt;
+        bool moved = probe != null && (probe.position - hazardIntroCardFrom).sqrMagnitude > HazardIntroDismissMove * HazardIntroDismissMove;
+        bool key = shown > HazardIntroDismissDelay && Input.anyKeyDown;
+        if (key || (shown > HazardIntroMoveDelay && moved)) DismissHazardIntroCard();
+    }
+
+    void DismissHazardIntroCard()
+    {
+        if (hazardIntroCard != null && bigCur == hazardIntroCard)
+        {
+            if (bigHidden) { bigCur = null; bigHidden = false; bigGap = 0.5f; }   // 창 때문에 내려 둔 카드: 다시 띄우지 않고 버린다
+            else hopT = 0f;   // 다음 프레임 대기열이 서서히 내린다 (Tutorial.cs UpdateBigNotice)
+        }
+        else if (hazardIntroCard != null) bigNotices.Remove(hazardIntroCard);
+        hazardIntroCard = null;
+        hazardIntroUntil = -1f;   // 위쪽 경고 띠가 바로 이어받는다
     }
 }
 

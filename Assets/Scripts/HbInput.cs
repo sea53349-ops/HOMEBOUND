@@ -13,7 +13,7 @@ using HbUiKit;
 public partial class GameManager
 {
     internal const string KeyMine = HbKeys.Mine, KeyScan = HbKeys.Scan, KeyBuild = HbKeys.Build;
-    internal const string KeyInteract = "interact", KeyJump = "jump", KeyArea = "area", KeyInv = "inventory";
+    internal const string KeyInteract = "interact", KeyJump = "jump", KeyArea = "area", KeyInv = "inventory", KeyResearch = "research";
 
     // ---------- 키 읽기 ----------
 
@@ -65,6 +65,7 @@ public partial class GameManager
         HbKeys.Define(KeyInteract, "상호작용 (기지·탐사선·드론)", KeyCode.F);
         HbKeys.Define(KeyBuild, "기지 건설", KeyCode.B);
         HbKeys.Define(KeyInv, "인벤토리", KeyCode.I);
+        HbKeys.Define(KeyResearch, "연구 창 (강화 창에서)", KeyCode.Q);
 
         // 고를 수 없는 키에 원본의 고정 키를 더한다 (키트 기본: Esc, Enter, ↑↓, 1~5)
         KeyCode[] fixedKeys =
@@ -172,6 +173,7 @@ public partial class GameManager
             new HbKeyHint(KeyLabel(KeyBuild, "B"), "기지 건설"),
             new HbKeyHint(KeyLabel(KeyInv, "I"), "인벤토리"),
             new HbKeyHint("↑↓ · Enter", "강화 고르기 · 구매"),
+            new HbKeyHint(KeyLabel(KeyResearch, "Q"), "강화 창에서 연구 창"),
             new HbKeyHint("T", UseNewUi ? "튜토리얼 건너뛰기 (길게)" : "튜토리얼 건너뛰기"),
             new HbKeyHint("Esc", "일시정지"),
         };

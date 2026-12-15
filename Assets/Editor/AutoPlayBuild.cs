@@ -361,15 +361,111 @@ public static class AutoPlayBuild
             for (int lv = 0; lv < 30; lv++)
                 if (!(g.CostAt(i, lv) >= 1)) { ok &= Check("비용이 1 이상: " + Balance.Upgrades[i].name + " Lv" + lv, false); break; }
 
+        // 강화 비용 광물 (Balance.CostOreFor, 2026-12-15 사용자 지정): 기지/탐사선 강화 1·4·7단계 파랑, 2·5·8단계 노랑, 3·6·9단계 보라 (10단계부터 같은 순환)
+        {
+            bool cyc = true;
+            for (int step = 1; step <= 12; step++) cyc &= Balance.CostOreFor(evolve, step - 1) == (step - 1) % 3;
+            ok &= Check("비용 광물: 기지 강화 1·4·7 파랑, 2·5·8 노랑, 3·6·9 보라", cyc
+                        && Balance.CostOreFor(evolve, 0) == 0 && Balance.CostOreFor(evolve, 3) == 0 && Balance.CostOreFor(evolve, 6) == 0
+                        && Balance.CostOreFor(evolve, 1) == 1 && Balance.CostOreFor(evolve, 4) == 1 && Balance.CostOreFor(evolve, 7) == 1
+                        && Balance.CostOreFor(evolve, 2) == 2 && Balance.CostOreFor(evolve, 5) == 2 && Balance.CostOreFor(evolve, 8) == 2);
+            // 일반 강화: 회차 구간(Lv9, Lv17)이 시작되면 다시 파랑, 구간 안에서는 광물 번호가 내려가지 않는다
+            bool stair = true;
+            for (int i = 0; i < Balance.Upgrades.Length; i++)
+            {
+                if (i == evolve || Balance.IsRemoved(i)) continue;
+                for (int lv = 1; lv < 8; lv++) stair &= Balance.CostOreFor(i, lv) >= Balance.CostOreFor(i, lv - 1);
+                for (int lv = 9; lv < 16; lv++) stair &= Balance.CostOreFor(i, lv) >= Balance.CostOreFor(i, lv - 1);
+                stair &= Balance.CostOreFor(i, 8) == 0 && Balance.CostOreFor(i, 16) == 0 && Balance.CostOreFor(i, 7) == 3;
+            }
+            ok &= Check("비용 광물: 일반 강화는 구간마다 파랑 → 용암 계단, Lv9·Lv17에서 다시 파랑", stair);
+            // 아직 못 가는 행성의 광물은 요구하지 않는다 (1회차 새 게임: 암석 행성만 열림 → 모두 파랑)
+            var lk = new GameState();
+            lk.ResetData();
+            bool open = true;
+            for (int i = 0; i < Balance.Upgrades.Length; i++)
+            {
+                for (int lv = 0; lv < 8; lv++) { lk.Data.levels[i] = lv; open &= lk.IsOreAvailable(lk.CostOre(i)); }
+                lk.Data.levels[i] = 0;   // 기지 강화 레벨이 남아 행성이 열린 채로 다음 강화를 보지 않게
+            }
+            ok &= Check("비용 광물: 못 가는 행성의 광물을 요구하지 않음", open);
+            // 대신 내는 아래 광물은 변환 비율만큼 비싸다 (엔진 Lv3 = 노랑 몫 → 파랑 ×3)
+            var lk2 = new GameState();
+            lk2.ResetData();
+            lk2.Data.levels[engine] = 2;
+            double blueCost = lk2.Cost(engine);
+            lk2.Data.levels[evolve] = 1;   // 얼음 행성이 열리면 노랑으로
+            ok &= Check("비용 광물: 잠긴 광물 대신 파랑이면 변환 비율만큼", lk2.CostOre(engine) == 1
+                        && Math.Abs(blueCost - lk2.Cost(engine) * Balance.ConvertRatio) <= Balance.ConvertRatio);
+        }
+
+        // 채굴 도구: 채굴 팔 6레벨마다 다음 도구 (6·12·18·24)
+        {
+            bool tools = Balance.MiningTools.Length == 5;
+            for (int k = 0; k < Balance.MiningTools.Length; k++)
+                tools &= Balance.MiningTools[k].minLevel == 6 * k && Balance.MiningToolAt(6 * k) == k && (k == 0 || Balance.MiningToolAt(6 * k - 1) == k - 1);
+            ok &= Check("채굴 도구: 6레벨마다 다음 단계, 마지막 Lv24", tools && Balance.MiningToolAt(99) == Balance.MiningTools.Length - 1
+                        && Balance.Upgrades[(int)Balance.Up.Mining].maxLevel == Balance.MiningTools[Balance.MiningTools.Length - 1].minLevel);
+        }
+
+        // 시추 설비: 지금 서 있는 행성의 기지만, 그 행성 광물만 쌓는다
+        {
+            var d = new GameState();
+            d.ResetData();
+            d.Data.levels[(int)Balance.Up.Drill] = 1;
+            for (int p = 0; p < Balance.Planets.Length; p++) d.Data.baseBuilt[p] = true;
+            int ore = d.DrillTick(1, out double amt);
+            bool only = ore == Balance.Planets[1].ore && amt > 0 && d.Data.warehouse[ore] == amt;
+            for (int k = 0; k < d.Data.warehouse.Length; k++) if (k != ore) only &= d.Data.warehouse[k] == 0;
+            int none = d.DrillTick(-1, out double amt2);   // 비행 중
+            d.Data.baseBuilt[2] = false;
+            int noBase = d.DrillTick(2, out double amt3);  // 기지 없는 행성
+            ok &= Check("시추: 지금 행성 광물만 (다른 행성 기지는 쌓지 않음)", only && none < 0 && amt2 == 0 && noBase < 0 && amt3 == 0);
+        }
+
         // 다음 기지/탐사선 강화: 다음 행성 해금 + 보상 1개
         g.Data.warehouse[g.CostOre(evolve)] = g.Cost(evolve);
         g.Data.forks = new int[Balance.ForkCount];
         ok &= Check("강화 Lv1: 얼음 행성 해금 + 보상 고르기 없음", g.Buy(evolve) && g.IsPlanetUnlocked(1) && !g.IsPlanetUnlocked(2) && g.Data.rewardPending == 0);
         ok &= Check("강화 1번째: 갈림길 '나르는 방식'이 열린다", g.ForkDue == Balance.ForkHaul);
         g.ChooseFork(Balance.ForkHaul, 1);
-        ok &= Check("갈림길 고른 뒤: 강화 2번째 전에는 다음 갈림길 없음", g.ForkDue < 0 && g.ForksChosen == 1);
+        ok &= Check("강화 1번째: 이어서 '스캔 방식'", g.ForkDue == Balance.ForkScan);
+        g.ChooseFork(Balance.ForkScan, 1);
+        ok &= Check("갈림길 고른 뒤: 강화 2번째 전에는 다음 갈림길 없음", g.ForkDue < 0 && g.ForksChosen == 2);
+
+        // 갈림길 트리거는 하나: 이번 회차 기지/탐사선 강화 1·2·3번째 (단계 달성·재해로는 열리지 않는다. 무한 모드도 같다)
+        {
+            var fk = new GameState();
+            fk.ResetData();
+            int evo = (int)Balance.Up.BaseEvolve;
+            fk.Data.runHazards = 3;
+            fk.AddMined(0, fk.StageGoal(0));
+            ok &= Check("갈림길 트리거: 강화 전에는 재해·단계 달성으로 열리지 않음", fk.ForkDue < 0);
+            int[] want = { Balance.ForkHaul, Balance.ForkScan, Balance.ForkDig, Balance.ForkHazard, Balance.ForkEarn };
+            int[] atLv = { 1, 1, 2, 2, 3 };
+            bool seq = true;
+            for (int i = 0; i < want.Length; i++)
+            {
+                fk.Data.levels[evo] = atLv[i];
+                if (i > 0 && atLv[i] != atLv[i - 1]) seq &= fk.ForkDue == want[i];
+                seq &= fk.ForkDue == want[i] && fk.ForkEvolveLevel(want[i]) == atLv[i];
+                fk.ChooseFork(want[i], 1);
+                if (i + 1 < want.Length && atLv[i + 1] != atLv[i]) seq &= fk.ForkDue < 0;   // 같은 강화 순번의 갈림길을 다 고르면 다음 강화까지 없다
+            }
+            ok &= Check("갈림길 트리거: 강화 1번째 나르는·스캔 → 2번째 캐는·재해 → 3번째 버는", seq && fk.ForksChosen == Balance.ForkCount && fk.ForkDue < 0);
+            // 무한 모드: 회차 시작 레벨 + 1·2·3번째
+            fk.Data.expedition = Balance.FinalExpedition + 1;
+            fk.Data.levels[evo] = Balance.EvolveCapAt(fk.Data.expedition - 1);
+            fk.Data.runStartLevels = (int[])fk.Data.levels.Clone();
+            fk.Data.forks = new int[Balance.ForkCount];
+            bool none = fk.ForkDue < 0;
+            fk.Data.levels[evo]++;
+            ok &= Check("갈림길 트리거: 무한 모드도 회차의 강화 1번째에 '나르는 방식'", none && fk.ForkDue == Balance.ForkHaul
+                        && fk.ForkEvolveLevel(Balance.ForkHaul) == fk.Data.levels[evo]);
+        }
 
         // 스캐너: 최대 레벨에서 대기시간이 정확히 최소에 닿는다 (그 위 레벨은 효과가 없으므로 없어야 한다)
+        g.Data.forks = new int[Balance.ForkCount];   // 앞 테스트가 고른 '집중 스캔'이 대기시간을 줄이지 않게
         g.Data.levels[scanner] = Balance.Upgrades[scanner].maxLevel;
         ok &= Check("스캐너: 최대 레벨 = 대기시간 최소", Mathf.Approximately(g.ScanCooldown, 0.8f) && g.IsMaxed(scanner));
         g.Data.levels[scanner] = Balance.Upgrades[scanner].maxLevel - 1;
@@ -469,6 +565,62 @@ public static class AutoPlayBuild
         ok &= Check("정밀 착륙: 최대 10곳, 더 못 삼", m.LandingReveal == 10 && !m.CanBuyPerk(Balance.PerkLanding));
         var j = JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(m.Data));
         ok &= Check("세이브: 회차 끝 필드 왕복", j.runEndStep == 1 && j.runEndForks.Length == Balance.ForkCount);
+
+        // 메타 재채점: 세 번째 카드·무한 모드 카드 돌리기·유물·회차 기록·만선 정제·폭풍 채굴
+        {
+            bool third = true;
+            for (int k = 0; k < Balance.ForkCount; k++) third &= GameState.ForkOfferedAt(k, 1).Length == 2 && GameState.ForkOfferedAt(k, 2).Length == 3;
+            ok &= Check("갈림길: 1회차 두 장, 2회차부터 다섯 갈림길 모두 세 장", third);
+            int fr = Balance.FinalExpedition + 1;
+            var a1 = GameState.ForkOfferedAt(Balance.ForkHaul, fr); var a2 = GameState.ForkOfferedAt(Balance.ForkHaul, fr + 1);
+            ok &= Check("갈림길: 무한 모드는 두 장, 회차마다 세트가 바뀜", a1.Length == 2 && a2.Length == 2 && (a1[0] != a2[0] || a1[1] != a2[1]));
+            var rr = new GameState();
+            rr.ResetData();
+            rr.Data.expedition = fr;
+            int dropped = 6 - a1[0] - a1[1];
+            ok &= Check("갈림길: 무한 모드에서 빠진 카드는 고를 수 없음", !TryFork(rr, Balance.ForkHaul, dropped) && TryFork(rr, Balance.ForkHaul, a1[0]));
+            rr.ChooseFork(Balance.ForkHaul, a1[0]);
+            ok &= Check("갈림길: 골라 본 카드가 남음", rr.ForkCardsSeenCount == 1);
+            rr.Data.forks = new int[Balance.ForkCount];
+            rr.Data.runStartLevels = (int[])rr.Data.levels.Clone();
+            ok &= Check("유물 선견: 고르기 전에는 강화 전 갈림길 없음", rr.ForkDue < 0);
+            rr.ApplyRelic(Balance.RelicEarlyFork);
+            ok &= Check("유물 선견: 출발하자마자 나르는 방식", rr.ForkDue == Balance.ForkHaul && rr.ForkEvolveLevel(Balance.ForkHaul) == rr.RunStartEvolveLevel);
+            int evo = (int)Balance.Up.BaseEvolve;
+            var q = new GameState(); q.ResetData();
+            double evoCost = q.Cost(evo);
+            q.ApplyRelic(Balance.RelicFreeEvolve);
+            ok &= Check("유물 보급 상자: 첫 강화 비용만큼 창고에", q.Data.warehouse[q.CostOre(evo)] >= evoCost && q.Buy(evo));
+            q.ApplyRelic(Balance.RelicCargo);
+            ok &= Check("유물: 한 회차에 하나", q.Data.relicRun == Balance.RelicFreeEvolve + 1);
+            // 회차 기록: 이번 회차 조각 수, 지난 탐사 비교, 무한 모드 최단
+            var w = new GameState(); w.ResetData();
+            w.Data.runSeconds = 600; w.Data.harmonyRunMask = 0b1011;
+            w.CompleteExpedition();
+            w.Data.runSeconds = 500;
+            w.CompleteExpedition();
+            ok &= Check("기록: 이번 회차 조각 수·지난 탐사 시간", w.Data.runEndHarmony == 0 && w.Data.runEndPrevSeconds == 600 && w.Data.runEndSeconds == 500);
+            w.Data.expedition = fr; w.Data.runSeconds = 400; w.CompleteExpedition();
+            w.Data.runSeconds = 450; w.CompleteExpedition();
+            ok &= Check("기록: 무한 모드 최단·횟수", w.Data.freeRuns == 2 && w.Data.freeBestSeconds == 400 && !w.Data.runEndFreeBest && w.Data.relicRun == 0);
+            var h3 = new GameState(); h3.ResetData(); h3.Data.harmonyRunMask = 0b0110; h3.CompleteExpedition();
+            ok &= Check("기록: 조각 수는 그 회차 몫", h3.Data.runEndHarmony == 2);
+            // 만선 정제: 덜 찼으면 정제만, 가득이면 ×ForkFullSubmitMul
+            var f = new GameState(); f.ResetData(); f.Data.expedition = 2;
+            f.ChooseFork(Balance.ForkEarn, 3);
+            double cap2 = f.CargoCap;
+            f.Data.cargo[0] = Math.Floor(cap2 * 0.5);
+            double half = f.Submit();
+            f.Data.cargo[0] = cap2;
+            double full = f.Submit();
+            ok &= Check("만선 정제: 가득 찬 제출만 배율", Math.Abs(half - Math.Round(Math.Floor(cap2 * 0.5) * f.RefineMultiplier)) < 1.5 && full >= Math.Round(cap2 * f.RefineMultiplier * Balance.ForkFullSubmitMul) - 1);
+            // 폭풍 채굴: 재해 중에만 채굴량이 늘고, 잃는 화물은 늘어난다
+            var st = new GameState(); st.ResetData(); st.Data.expedition = 2;
+            st.ChooseFork(Balance.ForkHazard, 3);
+            double calm = st.DepositAmount; st.HazardActive = true; double storm = st.DepositAmount;
+            st.Data.cargo[0] = 100;
+            ok &= Check("폭풍 채굴: 재해 중 채굴량 증가, 손실 증가", storm > calm && st.LoseCargo(0.10) == Math.Ceiling(100 * 0.10 * Balance.ForkStormLossMul - 1e-9));
+        }
 
         // 표 길이가 서로 맞는지 (하나만 고치면 실행 중에 범위 오류가 난다)
         ok &= Check("표: 광물 수 = 행성 수 = 광물 모델 수", Balance.OreName.Length == Balance.Planets.Length && Balance.OreModel.Length == Balance.OreName.Length);

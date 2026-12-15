@@ -37,8 +37,12 @@ public partial class GameManager
     const float UnknownFinalFlashPeak = 0.42f, UnknownFinalFlashTime = 0.6f;   // 마지막 탑: 화면 번쩍임 (한 번, 짧게)
     const float UnknownFinalShake = 0.16f, UnknownFinalShakeTime = 1.1f;       // 마지막 탑: 흔들림 (화면 흔들림 설정을 따른다)
     const float UnknownFinalPopTime = 1.8f, UnknownFinalPopWidth = 14f;        // 마지막 탑: 빛 기둥이 크게 번졌다 가라앉는 시간·폭
-    const float UnknownRevealDelay = 1.2f;                                     // 마지막 탑을 켠 뒤 잔해 위 빛 기둥이 서기까지 (번쩍임과 겹치지 않게)
+    const float UnknownRevealDelay = 1.2f;                                     // 소리 정점(번쩍임) 뒤 잔해 위 빛 기둥이 서기까지 (번쩍임과 겹치지 않게)
+    public static float UnknownFinalPeak = 2.55f;      // tower_final.wav의 정점 (파일 앞 1초를 잘라 3.55초 → 2.55초. 파일을 바꾸면 이 값도)
+    public static float UnknownFinalChargeTop = 0.35f; // 정점 직전까지 빛 기둥이 차오르는 정도 (정점의 폭을 1로 볼 때)
+    public static float UnknownFinalDuck = 0.35f, UnknownFinalDuckHold = 0.9f, UnknownFinalDuckRelease = 1.6f;   // 정점에서 앰비언스를 잠깐 낮춘다 (크기 배율, 유지, 회복 초)
     const float CreditsSkipHold = 1f;                                          // 크레딧 건너뛰기: 아무 키나 이만큼 누르고 있어야 한다
+    public static float CreditsEndSongAt = 47.5f, CreditsMinDur = 24f, CreditsMaxDur = 40f;   // 크레딧 길이 (위 CreditsRoll 설명)
     const float CreditsMusicUp = 3f;                                           // 크레딧이 시작되면 엔딩 곡이 이 시간에 걸쳐 제 크기로
 
     // 신호탑·잔해 위치 (무대 원점 기준, 착륙한 탐사선이 원점. 켜야 하는 탑 수 = 이 배열 길이)
@@ -327,11 +331,12 @@ public partial class GameManager
                 if (lit >= towerN)
                 {
                     // 마지막 탑: 클라이맥스. 올라가는 음 + 한 번의 번쩍임 + 흔들림, 빛 기둥이 크게 번진 뒤 잔해 위에 빛이 선다
+                    // 소리(tower_final)는 차오르다 UnknownFinalPeak초에 정점이 온다: 빛 기둥은 그때까지 차오르고, 번쩍임·흔들림·덕킹은 정점에 맞춘다
                     tw.final = true;
+                    tw.litT = -UnknownFinalPeak;
                     Sfx.Play("tower_final", 1f);
-                    if (UseNewUi) HbUiKit.HbScreenFx.Flash(new Color(0.75f, 1f, 0.98f), UnknownFinalFlashTime, UnknownFinalFlashPeak);
-                    unknownShakeLeft = UnknownFinalShakeTime;
-                    StartCoroutine(RevealUnknownWreckLater(UnknownRevealDelay));
+                    StartCoroutine(UnknownFinalPeakFx());
+                    StartCoroutine(RevealUnknownWreckLater(UnknownFinalPeak + UnknownRevealDelay));
                 }
                 else Sfx.Play("tower_on", 0.9f);
             }
@@ -474,6 +479,7 @@ public partial class GameManager
 
     Vector3 UnknownWreckWorld() => unknownWreck != null ? unknownWreck.position : UnknownGround(UnknownWreckPos.x, UnknownWreckPos.z);
 
+    // 지금 쓰는 곳 없음 (길 안내는 UnknownArrow.UnknownNextUnlitInOrder: 배열 순서). 나중을 위해 지우지 않고 둔다
     int UnknownNearestUnlit(Vector3 p)
     {
         int best = -1;
@@ -497,6 +503,34 @@ public partial class GameManager
     }
 
     float unknownShakeLeft;   // 마지막 탑 흔들림 남은 시간
+
+    // 마지막 탑 소리의 정점: 번쩍임(옛 UI 포함) + 흔들림 + 앰비언스 덕킹
+    IEnumerator UnknownFinalPeakFx()
+    {
+        for (float t = 0f; t < UnknownFinalPeak; t += Time.deltaTime) yield return null;
+        if (unknownRoot == null) yield break;   // 무대가 이미 치워졌다
+        Sfx.Duck(UnknownFinalDuck, UnknownFinalDuckHold, 0.12f, UnknownFinalDuckRelease);
+        unknownShakeLeft = UnknownFinalShakeTime;
+        var col = new Color(0.75f, 1f, 0.98f);
+        if (UseNewUi) { HbUiKit.HbScreenFx.Flash(col, UnknownFinalFlashTime, UnknownFinalFlashPeak); yield break; }
+        // 옛 UI: 화면 전체 판 하나를 잠깐 띄운다 (무대 정리 때 unknownOwned와 함께 지워진다)
+        if (uiCanvas == null) yield break;
+        var go = new GameObject("UnknownFlash", typeof(RectTransform), typeof(Image));
+        go.transform.SetParent(uiCanvas.transform, false);
+        unknownOwned.Add(go);
+        var img = go.GetComponent<Image>();
+        img.raycastTarget = false;
+        Stretch(img.rectTransform);
+        if (fadeImage != null && fadeImage.transform.parent == go.transform.parent) go.transform.SetSiblingIndex(fadeImage.transform.GetSiblingIndex());   // 검은 페이드 아래
+        for (float t = 0f; t < UnknownFinalFlashTime; t += Time.deltaTime)
+        {
+            if (img == null) yield break;
+            float k = t / UnknownFinalFlashTime;
+            img.color = new Color(col.r, col.g, col.b, UnknownFinalFlashPeak * (1f - k) * (1f - k));
+            yield return null;
+        }
+        if (go != null) Destroy(go);
+    }
 
     IEnumerator RevealUnknownWreckLater(float delay)
     {
@@ -1063,8 +1097,17 @@ public partial class GameManager
             {
                 tw.litT += dt;
                 float popT = tw.final ? UnknownFinalPopTime : 0.9f;
-                float pop = Mathf.Clamp01(1f - tw.litT / popT);   // 켜진 순간 크게 번졌다가 가라앉는다 (마지막 탑은 더 크고 길게)
-                pop *= pop * (3f - 2f * pop);
+                float pop;
+                if (tw.litT < 0f)
+                {
+                    float r = Mathf.Clamp01(1f + tw.litT / UnknownFinalPeak);   // 마지막 탑: 소리 정점까지 차오른다 (정점에서 한 번에 터진다)
+                    pop = r * r * UnknownFinalChargeTop;
+                }
+                else
+                {
+                    pop = Mathf.Clamp01(1f - tw.litT / popT);   // 켜진 순간(마지막 탑은 소리 정점) 크게 번졌다가 가라앉는다 (마지막 탑은 더 크고 길게)
+                    pop *= pop * (3f - 2f * pop);
+                }
                 tw.beam.startWidth = 4.5f + breathe * 0.8f + pop * (tw.final ? UnknownFinalPopWidth : 6f);
                 tw.beam.endWidth = 1.4f;
                 tw.beam.startColor = new Color(0.45f, 1f, 0.95f, 0.85f);
@@ -1232,7 +1275,11 @@ public partial class GameManager
         rt.pivot = new Vector2(0.5f, 1f);
         rt.sizeDelta = new Vector2(1400, 1500);
         GameLog.Write("크레딧 시작 (배경 " + slides.Count + "장)");
-        const float Dur = 24f, Travel = 1080f + 1100f, Cross = 1.4f;
+        // 길이: 엔딩 곡 구조에 맞춘다. 크레딧(+감사 카드 두 장 약 14초)이 끝나 타이틀로 갈 때 곡이 숨 고르는 자리(약 64~67초, TitleMusic.cs)에
+        // 줄어들도록, 곡이 CreditsEndSongAt초에 닿을 때 크레딧을 마친다. 곡이 없거나 읽기 전이면 기본 24초
+        float songT = Sfx.ScoreTime("ending");
+        float Dur = songT >= 0f ? Mathf.Clamp(CreditsEndSongAt - songT, CreditsMinDur, CreditsMaxDur) : CreditsMinDur;
+        const float Travel = 1080f + 1100f, Cross = 1.4f;
         float seg = slides.Count > 0 ? (Dur - 1.5f) / slides.Count : Dur;   // 한 장이 머무는 시간 (마지막 1.5초는 다 함께 어두워진다)
         var canvasRt = (RectTransform)canvasGo.transform;
         for (float k = 0f; k < Dur; k += Time.unscaledDeltaTime)

@@ -68,14 +68,17 @@ public partial class GameManager
     {
         float pw = ToolPower;
         float shake0 = HomeboundUiBridge.MineShake, squash0 = HomeboundUiBridge.MineSquash;
+        float break0 = HomeboundUiBridge.MineBreakShake;
         int sparks0 = HomeboundUiBridge.MineSparks;
         HomeboundUiBridge.MineShake = shake0 * HbMineShakeMul * pw;
+        HomeboundUiBridge.MineBreakShake = break0 * HbMineShakeMul * pw;   // 마지막(깨지는) 타격도 같은 배율: 좋은 도구에서 마지막 타격이 일반 타격보다 약해지지 않게
         HomeboundUiBridge.MineSquash = Mathf.Min(HbMineSquashMax, squash0 * HbMineSquashMul * pw);
         HomeboundUiBridge.MineSparks = Mathf.RoundToInt(sparks0 * HbMineSparkMul * pw);
         try { HomeboundUiBridge.OnMineHit(ore, pos, color, hit, total); }
         finally
         {
             HomeboundUiBridge.MineShake = shake0;
+            HomeboundUiBridge.MineBreakShake = break0;
             HomeboundUiBridge.MineSquash = squash0;
             HomeboundUiBridge.MineSparks = sparks0;
         }

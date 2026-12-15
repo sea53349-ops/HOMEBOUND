@@ -4,8 +4,10 @@ using UnityEngine.UI;
 using HbUiKit;
 
 // 행성별 환경 재해.
-// 공통 규칙: 60~100초마다 한 번(HazardMinGap~MaxGap), 10초 전에 경고, 기지·탐사선 근처는 안전.
-// 경고가 뜬 순간부터 끝날 때까지 드론이 뜨지 못한다 (Drone.cs).
+// 공통 규칙: 60~100초마다 한 번(HazardMinGap~MaxGap × 회차 배율), 10초 전에 경고, 기지·탐사선 근처는 안전.
+// 경고가 뜬 순간부터 끝날 때까지 드론이 뜨지 못한다. 그때 날고 있던 드론은 기지에 내린 뒤 재해가 끝날 때까지 머문다 (Drone.cs).
+// 경고 원이 시야 밖에 생기면 화면 가장자리에 방향 화살표가 뜨고, 원 자리에서 3D 위치 소리가 난다.
+// 3회차부터 낮은 확률로 다른 재해의 원(유성 또는 번개)이 함께 온다. 그 경고·원은 2초 늦게 시작한다.
 //   암석 = 유성우 (붉은 원이 뜬 뒤 충돌, 맞으면 화물 10% 손실)
 //   얼음 = 눈보라 (시야가 좁아지고 이동 속도 -40%. 안개를 뚫는 푸른 빛 기둥 = 서리 매장지, 채굴량 ×2)
 //   크리스탈 = 방전 폭풍 (스캔 불가, 빛 기둥이 꺼진다, 크리스탈 숨김 시계가 멈춘다. 푸른 원에 번개, 맞으면 화물 5%)
@@ -14,7 +16,9 @@ using HbUiKit;
 // 수치는 Balance.cs의 Hazard*·Meteor*·Erupt*·Blizzard*·Bolt* 값. 화물 손실 계산은 GameState.LoseCargo.
 public partial class GameManager
 {
-    enum HazardPhase { Idle, Warning, Active }
+    // Grace: 재해는 끝났지만 재해 매장지 빛 기둥이 유예 시간(HazardBonusGrace) 동안 남아 있다.
+    // Idle이 아니므로 이륙·비행 경로(GameManager·Travel의 hazardPhase != Idle → ResetHazard)가 빛 기둥까지 함께 치운다
+    enum HazardPhase { Idle, Warning, Active, Grace }
     HazardPhase hazardPhase = HazardPhase.Idle;
     float hazardWait = -1f;      // 다음 재해까지 남은 시간 (-1: 아직 정하지 않음)
     float hazardT;               // 경고·진행 단계의 남은 시간
@@ -53,11 +57,30 @@ public partial class GameManager
     bool HazardActive => hazardPhase == HazardPhase.Active;
     bool BlizzardActive => HazardActive && HazardKind == 1;
     bool DischargeActive => HazardActive && HazardKind == 2;
-    // 경고부터 끝까지: 드론이 뜨지 못한다 (Drone.cs)
-    bool DroneGrounded => hazardPhase != HazardPhase.Idle;
+    // 경고부터 끝까지: 드론이 뜨지 못한다 (Drone.cs). 끝난 뒤 유예(Grace)는 묶지 않는다
+    bool DroneGrounded => hazardPhase == HazardPhase.Warning || hazardPhase == HazardPhase.Active;
     // 드론이 다시 뜰 수 있을 때까지 남은 시간 (경고 중이면 경고 남은 시간 + 진행 시간)
-    float HazardLeftTotal => hazardPhase == HazardPhase.Warning ? hazardT + Balance.HazardDuration[HazardKind] : Mathf.Max(0f, hazardT);
+    float HazardLeftTotal => hazardPhase == HazardPhase.Warning ? hazardT + HazardDurationNow(HazardKind)
+                           : hazardPhase == HazardPhase.Active ? Mathf.Max(0f, hazardT) : 0f;
     int HazardRunIdx => Balance.HazardRunIndex(state.Data.expedition);
+    float HazardDurationNow(int kind) => Balance.HazardDuration[kind] * Balance.HazardRunDurationMul[HazardRunIdx];   // 회차 변주
+    float hazardDurTotal;   // 이번 재해의 진행 시간 (눈보라 안개 오르내림에 쓴다)
+
+    // 겹침 (3회차부터): 주 재해와 함께 다른 재해의 원이 온다. -1이면 없음. 원 종류 번호(0 유성, 2 번개)
+    int overlapType = -1;
+    float overlapDelay;        // 겹친 재해의 경고·원이 시작될 때까지 (주 재해보다 HazardOverlapStagger초 늦게)
+    bool overlapWarned;
+    float overlapSpawnT;
+    static string StrikeTypeName(int type) => type == 1 ? Balance.HazardNames[3] : type == 2 ? "번개" : Balance.HazardNames[0];
+
+    // 재해 한 번 동안의 안내 문구 (서리 매장지가 없을 때처럼 상황에 따라 바뀐다)
+    string hazardTipNow, hazardEffectNow, hazardAvoidNow;
+    // 큰 경고 띠 문자열: 초·안전 여부·겹침이 바뀔 때만 다시 만든다
+    int bannerKey = int.MinValue;
+
+    // '회피 반응' 보너스: 이번 재해에서 받은 횟수와 비율 합
+    int dodgeCount;
+    double dodgeFracSum;
     float dischargeAmbT;   // 방전 폭풍: 피해 없는 먼 번개·방전 고리 간격
 
     // 기지(행성 중앙)나 세워 둔 탐사선 근처는 안전하다
@@ -92,6 +115,7 @@ public partial class GameManager
         Place(hazardText.rectTransform, new Vector2(0, 322), new Vector2(1000, 88), new Vector2(0.5f, 0.5f));
         hazardText.gameObject.SetActive(false);
         hazardBannerOn = false;
+        hazardArrowParent = H;   // 화면 밖 경고 원 화살표도 같은 캔버스에 (비행 중 HUD와 함께 숨는다)
     }
 
     // 행성을 떠나거나 새 판을 시작할 때: 진행 중이던 재해를 끝내고 화면을 되돌린다 (ClearPlanet에서 부른다)
@@ -99,18 +123,25 @@ public partial class GameManager
     {
         EndHazardEffects();
         ClearMeteors();   // 박혀 있던 운석도 치운다 (HazardFx.cs)
+        DismissHazardIntroCard();   // 첫 재해 카드가 다음 행성까지 따라가지 않게 (HazardFx.cs)
         hazardPhase = HazardPhase.Idle;
         hazardWait = -1f;
         hazardT = 0f;
         hazardHitCooldown = 0f;
+        overlapType = -1;
+        hazardNameNow = null;
+        if (state != null) state.HazardActive = false;
         ShowHazardBanner(null);
         HbHud.HideHazard();
         ClearHazardBonuses();   // 재해 매장지 표시를 바로 치운다 (행성을 떠남)
+        HideHazardArrows();
     }
 
     void EndHazardEffects()
     {
         hazardBonusUntil = Time.time + Balance.HazardBonusGrace;   // 재해 매장지는 끝난 뒤 조금 더 보너스를 준다
+        Sfx.SetLoop("blizzard_wind", false);   // 눈보라 바람 반복 재생을 끈다 (다른 소리가 돌고 있으면 건드리지 않는다)
+        HideHazardArrows();
         if (hazardFogSaved)
         {
             RenderSettings.fogDensity = hazardFogDensity;
@@ -132,14 +163,15 @@ public partial class GameManager
         hazardBeamsHidden = !on;
     }
 
-    // 재해를 처음 만나 가운데 큰 안내가 떠 있는 동안에는 위쪽 띠를 숨긴다 (같은 내용이 두 곳에 동시에 떴다)
+    // 재해를 처음 만나 안내 카드가 떠 있는 동안에는 위쪽 띠를 숨긴다 (카드가 띠 자리에 뜬다)
     float hazardIntroUntil = -1f;
     bool hazardBannerOn;
 
     void ShowHazardBanner(string text)
     {
         if (hazardText == null) return;
-        bool on = !string.IsNullOrEmpty(text) && Time.time >= hazardIntroUntil;
+        bool on = !string.IsNullOrEmpty(text) && Time.time >= hazardIntroUntil
+                  && !(hazardIntroCard != null && bigCur == hazardIntroCard && !bigHidden);   // 카드가 띠 자리에 떠 있다
         if (on) hazardText.text = text;
         if (on == hazardBannerOn) return;
         hazardBannerOn = on;
@@ -194,24 +226,43 @@ public partial class GameManager
     {
         if (hazardHitCooldown > 0f) hazardHitCooldown -= dt;
         SyncHazardSeen();
+        UpdateHazardIntroCard();   // 첫 재해 카드: 위쪽에 짧게, 키·이동·재해 시작이면 접는다 (HazardFx.cs)
         UpdateMeteors(dt);   // 떨어진 운석은 재해가 끝난 뒤에도 식고 가라앉을 때까지 남는다 (HazardFx.cs)
         UpdateHazardBonuses();   // 서리·희귀 매장지 빛 기둥과 보너스 (재해가 끝난 뒤 잠깐 더)
         int kind = HazardKind;
 
-        if (hazardPhase == HazardPhase.Idle)
+        // 유예: 재해 매장지 빛 기둥이 다 걷히면 평소로 돌아간다
+        if (hazardPhase == HazardPhase.Grace && hazardBonuses.Count == 0) hazardPhase = HazardPhase.Idle;
+
+        if (hazardPhase == HazardPhase.Idle || hazardPhase == HazardPhase.Grace)
         {
             if (!HazardAllowed) return;
-            if (hazardWait < 0f) hazardWait = Random.Range(Balance.HazardMinGap, Balance.HazardMaxGap);
+            if (hazardWait < 0f) hazardWait = Random.Range(Balance.HazardMinGap, Balance.HazardMaxGap) * Balance.HazardRunGapMul[HazardRunIdx];   // 회차가 오를수록 잦다
             hazardWait -= dt;
             if (hazardWait > 0f) return;
+            if (hazardPhase == HazardPhase.Grace) ClearHazardBonuses();
             hazardPhase = HazardPhase.Warning;
             hazardT = Balance.HazardWarnSeconds;
             HazardSfx("hazard_warn", "scan_cooldown");
+            // 이번 재해의 안내 문구 (서리 매장지가 없으면 진행 시작 때 바뀐다)
+            hazardTipNow = Balance.HazardTips[kind];
+            hazardEffectNow = Balance.HazardEffects[kind];
+            hazardAvoidNow = Balance.HazardAvoid[kind];
+            hazardNameNow = Balance.HazardNames[kind];
+            bannerKey = int.MinValue;
+            // 겹침 (3회차부터 낮은 확률): 유성우에는 번개, 나머지에는 유성이 함께 온다. 경고는 2초 늦게
+            overlapType = -1;
+            overlapWarned = false;
+            if (Random.value < Balance.HazardRunOverlapChance[HazardRunIdx])
+            {
+                overlapType = kind == 0 ? 2 : 0;
+                overlapDelay = Balance.HazardOverlapStagger;
+            }
             bool firstTime = !state.Data.hazardSeen[kind];
             hazardBig = firstTime || !UseNewUi;   // 예전 UI에는 작은 줄이 없어 늘 띠를 쓴다
             if (hazardBig)
             {
-                // 처음 만난 재해: 노바 대사와 가운데 큰 카드 둘만 (위쪽 띠는 경고 동안 숨기고, 드론 안내는 띄우지 않는다)
+                // 처음 만난 재해: 노바 대사(어떻게 피하나) + 위쪽 짧은 카드(무슨 일이 일어나나). 카드가 접히면 같은 자리의 경고 띠가 이어받는다
                 if (novaCur == null && novaQueue.Count == 0) NovaSayNow(Balance.HazardWarnLines[kind], 4f);   // 다른 대사 중이면 끼어들지 않는다
                 HazardIntro(kind);   // 처음 만나면 무엇이 일어나고 어떻게 피하는지 크게 알린다 (HazardFx.cs)
             }
@@ -228,14 +279,19 @@ public partial class GameManager
         if (hazardPhase == HazardPhase.Warning)
         {
             hazardT -= dt;
-            if (hazardBig)
-                ShowHazardBanner("<color=#ffd76a><b>" + Balance.HazardNames[kind] + " 접근</b></color>  " + Mathf.CeilToInt(Mathf.Max(0f, hazardT)) + "초  ·  "
-                                 + Balance.HazardTips[kind] + "\n<size=19><color=#ffd2c8>" + Balance.HazardEffects[kind] + "</color></size>");
-            else HbHud.SetHazard(Balance.HazardNames[kind], HazardTimeText(true, hazardT), Balance.HazardTips[kind], false);
+            UpdateOverlapWarn(dt);
+            if (hazardBig) ShowHazardBanner(HazardBannerText(false, hazardT, false));
+            else HbHud.SetHazard(hazardNameNow, HazardTimeText(true, hazardT), hazardTipNow, false);
             if (hazardT > 0f) return;
             hazardPhase = HazardPhase.Active;
-            hazardT = Balance.HazardDuration[kind];
+            state.HazardActive = true;   // 갈림길 '폭풍 채굴': 재해 중 채굴량·손실 배율 (GameState)
+            hazardDurTotal = HazardDurationNow(kind);   // 회차 변주
+            hazardT = hazardDurTotal;
             hazardSpawnT = 0f;
+            overlapSpawnT = 0f;
+            if (overlapType >= 0) overlapDelay = Balance.HazardOverlapStagger;   // 겹친 재해의 원도 2초 늦게
+            dodgeCount = 0;
+            dodgeFracSum = 0;
             if (kind == 1)
             {
                 hazardFogDensity = RenderSettings.fogDensity;
@@ -248,61 +304,116 @@ public partial class GameManager
                 if (CrystalRuleOn) ShowFeedback("방전 폭풍 동안에는 드러난 광물이 숨지 않습니다");   // 크리스탈 숨김 시계가 멈춘다 (CrystalRule.cs)
             }
             HazardSfx("hazard_start", "fail", 0.6f);
-            if (kind == 1) blizzardWindT = 0f;   // 눈보라 바람 소리는 UpdateBlizzard가 이어 붙인다
+            if (kind == 1) Sfx.SetLoop("blizzard_wind", true, 0.8f);   // 눈보라 바람: 끝날 때(EndHazardEffects)·리셋 때 끈다
             // 재해 매장지: 눈보라는 서리 매장지, 3회차 이상은 어느 재해든 금빛 희귀 매장지
             ClearHazardBonuses();
             frostTaken = 0;
-            frostSpawned = kind == 1 ? SpawnHazardBonuses(Balance.BlizzardFrostDeposits, false) : 0;   // 도전 과제 '서리 사냥꾼'용으로 센다
+            frostSpawned = 0;
+            if (kind == 1)
+            {
+                frostSpawned = SpawnHazardBonuses(Balance.BlizzardFrostDeposits, false, Balance.HazardBonusMaxDist);   // 도전 과제 '서리 사냥꾼'용으로 센다
+                if (frostSpawned < Balance.BlizzardFrostDeposits)   // 가까이 모자라면 넓혀 다시 찾는다
+                    frostSpawned += SpawnHazardBonuses(Balance.BlizzardFrostDeposits - frostSpawned, false, Balance.HazardFrostWideDist);
+                if (frostSpawned == 0)
+                {
+                    // 그래도 없다 (다 캤거나 기지 근처뿐): 없는 빛 기둥을 찾게 하지 않는다
+                    hazardTipNow = "기지 근처에서는 느려지지 않습니다";
+                    hazardEffectNow = "앞이 하얗게 막히고 이동이 40% 느려집니다. 근처에 서리 매장지가 없습니다";
+                    hazardAvoidNow = "기지 근처에서는 느려지지 않습니다 · 화물 피해는 없습니다";
+                    bannerKey = int.MinValue;
+                    ShowFeedback("근처에 서리 매장지가 없습니다. 찾아 둔 광물을 캐거나 기지 근처에서 기다리세요");
+                }
+            }
             int rare = Balance.HazardRunRareDeposits[HazardRunIdx];
-            if (rare > 0 && SpawnHazardBonuses(rare, true) > 0)
+            if (rare > 0 && SpawnHazardBonuses(rare, true, Balance.HazardBonusMaxDist) > 0)
                 ShowFeedback("금빛 기둥: 재해 중에만 드러난 희귀 매장지 (채굴량 ×" + Balance.HazardRareYieldMul.ToString("0") + ")");
         }
 
         // 진행 중
+        if (hazardNameNow == null)
+        {
+            // 경고 단계를 거치지 않고 진행된 경우 (연출 캡처 FxClip 등)
+            hazardNameNow = Balance.HazardNames[kind];
+            hazardTipNow = Balance.HazardTips[kind];
+            hazardEffectNow = Balance.HazardEffects[kind];
+            hazardAvoidNow = Balance.HazardAvoid[kind];
+        }
         hazardT -= dt;
         bool safe = InHazardSafeZone();
         float left = Mathf.Max(0f, hazardT);
-        if (hazardBig)
-            ShowHazardBanner("<color=#ff8a70><b>" + Balance.HazardNames[kind] + "</b></color>  " + Mathf.CeilToInt(left) + "초  ·  "
-                             + (safe ? "<color=#9be29b>안전 구역</color>" : Balance.HazardTips[kind])
-                             + "\n<size=19><color=#ffd2c8>" + (safe ? Balance.HazardAvoid[kind] : Balance.HazardEffects[kind]) + "</color></size>");
-        else HbHud.SetHazard(Balance.HazardNames[kind], HazardTimeText(false, left), safe ? "안전 구역" : Balance.HazardTips[kind], true, safe);
+        UpdateOverlapWarn(dt);
+        if (hazardBig) ShowHazardBanner(HazardBannerText(true, left, safe));
+        else HbHud.SetHazard(hazardNameNow, HazardTimeText(false, left), safe ? "안전 구역" : hazardTipNow, true, safe);
 
         if (kind == 0) { UpdateStrikeSpawns(dt, 0, safe); if (hazardT > 0f) UpdateSkyMeteors(dt); }
         else if (kind == 1) UpdateBlizzard(dt, left);
         else if (kind == 2) { UpdateDischarge(dt); UpdateStrikeSpawns(dt, 2, safe); }
         else UpdateStrikeSpawns(dt, 1, safe);
+        // 겹친 재해의 원: 주 재해보다 2초 늦게, 더 드물게
+        if (overlapType >= 0 && overlapWarned && overlapDelay <= 0f)
+            UpdateStrikeSpawns(dt, overlapType, safe, ref overlapSpawnT, Balance.HazardOverlapIntervalMul);
         UpdateStrikes(dt, safe);
+        UpdateHazardArrows();   // 시야 밖 경고 원 → 화면 가장자리 화살표
 
         if (hazardT <= 0f && hazardStrikes.Count == 0)
         {
             EndHazardEffects();
-            hazardPhase = HazardPhase.Idle;
-            state.Data.runHazards++;   // 첫 재해를 겪고 나면 '재해 대응' 갈림길이 열린다 (Forks.cs)
+            state.HazardActive = false;
+            // 서리·희귀 매장지 빛 기둥이 남아 있으면 유예 단계 (이륙하면 ResetHazard가 함께 치운다)
+            hazardPhase = hazardBonuses.Count > 0 ? HazardPhase.Grace : HazardPhase.Idle;
+            state.Data.runHazards++;   // 이번 회차에 겪은 재해 수 (기록용. '재해 대응' 갈림길은 강화 2번째 단계에서 열린다, Forks.cs)
             hazardWait = -1f;
+            overlapType = -1;
             ShowHazardBanner(null);
             HbHud.HideHazard();
             if (hazardBig) ShowFeedback(Balance.HazardNames[kind] + " 종료. 이제 안전합니다");   // 작은 줄로 안내한 재해는 줄이 사라지는 것으로 끝을 알린다
         }
     }
 
-    // 눈보라: 안개가 짙어졌다가 끝날 때 걷힌다
+    string hazardNameNow;
+    string hazardBannerStr;
+
+    // 겹친 재해의 경고: 주 경고보다 2초 늦게 따로 알린다 (경고·진행 단계 모두에서 시계를 돌린다)
+    void UpdateOverlapWarn(float dt)
+    {
+        if (overlapType < 0) return;
+        if (overlapDelay > 0f) { overlapDelay -= dt; return; }
+        if (overlapWarned) return;
+        overlapWarned = true;
+        string other = StrikeTypeName(overlapType);
+        hazardNameNow = Balance.HazardNames[HazardKind] + " + " + other;
+        bannerKey = int.MinValue;
+        HazardSfx("hazard_warn", "scan_cooldown", 0.7f);
+        ShowFeedback(other + "도 함께 옵니다  ·  " + (overlapType == 2 ? "푸른 원" : "붉은 원") + "도 피하세요");
+        GameLog.Write("재해 겹침: " + hazardNameNow);
+    }
+
+    // 큰 경고 띠 (처음 만난 재해·예전 UI): 초·안전 여부·겹침이 바뀔 때만 문자열을 새로 만든다
+    string HazardBannerText(bool active, float t, bool safe)
+    {
+        int sec = Mathf.CeilToInt(Mathf.Max(0f, t));
+        int key = sec * 8 + (active ? 4 : 0) + (safe ? 2 : 0) + (overlapWarned ? 1 : 0);
+        if (key == bannerKey && hazardBannerStr != null) return hazardBannerStr;
+        bannerKey = key;
+        if (!active)
+            hazardBannerStr = "<color=#ffd76a><b>" + hazardNameNow + " 접근</b></color>  " + sec + "초  ·  "
+                              + hazardTipNow + "\n<size=19><color=#ffd2c8>" + hazardEffectNow + "</color></size>";
+        else
+            hazardBannerStr = "<color=#ff8a70><b>" + hazardNameNow + "</b></color>  " + sec + "초  ·  "
+                              + (safe ? "<color=#9be29b>안전 구역</color>" : hazardTipNow)
+                              + "\n<size=19><color=#ffd2c8>" + (safe ? hazardAvoidNow : hazardEffectNow) + "</color></size>";
+        return hazardBannerStr;
+    }
+
+    // 눈보라: 안개가 짙어졌다가 끝날 때 걷힌다. 바람 소리는 시작할 때 켠 반복 재생(Sfx.SetLoop)이 이어진다
     void UpdateBlizzard(float dt, float left)
     {
-        float total = Balance.HazardDuration[1];
+        float total = hazardDurTotal > 0f ? hazardDurTotal : Balance.HazardDuration[1];
         float k = Mathf.Clamp01(Mathf.Min((total - left) / 2.5f, left / 2.5f));   // 2.5초에 걸쳐 짙어지고 걷힌다
         RenderSettings.fogDensity = Mathf.Lerp(hazardFogDensity, Balance.BlizzardFogDensity, k);
         RenderSettings.fogColor = Color.Lerp(hazardFogColor, new Color(0.86f, 0.9f, 0.95f), k * 0.8f);
         UpdateBlizzardFx(k);   // 날리는 눈발 + 눈바람 판 (HazardFx.cs)
-        // 바람 소리 (파일 5초): 짙어진 동안 이어 붙인다. 걷힐 무렵에는 새로 틀지 않는다
-        blizzardWindT -= dt;
-        if (blizzardWindT <= 0f && k > 0.3f && left > 3f)
-        {
-            blizzardWindT = 4.6f;
-            HazardSfx("blizzard_wind", null, 0.45f + 0.35f * k);
-        }
     }
-    float blizzardWindT;
 
     // 방전 폭풍: 멀리(14~30m) 방전 고리와 피해 없는 번개가 번쩍인다 (스캔과 빛 기둥은 꺼져 있다).
     // 피해를 주는 번개는 푸른 원으로 미리 알리는 것뿐이다 (UpdateStrikeSpawns 종류 2): 가까운 번개는 늘 경고가 있다
@@ -333,12 +444,15 @@ public partial class GameManager
     float StrikeRadiusNow(int type) => StrikeRadius(type) * Balance.HazardRunRadiusMul[HazardRunIdx];          // 회차 변주
 
     // 유성 낙하 지점·분출 균열·번개 자리를 플레이어 근처에 만든다 (안전 구역 안에 있으면 만들지 않는다)
-    void UpdateStrikeSpawns(float dt, int type, bool safe)
+    void UpdateStrikeSpawns(float dt, int type, bool safe) => UpdateStrikeSpawns(dt, type, safe, ref hazardSpawnT, 1f);
+
+    // timer: 종류별 다음 원까지 남은 시간 (겹친 재해는 따로 센다), intervalMul: 간격 배율 (겹친 재해는 더 드물게)
+    void UpdateStrikeSpawns(float dt, int type, bool safe, ref float timer, float intervalMul)
     {
         if (hazardT <= 0f || safe) return;
-        hazardSpawnT -= dt;
-        if (hazardSpawnT > 0f) return;
-        hazardSpawnT = StrikeInterval(type) * Balance.HazardRunIntervalMul[HazardRunIdx];   // 2회차부터 잦아진다
+        timer -= dt;
+        if (timer > 0f) return;
+        timer = StrikeInterval(type) * Balance.HazardRunIntervalMul[HazardRunIdx] * intervalMul;   // 2회차부터 잦아진다
 
         // 셋 중 하나는 가는 길 앞, 나머지는 주변 아무 데나: 가만히 서 있으면 맞고, 원을 보고 움직이면 피한다
         Vector2 off = Random.insideUnitCircle * (type == 1 ? 9f : 11f);
@@ -419,6 +533,11 @@ public partial class GameManager
         s.line.enabled = false;
         s.go.SetActive(true);
         hazardStrikes.Add(s);
+        // 원이 생기는 순간 그 자리에서 3D 위치 소리: 시야 밖 원도 어느 쪽인지 귀로 안다.
+        // 유성은 낙하음(meteor_whistle)을 이때 낸다 (예전에는 떨어지기 1.1초 전이라 원을 보고 피할 시간과 어긋났다)
+        if (type == 0) HazardSfx3D("meteor_whistle", at, 1f);
+        else if (type == 2) HazardSfx3D("scan_cooldown", at, 0.8f);
+        else HazardSfx3D("rock_impact_b", at, 0.9f);
     }
 
     void RetireStrike(int i)
@@ -539,11 +658,17 @@ public partial class GameManager
         }
         if (d < 12f) shakeT = Mathf.Max(shakeT, Mathf.Lerp(0.3f, 0.1f, d / 12f));
 
-        // 갈림길 '회피 반응': 원 가장자리 바로 밖에서 피하면 화물을 조금 더 얻는다
-        if (!safe && d > s.radius && d <= s.radius * Balance.ForkDodgeEdgeMul && state.ForkIs(Balance.ForkHazard, 1) && Time.time >= dodgeCd)
+        // 갈림길 '회피 반응': 원 가장자리 바로 밖에서 피하면 화물을 조금 더 얻는다.
+        // 재해 한 번에 ForkDodgeMaxPerHazard번까지, 비율 합이 그 원에 맞았을 때 잃는 비율을 넘지 않는다 (피하기만 해서 버는 재해가 되지 않게)
+        double hitFrac = s.erupt ? Balance.EruptCargoLoss : s.bolt ? Balance.BoltCargoLoss : Balance.MeteorCargoLoss;
+        double dodgeFrac = System.Math.Min(Balance.ForkDodgeGain, hitFrac - dodgeFracSum);
+        if (!safe && d > s.radius && d <= s.radius * Balance.ForkDodgeEdgeMul && state.ForkIs(Balance.ForkHazard, 1) && Time.time >= dodgeCd
+            && dodgeCount < Balance.ForkDodgeMaxPerHazard && dodgeFrac > 0.004)
         {
             dodgeCd = Time.time + Balance.ForkDodgeCooldown;
-            double got = state.GainCargo(Balance.ForkDodgeGain);
+            dodgeCount++;
+            dodgeFracSum += dodgeFrac;
+            double got = state.GainCargo(dodgeFrac);
             if (got > 0)
             {
                 Sfx.Play("collect", 0.7f);
@@ -635,7 +760,7 @@ public partial class GameManager
     }
 
     // 만든 수를 돌려준다
-    int SpawnHazardBonuses(int count, bool rare)
+    int SpawnHazardBonuses(int count, bool rare, float maxDist)
     {
         if (count <= 0 || probe == null) return 0;
         int made = 0;
@@ -647,7 +772,7 @@ public partial class GameManager
             {
                 if (d == null || d.t == null || d.remain > 0 || HazardBonusHas(d)) continue;
                 float dd = Dist(probe.position, d.pos);
-                if (dd < Balance.HazardBonusMinDist || dd > Balance.HazardBonusMaxDist) continue;
+                if (dd < Balance.HazardBonusMinDist || dd > maxDist) continue;
                 if (Dist(d.pos, BaseOrigin) <= BaseReach + HazardSafeMargin) continue;
                 seen++;
                 if (Random.Range(0, seen) == 0) pick = d;   // 고르게 하나
@@ -706,7 +831,7 @@ public partial class GameManager
     {
         if (hazardBonuses.Count == 0) return;
         // 재해가 끝나고 유예 시간이 지나면 거둔다
-        bool ending = hazardPhase == HazardPhase.Idle;
+        bool ending = hazardPhase == HazardPhase.Idle || hazardPhase == HazardPhase.Grace;
         if (ending && (hazardBonusUntil < 0f || Time.time >= hazardBonusUntil)) { ClearHazardBonuses(); return; }
         float fade = ending ? Mathf.Clamp01((hazardBonusUntil - Time.time) / Balance.HazardBonusGrace) : 1f;
         Vector3 cp = cam != null ? cam.transform.position : (probe != null ? probe.position : Vector3.zero);
@@ -730,7 +855,9 @@ public partial class GameManager
                     else ShowFeedback(label + " 보너스: 화물 +" + Balance.Format(add));
                 }
                 else ShowFeedback("화물칸이 가득 차 " + label + " 보너스를 받지 못했습니다");
-                if (!b.rare && frostSpawned > 0 && ++frostTaken >= frostSpawned) HbUiKit.HbAchievements.Unlock(AchFrost);   // 서리 매장지를 모두 캤다
+                // 도전 과제 '서리 사냥꾼': 서리 매장지가 2개 이상일 때, 눈보라가 끝나기 전에(유예 제외) 모두 캐고 보너스를 실제로 받았다
+                if (!b.rare && add >= 1 && hazardPhase == HazardPhase.Active && hazardT > 0f && frostSpawned >= 2 && ++frostTaken >= frostSpawned)
+                    HbUiKit.HbAchievements.Unlock(AchFrost);
                 if (b.pillar != null) Destroy(b.pillar.gameObject);
                 hazardBonuses.RemoveAt(i);
                 continue;
@@ -746,5 +873,128 @@ public partial class GameManager
             b.pillar.endColor = col;
             b.pillar.widthMultiplier = b.rare ? 2.2f : 1.8f;
         }
+    }
+
+    // ---------- 경고 원 자리의 3D 위치 소리 ----------
+    // Sfx에는 3D 재생 함수가 없어 재해 쪽에 작은 소리 풀을 둔다. 파일은 Sfx와 같은 Audio/sfx/<id>.wav (SfxFile).
+    // 전체 소리 크기 설정은 AudioListener.volume이라 여기에도 그대로 걸린다
+    const int HazardAudioPoolSize = 4;
+    AudioSource[] hazardAudio;
+    int hazardAudioNext;
+    static readonly Dictionary<string, AudioClip> hazardClip3D = new Dictionary<string, AudioClip>();
+
+    void HazardSfx3D(string id, Vector3 at, float vol)
+    {
+        if (Application.isBatchMode) return;
+        if (!hazardClip3D.TryGetValue(id, out var clip))
+        {
+            SfxFile.TryLoad(id, out clip);
+            hazardClip3D[id] = clip;
+        }
+        if (clip == null) return;
+        if (hazardAudio == null)
+        {
+            if (hazardRoot == null) hazardRoot = new GameObject("HazardFx").transform;
+            hazardAudio = new AudioSource[HazardAudioPoolSize];
+            for (int i = 0; i < HazardAudioPoolSize; i++)
+            {
+                var go = new GameObject("HazardAudio3D");
+                go.transform.SetParent(hazardRoot, false);
+                var src = go.AddComponent<AudioSource>();
+                src.playOnAwake = false;
+                src.spatialBlend = 1f;              // 완전 3D: 좌우·앞뒤가 들린다
+                src.rolloffMode = AudioRolloffMode.Linear;
+                src.minDistance = 4f;
+                src.maxDistance = 45f;
+                src.dopplerLevel = 0f;
+                src.spread = 40f;
+                hazardAudio[i] = src;
+            }
+        }
+        var s = hazardAudio[hazardAudioNext];
+        hazardAudioNext = (hazardAudioNext + 1) % HazardAudioPoolSize;
+        if (s == null) return;
+        s.transform.position = at + Vector3.up;
+        s.clip = clip;
+        s.volume = Mathf.Clamp01(vol * 0.55f * Sfx.Master);
+        s.pitch = Random.Range(0.96f, 1.04f);
+        s.Play();
+    }
+
+    // ---------- 시야 밖 경고 원 → 화면 가장자리 화살표 ----------
+    // 원이 화면 밖(뒤·옆·발밑)에 생기면 화면 가운데를 둘러싼 타원 위에 원 쪽을 가리키는 화살표를 띄운다.
+    // 원 색(유성 붉은색·분출 주황·번개 푸른색)을 따르고, 떨어질 때가 가까울수록 커지고 빠르게 깜빡인다
+    const int HazardArrowMax = 4;
+    public static float HazardArrowRx = 600f, HazardArrowRy = 330f;   // 화면 가운데에서 화살표 타원까지 (캔버스 단위)
+    public static float HazardArrowSize = 68f;
+    Transform hazardArrowParent;
+    readonly List<Image> hazardArrows = new List<Image>();
+
+    void UpdateHazardArrows()
+    {
+        int used = 0;
+        if (cam != null && hazardArrowParent != null && hazardArrowParent.gameObject.activeInHierarchy)
+        {
+            Vector3 f = cam.transform.forward; f.y = 0f;
+            for (int i = hazardStrikes.Count - 1; i >= 0 && used < HazardArrowMax; i--)   // 새 원부터
+            {
+                var s = hazardStrikes[i];
+                if (s.done) continue;
+                Vector3 vp = cam.WorldToViewportPoint(s.pos);
+                if (vp.z > 0f && vp.x > 0.04f && vp.x < 0.96f && vp.y > 0.04f && vp.y < 0.96f) continue;   // 보인다
+                Vector2 dir;
+                if (vp.z > 0f) dir = new Vector2(vp.x - 0.5f, vp.y - 0.5f);   // 앞쪽인데 화면 밖 (옆·발밑)
+                else
+                {
+                    // 등 뒤: 수평 방향으로 (오른쪽 뒤 → 오른쪽 아래)
+                    Vector3 d = s.pos - cam.transform.position; d.y = 0f;
+                    float rel = Vector3.SignedAngle(f, d, Vector3.up) * Mathf.Deg2Rad;
+                    dir = new Vector2(Mathf.Sin(rel), Mathf.Min(-0.35f, Mathf.Cos(rel)));
+                }
+                if (dir.sqrMagnitude < 1e-6f) dir = Vector2.down;
+                float th = Mathf.Atan2(dir.y, dir.x);
+                var img = HazardArrowAt(used++);
+                if (img == null) break;
+                float k = Mathf.Clamp01(s.age / Mathf.Max(0.01f, s.warn));
+                float blink = 0.65f + 0.35f * Mathf.Sin(s.age * (8f + 14f * k));
+                Color hot = s.erupt ? new Color(1f, 0.55f, 0.15f) : s.bolt ? new Color(0.45f, 0.75f, 1f) : new Color(1f, 0.25f, 0.18f);
+                img.color = new Color(hot.r, hot.g, hot.b, Mathf.Clamp01(0.55f + 0.45f * blink));
+                var rt = img.rectTransform;
+                rt.anchoredPosition = new Vector2(Mathf.Cos(th) * HazardArrowRx, Mathf.Sin(th) * HazardArrowRy);
+                rt.localEulerAngles = new Vector3(0f, 0f, th * Mathf.Rad2Deg);   // 그림의 +X(화살촉)가 바깥(원 쪽)을 향한다
+                rt.localScale = Vector3.one * (1f + 0.3f * k);
+            }
+        }
+        for (int i = used; i < hazardArrows.Count; i++)
+            if (hazardArrows[i] != null && hazardArrows[i].gameObject.activeSelf) hazardArrows[i].gameObject.SetActive(false);
+    }
+
+    Image HazardArrowAt(int i)
+    {
+        while (hazardArrows.Count <= i)
+        {
+            var go = new GameObject("HazardArrow", typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(hazardArrowParent, false);
+            var img = go.GetComponent<Image>();
+            img.raycastTarget = false;
+            var sp = LoadSpriteCached("Art/VFX/fx_arrow_v3.png");
+            img.sprite = sp;
+            float aspect = sp != null && sp.rect.width > 0f ? sp.rect.height / sp.rect.width : 0.3f;
+            var rt = img.rectTransform;
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.sizeDelta = new Vector2(HazardArrowSize, HazardArrowSize * aspect);
+            go.SetActive(false);
+            hazardArrows.Add(img);
+        }
+        var a = hazardArrows[i];
+        if (a != null && !a.gameObject.activeSelf) a.gameObject.SetActive(true);
+        return a;
+    }
+
+    void HideHazardArrows()
+    {
+        for (int i = 0; i < hazardArrows.Count; i++)
+            if (hazardArrows[i] != null && hazardArrows[i].gameObject.activeSelf) hazardArrows[i].gameObject.SetActive(false);
     }
 }

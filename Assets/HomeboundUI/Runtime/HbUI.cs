@@ -256,9 +256,28 @@ namespace HbUiKit
             return c;
         }
 
+        static readonly string[] NumSuffix = { "K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc", "No", "Dc" };
+
+        /// <summary>
+        /// 화면에 적는 수. 1,000 이상은 K/M/B… 로 줄인다 (게임의 HbNum·Balance.Format과 같은 글자).
+        /// 같은 화면에 "1,200"과 "1.84K"가 섞이지 않게 키트의 모든 숫자가 이 함수를 쓴다.
+        /// </summary>
         public static string Num(long n)
         {
-            return n.ToString("N0", CultureInfo.InvariantCulture);
+            return Num((double)n);
+        }
+
+        public static string Num(double v)
+        {
+            v = System.Math.Round(v);
+            double a = System.Math.Abs(v);
+            if (a < 1000) return v.ToString("0", CultureInfo.InvariantCulture);
+            if (a < 10000) return (v / 1000).ToString("0.##", CultureInfo.InvariantCulture) + "K";
+            int idx = -1;
+            while (System.Math.Abs(v) >= 1000 && idx < NumSuffix.Length - 1) { v /= 1000; idx++; }
+            a = System.Math.Abs(v);
+            string num = a >= 100 ? v.ToString("0", CultureInfo.InvariantCulture) : a >= 10 ? v.ToString("0.#", CultureInfo.InvariantCulture) : v.ToString("0.##", CultureInfo.InvariantCulture);
+            return num + NumSuffix[idx];
         }
 
         public static void Kill(UnityEngine.Object o)

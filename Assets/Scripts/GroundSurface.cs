@@ -28,6 +28,12 @@ public partial class GameManager
         {
             mat.SetTexture("_BumpMap", GroundNormal(path, src, GroundHeightK[p]));
             mat.SetFloat("_BumpScale", GroundBump[p]);
+            // 2048² 지표(서로 다른 4장을 이어 붙인 그림)는 한 장이 48m를 덮는다: 무늬 크기는 예전과 같고 반복 주기는 두 배
+            if (src.width >= 2048)
+            {
+                mat.SetTextureScale("_MainTex", Vector2.one * 0.5f);
+                mat.SetTextureScale("_DetailAlbedoMap", mat.GetTextureScale("_DetailAlbedoMap") * 0.5f);
+            }
         }
         mat.SetTexture("_GrainBump", GrainNormalTexture());
         mat.SetFloat("_GrainBumpScale", GroundGrainBump[p]);
@@ -46,6 +52,17 @@ public partial class GameManager
         catch { return null; }   // 읽을 수 없는 그림이면 요철 없이 그린다
         var lum = new float[w * h];
         for (int i = 0; i < px.Length; i++) lum[i] = (0.299f * px[i].r + 0.587f * px[i].g + 0.114f * px[i].b) / 255f;
+        // 그래픽 품질 낮음: 2048² 지표의 요철 지도는 절반(1024²)으로 만든다 (메모리 16MB·계산 시간 절약, 같은 UV로 읽으므로 무늬는 맞는다)
+        if (GfxQuality() <= 0 && w >= 2048 && (w & 1) == 0 && (h & 1) == 0)
+        {
+            int w2 = w / 2, h2 = h / 2;
+            var half = new float[w2 * h2];
+            for (int y = 0; y < h2; y++)
+                for (int x = 0; x < w2; x++)
+                    half[y * w2 + x] = (lum[2 * y * w + 2 * x] + lum[2 * y * w + 2 * x + 1] + lum[(2 * y + 1) * w + 2 * x] + lum[(2 * y + 1) * w + 2 * x + 1]) * 0.25f;
+            lum = half; w = w2; h = h2;
+            k *= 0.5f;   // 한 칸이 두 배 넓어져 같은 밝기 차가 절반 기울기: 요철 세기를 맞춘다
+        }
         lum = BoxBlurWrap(lum, w, h);
         var nm = NormalFromHeight(lum, w, h, k);
         var tex = new Texture2D(w, h, TextureFormat.RGBA32, true, true) { name = "GroundNormal_" + path };
