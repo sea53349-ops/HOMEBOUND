@@ -263,8 +263,14 @@ public static class AutoPlayBuild
         g.Data.finalSeen = true;
         g.CompleteExpedition();
         ok &= Check("자유 탐사: 5회차가 되고 엔딩 기록 유지", g.Data.expedition == Balance.FinalExpedition + 1 && g.Data.finalSeen && g.IsFreeRun);
-        ok &= Check("자유 탐사: 목표·비용 배율이 4회차보다 커짐", g.ExpScale > goal4 * 5 && g.CostExpScale > cost4 * 5);
-        ok &= Check("자유 탐사: 기지/탐사선 강화 최대는 그대로", g.EvolveCap == Balance.EvolveCapByRun[Balance.EvolveCapByRun.Length - 1]);
+        ok &= Check("자유 탐사: 목표·비용 배율이 마지막 회차보다 커짐", g.ExpScale > goal4 * 3 && g.CostExpScale > cost4 * 3);
+        // 무한 모드에서도 기지/탐사선 강화를 회차마다 3번 더 살 수 있어야 갈림길 셋이 다시 뜬다 (예전에는 Lv9에서 멈췄다)
+        ok &= Check("자유 탐사: 기지/탐사선 강화 최대 +3", g.EvolveCap == Balance.EvolveCapByRun[Balance.EvolveCapByRun.Length - 1] + Balance.EvolveFreeStep);
+        double goalF = g.ExpScale, costF = g.CostExpScale;
+        g.Data.expedition++;
+        ok &= Check("자유 탐사: 다음 회차 목표·비용은 성장률만큼", Math.Abs(g.ExpScale / goalF - Balance.FreeRunGoalGrowth) < 1e-6
+                    && Math.Abs(g.CostExpScale / costF - Balance.FreeRunCostGrowth) < 1e-6 && g.EvolveCap == Balance.EvolveCapAt(g.Data.expedition));
+        g.Data.expedition--;
 
         // 환경 재해: 화물 손실은 비율만큼(올림), 빈 화물은 0. 출발 자동 보관은 정제 없이 그대로
         var h = new GameState();

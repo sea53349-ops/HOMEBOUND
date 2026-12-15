@@ -4,9 +4,12 @@
 #   단계 광물은 목표를 채우면 그만 캔다. 채굴은 누르고만 있기, 이동 속도는 엔진 레벨로만 정해진다. 재해는 넣지 않았다.
 #   오프라인 보상(게임을 끈 동안 시추 생산 50%, 최대 2시간)은 넣지 않았다: 숙련 플레이어가 쉬지 않고 이어 하는 시간이다.
 # 강화 갈림길: 회차마다 '다음 기지/탐사선 강화'를 1·2·3번째 살 때 둘 중 하나를 고른다 (그 회차 동안 유지, 다음 회차에 초기화)
-#   1 운반: A 화물 용량 ×1.5            / B 드론 재사용 대기 ×0.5
-#   2 채굴: A 매장지 채굴량 ×1.3         / B 광역 채굴을 1·2회차에도 열고 범위 ×1.3
-#   3 수익: A 기지 직접 제출 정제 ×1.6   / B 시추량 ×1.8, 드론 운반량 ×1.8
+#   1 나르는 방식: A 큰 화물칸(화물 한도 ×1.5) / B 궤도 수송(다른 행성으로 떠날 때 자동 보관 화물에도 정제) — B는 계산하지 않는다(대략 0)
+#   2 캐는 방식:   A 깊은 채굴(채굴량 ×fork_deep) / B 빠른 채굴(채굴 시간 ×fork_fast)
+#   3 버는 방식:   A 현장 정제(직접 제출 ×fork_submit) / B 무인 기지(시추·드론 운반 ×fork_auto)
+#   스캔·재해 갈림길은 생산 배율이 없어 넣지 않았다.
+# 무한 모드(엔딩 뒤 4회차~): '{"runs": 7}'. 표를 넘는 회차는 목표 ×free_goal, 비용 ×free_cost씩 (Balance.FreeRun*),
+#   기지/탐사선 강화 최대는 evo_cap 표 뒤로 회차마다 +evo_free (Balance.EvolveCapAt)
 #   고르는 법은 세 글자 (예: "ABA"). 빈 문자열이면 갈림길 없음 (갈림길을 넣기 전 규칙)
 # 쓰는 법: python balance_sim.py                  기본 구매 순서, 기본 갈림길
 #          python balance_sim.py orders           구매 순서 4가지(채굴 팔 / 정제 / 기지 강화 / 시추 먼저)를 모두
@@ -17,8 +20,8 @@
 import math, sys, json, statistics
 
 P = dict(
-    goal_mul=[1, 60, 450, 3600],      # Balance.ExpeditionGoalMul
-    cost_mul=[1, 30, 300, 2400],      # Balance.ExpeditionCostMul
+    goal_mul=[1, 20, 300, 1000],      # Balance.ExpeditionGoalMul
+    cost_mul=[1, 20, 130, 700],       # Balance.ExpeditionCostMul
     stage=[200, 1200, 3000, 600],     # Balance.Stages[].oreAmount
     hard=[1.0, 1.8, 2.8, 4.0],
     base_yield=lambda run: 3.0 * run,
@@ -34,7 +37,13 @@ P = dict(
     runs=3,
     forks='ABA',        # 갈림길 기본 선택 (섞기)
     area_per=0.6,       # 광역 채굴이 있을 때 매장지 하나의 시간 배율 (대략)
-    up={},              # 강화 표 덮어쓰기: {"Refine": [tierCost0, growth, runCostMul]} (runCostMul은 null 가능)
+    up={},
+    evo_cap=[3, 6, 9],  # Balance.EvolveCapByRun
+    evo_free=3,         # 표 뒤 회차마다 기지/탐사선 강화 최대 +n (Balance.EvolveFreeStep)
+    free_goal=5,        # Balance.FreeRunGoalGrowth
+    free_cost=2,        # Balance.FreeRunCostGrowth
+    drill_scale='cost', # 시추량에 곱하는 회차 배율: 'goal' 목표 배율 / 'cost' 비용 배율 (GameState.DrillAt)
+    fork_deep=1.3, fork_fast=0.7, fork_submit=1.7, fork_auto=1.45,   # Balance.Fork*              # 강화 표 덮어쓰기: {"Refine": [tierCost0, growth, runCostMul]} (runCostMul은 null 가능)
 )
 ORDERS = {
     '채굴 팔 먼저': ['Mining', 'Collect', 'Cargo', 'Refine', 'Drone', 'Engine', 'Evolve', 'Drill', 'Scanner', 'Deep', 'Signal'],
@@ -55,8 +64,8 @@ UP = {
  'Engine':  ([B,B,G,G,V,V,L,L], 10, 1.3, 8, False, 0, None),
  'Scanner': ([B,B,G,G,V,V,L,L], 15, 1.3, 16, False, 0, None),
  'Deep':    ([G,G,G,V,V,V,L,L], 60, 1.3, 20, False, 0, None),
- 'Signal':  ([G,G,G,V,V,V,L,L], 60, 1.3, 20, False, 3, None),
- 'Mining':  ([B,B,G,G,V,V,L,L], 25, 1.5, 16, False, 0, [1, 1.5]),
+ 'Signal':  ([G,G,G,V,V,V,L,L], 60, 1.3, 20, False, 3, [1, 1, 6]),
+ 'Mining':  ([B,B,G,G,V,V,L,L], 25, 1.5, 16, False, 0, None),
  'Cargo':   ([B,B,G,G,V,V,L,L], 30, 1.5, 12, True, 0, None),
  'Refine':  ([G,G,V,V,V,L,L,L], 60, 1.55, 8, True, 0, None),
  'Drill':   ([G,G,V,V,L,L,L,L], 80, 1.45, 20, False, 0, None),
@@ -68,7 +77,13 @@ for k, v in P['up'].items():
     t = list(UP[k]); t[1] = v[0]; t[2] = v[1]
     if len(v) > 2: t[6] = v[2]
     UP[k] = tuple(t)
-EVO_CAP = [3, 6, 9]   # Balance.EvolveCapByRun
+def scale(tab, grow, run):   # GameState.ExpScale / CostExpScaleAt: 표를 넘으면 회차마다 grow배
+    return tab[min(run, len(tab)) - 1] * grow ** max(0, run - len(tab))
+def goal_scale(run): return scale(P['goal_mul'], P['free_goal'], run)
+def cost_scale(run): return scale(P['cost_mul'], P['free_cost'], run)
+def evo_cap(run):
+    t = P['evo_cap']
+    return t[min(run, len(t)) - 1] + P['evo_free'] * max(0, run - len(t))
 
 def run_cap(run): return 8 if run <= 1 else 16 if run == 2 else 20 + 4 * (run - 3)
 def tier_ore(t, lv):
@@ -81,7 +96,7 @@ class S: pass
 def fork(s, i): return s.fork[i]   # 'A' / 'B' / None (아직 안 골랐다)
 
 def max_now(s, k):
-    if k == 'Evolve': return EVO_CAP[min(s.run, 3) - 1]
+    if k == 'Evolve': return evo_cap(s.run)
     t, c0, g, mx, inf, me, rcm = UP[k]
     if k == 'Drone': return 2
     cap = run_cap(s.run)
@@ -98,7 +113,7 @@ def cost(s, k):
     t, c0, g, mx, inf, me, rcm = UP[k]
     lv = s.lv[k]
     ore = tier_ore(t, lv) if lv < 8 else 3
-    cm = P['cost_mul'][min(s.run, len(P['cost_mul'])) - 1]
+    cm = cost_scale(s.run)
     c = c0 * ORE_MUL[ore] * cost_curve(g, lv) * P['cost_scale'] * cm
     if rcm: c *= rcm[min(s.run, len(rcm)) - 1]
     if s.run == 1 and (lv >= 8 or tier_ore(t, lv) >= 1): c *= 1.8
@@ -110,7 +125,7 @@ def reward(s, i, per): return (1 + per) ** s.rewards[i]
 def milestone(lv): return 2 ** (lv // 10)
 
 def yield_dep(s):
-    f = 1.3 if fork(s, 1) == 'A' else 1.0
+    f = P['fork_deep'] if fork(s, 1) == 'A' else 1.0
     return max(1, round(P['base_yield'](s.run) * (1 + s.lv['Mining']) * (1 + P['collect_pl'] * s.lv['Collect'])
                         * perk(s, 0, .25) * reward(s, 0, .15) * star_mul(s) * f))
 def cargo_cap(s):
@@ -131,8 +146,8 @@ def speed(s): return 6 + 2 * min(s.lv['Engine'], 8)
 def drill_amt(s):
     lv = s.lv['Drill']; f = P['high_from']
     if lv < 1: return 0
-    exp = P['goal_mul'][min(s.run, 4) - 1]
-    fk = 1.8 if fork(s, 2) == 'B' else 1.0
+    exp = goal_scale(s.run) if P['drill_scale'] == 'goal' else cost_scale(s.run)
+    fk = P['fork_auto'] if fork(s, 2) == 'B' else 1.0
     return max(1, round(3 * P['drill_g'] ** min(lv - 1, f - 1) * P['drill_hi'] ** max(0, lv - f) * milestone(lv)
                         * perk(s, 2, .5) * reward(s, 3, .3) * star_mul(s) * exp * fk))
 def drill_int(s): return max(4, 15 - 1.5 * (max(1, s.lv['Drill']) - 1))
@@ -185,7 +200,7 @@ def convert(s):
         s.wh[src] -= r * want; s.wh[o] += want; did = True
     return did
 
-def stage_goal(s, i): return round(P['stage'][i] * P['goal_mul'][min(s.run, 4) - 1])
+def stage_goal(s, i): return round(P['stage'][i] * goal_scale(s.run))
 
 def cur_stage(s):
     for i in range(4):
@@ -226,7 +241,10 @@ def simulate_run(s, limit=4 * 3600):
         n = max(1, math.ceil(cap / y))
         if ore == need_p:   # 단계 광물은 목표를 채우면 거기서 멈춘다
             n = max(1, min(n, math.ceil(max(1, stage_goal(s, st) - s.mined[ore]) / y)))
-        per = mine_time(s, ore) * (0.7 if fork(s, 1) == 'B' else 1.0) + 11.0 / speed(s) + 0.6   # 갈림길 '빠른 채굴'
+        else:               # 강화 광물을 캐러 온 길은 그 강화에 모자란 만큼만 캔다 (화물이 아주 커지면 한 번에 수만 곳을 캐는 일을 막는다)
+            want = min((cost(s, k)[0] for k in PRIO if buyable(s, k) and cost(s, k)[1] == ore), default=0) - s.wh[ore]
+            if want > 0: n = max(1, min(n, math.ceil(want / max(1.0, y * refine(s)))))
+        per = mine_time(s, ore) * (P['fork_fast'] if fork(s, 1) == 'B' else 1.0) + 11.0 / speed(s) + 0.6   # 갈림길 '빠른 채굴'
         if s.lv['Signal'] >= 1 and is_open(s, 'Signal'):   # 광역 채굴 (대략)
             per *= P['area_per']
         dt = n * per
@@ -236,12 +254,12 @@ def simulate_run(s, limit=4 * 3600):
         if not s.bases[ore]: s.bases[ore] = True; amt -= 5
         # 제출: 드론(기다림) 또는 걸어서 기지에 직접. 시간당 얻는 양이 많은 쪽을 고른다 (갈림길 3A는 직접 제출, 3B는 드론이 유리)
         walk = 50.0 / speed(s) * 2 + 3
-        g_walk = 1.6 if fork(s, 2) == 'A' else 1.0
+        g_walk = P['fork_submit'] if fork(s, 2) == 'A' else 1.0
         use_drone = False
         if s.lv['Drone'] >= 1:
             cd = 30 if s.lv['Drone'] == 1 else 10
             wait = max(0, drone_ready - (t + dt)) + 1
-            g_drone = 1.8 if fork(s, 2) == 'B' else 1.0
+            g_drone = P['fork_auto'] if fork(s, 2) == 'B' else 1.0
             use_drone = g_drone / (dt + wait) >= g_walk / (dt + walk)
         if use_drone:
             dt += wait; drone_ready = t + dt + cd; mul = g_drone

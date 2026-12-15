@@ -20,7 +20,7 @@ public partial class GameManager
         HbAchievements.Define(AchFullCargo, "만선", "화물칸을 30번 가득 채운다", 30);
         HbAchievements.Define(AchBases, "네 개의 집", "네 행성 모두에 탐사기지를 세운다");
         HbAchievements.Define(AchOneScan, "눈 감고도", "스캔 한 번에 광물 10곳을 새로 찾는다", 10);
-        HbAchievements.Define(AchEvolveMax, "최종 강화", "기지·탐사선 강화를 Lv 12까지 올린다");
+        HbAchievements.Define(AchEvolveMax, "최종 강화", "기지·탐사선 강화를 Lv 9까지 올린다");
         HbAchievements.Define(AchSpeedrun, "20분", "한 번의 탐사를 20분 안에 끝낸다");
         HbAchievements.Define(AchHarmony, "하모니 호의 기록", "하모니 호의 기록 조각을 모두 모은다", HarmonyLogCount);
         HbAchievements.Define(AchRuns, "다시, 또다시", "탐사를 5번 끝낸다", 5);

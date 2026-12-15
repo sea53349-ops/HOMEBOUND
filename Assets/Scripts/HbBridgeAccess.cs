@@ -301,7 +301,7 @@ public partial class GameManager
                     // 탐사선 레벨 = 기지/탐사선 강화 레벨 (강화 1번에 +1, 최대 12)
                     {
                         int evoLv = state.Level(Balance.Up.BaseEvolve);
-                        rows.Add(HbGoalOf("기지·탐사선 레벨", evoLv, state.EvolveCap, "Lv " + evoLv + " / " + Balance.EvolveMaxLevel));
+                        rows.Add(HbGoalOf("기지·탐사선 레벨", evoLv, state.EvolveCap, "Lv " + evoLv + " / " + state.EvolveCap));
                     }
                     if (cur == 0)
                     {
@@ -316,7 +316,7 @@ public partial class GameManager
                     if (st.ore >= 0) rows.Add(HbGoalOf(Balance.OreName[st.ore] + " 채굴", state.Mined(st.ore), state.StageGoal(cur)));   // 마지막 단계도 용암 결정을 직접 캔다
                     rows.Add(HbGoalOf("탐사기지", state.BasesBuilt, Balance.Planets.Length, state.BasesBuilt + " / " + Balance.Planets.Length));
                     int lv = state.Level(Balance.Up.BaseEvolve);
-                    rows.Add(HbGoalOf("기지·탐사선 레벨", lv, state.EvolveCap, "Lv " + lv + " / " + Balance.EvolveMaxLevel));
+                    rows.Add(HbGoalOf("기지·탐사선 레벨", lv, state.EvolveCap, "Lv " + lv + " / " + state.EvolveCap));
                 }
             }
         }

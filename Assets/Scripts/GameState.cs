@@ -251,7 +251,7 @@ public class GameState
     public int VisualTier(int p) => Mathf.Min(Mathf.Min(p + Balance.EvolveTier(Level(Balance.Up.BaseEvolve)), Balance.EvolveTier(EvolveCap)), Balance.BaseTiers.Length - 1);
 
     // 이번 회차에 올릴 수 있는 기지/탐사선 강화 최대 레벨
-    public int EvolveCap => Balance.EvolveCapByRun[Mathf.Clamp(Data.expedition - 1, 0, Balance.EvolveCapByRun.Length - 1)];
+    public int EvolveCap => Balance.EvolveCapAt(Data.expedition);   // 3 → 6 → 9, 무한 모드는 회차마다 +3
 
     // 목표 레벨: 기지/탐사선 강화는 회차별 최대, 나머지는 maxLevel
     // 강화 레벨이 회차를 넘어 이어지므로, 핵심 강화의 귀환 목표는 회차마다 GoalLevelsPerRun씩 높아진다
@@ -716,13 +716,14 @@ public class GameState
         * (ForkIs(Balance.ForkDig, 1) ? Balance.ForkDepositMul : 1)));   // 갈림길 '깊은 채굴'
 
     // 시추 설비 한 번에 쌓는 양: 3 × 1.45^(Lv-1) × 10레벨마다 ×2 (Lv1 3, Lv5 13, Lv8 40, Lv10 ~170). 시추 효율 연구로 더 늘어난다
-    // 회차 목표 배율도 곱한다: 비용이 회차마다 커지는데 시추량만 그대로라 2회차부터 쓸모가 없어졌다
+    // 회차 비용 배율을 곱한다: 비용이 회차마다 커지는데 시추량만 그대로라 2회차부터 쓸모가 없어졌다.
+    //   예전에는 목표 배율(더 큼)을 곱해 시추를 먼저 사면 2·3회차가 5분 안팎으로 끝났다 (2026-12-15)
     public double DrillAmount => DrillAt(Level(Balance.Up.Drill));
     // Lv8을 넘은 레벨은 DrillGrowthHigh만큼만 오른다
     public double DrillAt(int lv) => Math.Max(1, Math.Round(Balance.DrillBase
         * Math.Pow(Balance.DrillGrowth, Math.Min(Math.Max(0, lv - 1), Balance.HighLevelFrom - 1))
         * Math.Pow(Balance.DrillGrowthHigh, Math.Max(0, lv - Balance.HighLevelFrom))
-        * Milestone(lv) * PerkBonus(2) * RewardBonus(3) * StarMul * ExpScale
+        * Milestone(lv) * PerkBonus(2) * RewardBonus(3) * StarMul * CostExpScale
         * (ForkIs(Balance.ForkEarn, 2) ? Balance.ForkAutoMul : 1)));   // 갈림길 '무인 기지'
 
     // 업그레이드 창 '지금 → 다음' 미리보기 (효과가 숫자인 무한 업그레이드만)
