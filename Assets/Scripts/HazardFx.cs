@@ -52,7 +52,7 @@ public partial class GameManager
     float skyMeteorT;
     readonly bool[] hazardIntroShown = new bool[4];
     // 첫 재해 카드 조정 값 (UpdateHazardIntroCard)
-    public static float HazardIntroCardSecs = 3.5f;      // 카드가 떠 있는 최대 시간
+    public static float HazardIntroCardSecs = 5f;        // 카드가 떠 있는 최대 시간 (재해 매장지 설명 줄이 더해져 3.5 → 5초)
     public static float HazardIntroCardY = 322f;         // 화면 가운데에서 위로 (경고 띠와 같은 자리: 접히면 띠가 이어받는다)
     public static float HazardIntroDismissDelay = 1.2f;  // 이만큼은 어떤 입력으로도 닫히지 않는다 (채굴하며 누르던 키로 읽기 전에 사라지지 않게). 마우스 클릭은 아예 닫는 입력이 아니다
     public static float HazardIntroDismissMove = 3f;     // 탐사선이 이만큼(m) 움직이면 닫는다
@@ -516,7 +516,8 @@ public partial class GameManager
         EnsureHazardParticles();
         if (LavaBurstErupt(at, radius))
         {
-            EmitBurst(hazardEmbers, at + Vector3.up * 0.4f, 30, radius * 0.35f, new Vector2(5f, 12f), new Vector2(1f, 4f));
+            // 빛나는 방울·연기·불티는 LavaFx3D가 낸다 (예전 fx_spark 불티는 둥근 고리 무늬가 보여 빼었다)
+            if (lavaSpray == null) EmitBurst(hazardEmbers, at + Vector3.up * 0.4f, 30, radius * 0.35f, new Vector2(5f, 12f), new Vector2(1f, 4f));
             return;
         }
         EmitBurst(hazardDebris, at + Vector3.up * 0.3f, 55, radius * 0.4f, new Vector2(8f, 16f), new Vector2(1f, 5f));
@@ -551,8 +552,8 @@ public partial class GameManager
     void EruptWarnEmbers(Vector3 at, float k, float radius)
     {
         EnsureHazardParticles();
-        LavaBurstWarn(at, k, radius);
-        if (Random.value < 0.3f + 0.6f * k) EmitBurst(hazardEmbers, at + Vector3.up * 0.15f, 1, 1.4f, new Vector2(1.5f, 4f), new Vector2(0f, 0.6f));
+        LavaBurstWarn(at, k, radius);   // 균열이 달아오르고 불티가 오른다 (LavaFx3D)
+        if (lavaSparks == null && Random.value < 0.3f + 0.6f * k) EmitBurst(hazardEmbers, at + Vector3.up * 0.15f, 1, 1.4f, new Vector2(1.5f, 4f), new Vector2(0f, 0.6f));
     }
 
     // ---------- 눈보라 ----------
@@ -658,9 +659,13 @@ public partial class GameManager
         RenderSettings.fogDensity *= Mathf.Max(0.5f, mul);
         RenderSettings.fogColor = Color.Lerp(RenderSettings.fogColor, new Color(0.76f, 0.83f, 0.92f), 0.25f * kv * Mathf.Clamp01(fp * 0.5f + 0.5f));
 
-        UpdateBlizzardGusts(kv);
+        // 소용돌이 바람 판(UpdateBlizzardGusts, fx_blizzard_gust.png)은 끈다: 말린 물결 그림이 카메라 앞을 가로지르며 '빙글빙글 도는' 것처럼 보였다.
+        // 대신 바람 방향으로 옆으로 흘러가는 눈 돌풍 안개 덩어리(회전 없음)와 천천히 짙어지는 서리 비네트
+        if (BlizzardSwirlGusts) UpdateBlizzardGusts(kv);
+        UpdateBlizzardDrifts(kv, flat, dt);
         // 지면 눈안개 띠(UpdateBlizzardMist)는 쓰지 않는다: 땅에 붙은 판이 비탈에 박혀 보였다. 맵 전체 안개(Hazard.UpdateBlizzard)가 대신한다
         UpdateBlizzardSkyVeil(kv);
+        UpdateBlizzardFogShells(kv);
         UpdateBlizzardFrost(kv);
 
         // 카메라 흔들림은 UpdateCamera 뒤에 얹는다 (ApplyBlizzardCamSway, PlanetFx.UpdatePlanetFx에서 부른다)
@@ -808,8 +813,10 @@ public partial class GameManager
             blizzardFrostFade = blizzardFrostGo.AddComponent<FadeOverlayIfStale>();
             blizzardFrostFade.img = img;
         }
+        // 서리는 안개보다 천천히 (약 8초에 걸쳐) 가장자리에서 짙어진다. 걷힐 때는 안개를 따라 빨리
+        blizzardFrostSlow = kv < blizzardFrostSlow ? kv : Mathf.MoveTowards(blizzardFrostSlow, kv, Time.deltaTime / 8f);
         if (blizzardFrostFade != null)
-            blizzardFrostFade.Feed(BlizzardFrostAlpha * kv * (0.88f + 0.12f * Mathf.Clamp01(blizzardGust - 0.6f)), kv);
+            blizzardFrostFade.Feed(BlizzardFrostAlpha * blizzardFrostSlow * (0.92f + 0.08f * Mathf.Clamp01(blizzardGust - 0.6f)), blizzardFrostSlow);
     }
 
     // PlanetFx.UpdatePlanetFx에서 부른다 (UpdateCamera가 시선을 정한 뒤). 이번 프레임에 눈보라가 돌았을 때만
@@ -832,6 +839,75 @@ public partial class GameManager
         float floor = SurfaceY(p.x, p.z) + 2.5f;
         if (p.y < floor) p.y = floor + Random.value * 1.5f;
         return p;
+    }
+
+    // ---------- 눈 돌풍 안개 덩어리 ----------
+    // 바람이 불어오는 쪽 6~13m에서 부드러운 흰 덩어리가 생겨 바람 방향으로 옆으로 흘러 지나간다 (2~4초마다, 회전 없음, 세운 판을 카메라 쪽으로만 돌림).
+    // 땅에 박혀 보이지 않게 판 아래 끝을 땅 위 0.4m에 둔다. 안개 껍질(2990) 뒤(SkyFx 3020)에 그려 짙은 안개 속에서도 흐름이 보인다
+    public static bool BlizzardSwirlGusts = false;   // 예전 소용돌이 바람 판 (켜면 되돌아온다)
+    public static float BlizzardDriftAlpha = 0.32f;
+    const int BlizzardDriftMax = 4;
+    sealed class Drift { public Transform t; public MeshRenderer mr; public float age, life, w, h; public Vector3 vel; }
+    readonly List<Drift> blizzardDrifts = new List<Drift>();
+    float blizzardDriftT, blizzardFrostSlow;
+    MaterialPropertyBlock driftMpb;
+
+    void UpdateBlizzardDrifts(float kv, Vector3 flatWind, float dt)
+    {
+        if (probe == null) return;
+        var mat = SkyFxMat(false);
+        if (mat == null) return;
+        if (driftMpb == null) driftMpb = new MaterialPropertyBlock();
+        Vector3 wdir = flatWind.sqrMagnitude > 1e-4f ? flatWind.normalized : Vector3.right;
+        blizzardDriftT -= dt;
+        if (kv > 0.3f && blizzardDriftT <= 0f)
+        {
+            blizzardDriftT = Random.Range(2f, 4f) / Mathf.Max(0.6f, blizzardGust);
+            Drift d = null;
+            foreach (var x in blizzardDrifts) if (x.t != null && !x.t.gameObject.activeSelf) { d = x; break; }
+            if (d == null && blizzardDrifts.Count < BlizzardDriftMax)
+            {
+                if (hazardRoot == null) hazardRoot = new GameObject("HazardFx").transform;
+                d = new Drift();
+                d.t = FxQuad(hazardRoot, mat, out d.mr);
+                d.t.name = "BlizzardDrift";
+                blizzardDrifts.Add(d);
+            }
+            if (d != null)
+            {
+                Vector3 side = new Vector3(-wdir.z, 0f, wdir.x);
+                Vector3 p = probe.position - wdir * Random.Range(6f, 13f) + side * Random.Range(-7f, 7f);
+                d.w = Random.Range(7f, 12f); d.h = d.w * Random.Range(0.4f, 0.55f);
+                p.y = SurfaceY(p.x, p.z) + 0.4f + d.h * 0.5f;
+                d.t.position = p;
+                d.t.localScale = new Vector3(d.w, d.h, 1f);
+                d.vel = wdir * (BlizzardWindSpeed * Random.Range(0.45f, 0.7f));
+                d.age = 0f; d.life = Random.Range(2.2f, 3.4f);
+                d.t.gameObject.SetActive(true);
+            }
+        }
+        foreach (var d in blizzardDrifts)
+        {
+            if (d.t == null || !d.t.gameObject.activeSelf) continue;
+            d.age += dt;
+            if (d.age >= d.life || kv <= 0.01f) { d.t.gameObject.SetActive(false); continue; }
+            Vector3 p = d.t.position + d.vel * dt;
+            p.y = Mathf.Max(p.y, SurfaceY(p.x, p.z) + 0.4f + d.h * 0.5f);
+            d.t.position = p;
+            FaceCamUpright(d.t);
+            float u = d.age / d.life;
+            float a = BlizzardDriftAlpha * kv * Mathf.Sin(u * Mathf.PI);   // 서서히 나타났다 사라진다
+            if (cam != null) a *= Mathf.Clamp01((Vector3.Distance(cam.transform.position, p) - 1.5f) / 3f);   // 코앞에서는 화면을 덮지 않게
+            Color c = RenderSettings.fogColor;
+            driftMpb.SetColor("_TintColor", new Color(Mathf.Min(1f, c.r * 1.08f), Mathf.Min(1f, c.g * 1.06f), Mathf.Min(1f, c.b * 1.04f), a));
+            d.mr.SetPropertyBlock(driftMpb);
+        }
+    }
+
+    void HideBlizzardDrifts()
+    {
+        foreach (var d in blizzardDrifts) if (d.t != null && d.t.gameObject.activeSelf) d.t.gameObject.SetActive(false);
+        blizzardFrostSlow = 0f;
     }
 
     // ---------- 눈보라 하늘 가림 ----------
@@ -913,10 +989,133 @@ public partial class GameManager
         veilMat = null;   // 다음 눈보라에서 그때의 하늘 값을 다시 읽는다
     }
 
+    // ---------- 눈보라 안개 껍질 ----------
+    // 렌더 안개만으로는 시야가 줄지 않았다 (after5 캡처): 장면 안개가 꺼진 채 빌드되어 안개 변형이 자동으로 빠질 수 있고(GraphicsSettings 자동 제거),
+    // Ground 같은 커스텀 셰이더와 하늘·큰 행성은 안개를 받지 않는다. 그래서 카메라를 둘러싼 안개색 구 껍질 여러 겹을 겹쳐
+    // 셰이더와 상관없이 거리만큼 덮는다. 껍질은 깊이 검사(ZWrite 끔)라 껍질보다 가까운 것은 그대로 보이고, 먼 땅·기지·하늘·큰 행성은 묻힌다.
+    // 겹 투명도는 지수제곱 안개(BlizzardFogDensityFull, 25m에서 약 5%)를 따른다. 같은 색이라 겹치는 순서와 상관없이 결과가 같다.
+    // 큐 2990: 불투명·하늘 뒤, 눈발(3000)·서리 빛 기둥(3020)·겹친 원(3100) 앞이라 그것들은 안개 위에 그대로 보인다
+    // 껍질 반지름 = 가시거리(Balance.BlizzardVisibility) × 비율. 마지막 60m는 하늘·큰 행성을 덮는다
+    static readonly float[] FogShellFrac = { 0.16f, 0.26f, 0.36f, 0.46f, 0.56f, 0.66f, 0.76f, 0.88f, 1f, 1.17f, 1.4f, 1.75f };
+    static float[] fogShellRadius;
+    static float[] FogShellRadius
+    {
+        get
+        {
+            if (fogShellRadius != null) return fogShellRadius;
+            fogShellRadius = new float[FogShellFrac.Length + 1];
+            for (int i = 0; i < FogShellFrac.Length; i++) fogShellRadius[i] = FogShellFrac[i] * Balance.BlizzardVisibility;
+            fogShellRadius[FogShellFrac.Length] = 60f;
+            return fogShellRadius;
+        }
+    }
+    public const int FogShellQueue = 2990;
+    readonly List<MeshRenderer> fogShells = new List<MeshRenderer>();
+    float[] fogShellAlpha;
+    Material fogShellMat;
+    MaterialPropertyBlock fogShellMpb;
+    static Mesh fogShellMesh;
+
+    // 반지름 r까지 남는 빛 (지수제곱 안개)
+    public static float FogShellTransmit(float r) => Mathf.Exp(-(r * Balance.BlizzardFogDensityFull) * (r * Balance.BlizzardFogDensityFull));
+    // i번째 껍질의 투명도: 앞 껍질까지 남은 빛에서 이 껍질 자리까지 남는 빛의 비율만큼 덮는다. 마지막 껍질은 거의 다 덮는다 (하늘·큰 행성)
+    public static float FogShellAlpha(int i)
+    {
+        if (i >= FogShellRadius.Length - 1) return 0.985f;
+        float prev = i == 0 ? 1f : FogShellTransmit(FogShellRadius[i - 1]);
+        return Mathf.Clamp01(1f - FogShellTransmit(FogShellRadius[i]) / Mathf.Max(1e-4f, prev));
+    }
+
+    void UpdateBlizzardFogShells(float kv)
+    {
+        if (cam == null) return;
+        bool on = kv > 0.005f;
+        if (!on) { HideFogShells(); return; }
+        if (fogShellMat == null)
+        {
+            if (!EnsureSkyFxShaders()) return;
+            fogShellMat = new Material(skyFxShader) { name = "BlizzardFogShell" };   // 안개를 받지 않는 셰이더 (흰 그림 기본값)
+            fogShellMat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            fogShellMat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            fogShellMat.renderQueue = FogShellQueue;
+            fogShellMpb = new MaterialPropertyBlock();
+        }
+        if (fogShells.Count == 0)
+        {
+            if (hazardRoot == null) hazardRoot = new GameObject("HazardFx").transform;
+            if (fogShellMesh == null) fogShellMesh = BuildFogShellMesh();
+            fogShellAlpha = new float[FogShellRadius.Length];
+            for (int i = 0; i < FogShellRadius.Length; i++)
+            {
+                var go = new GameObject("BlizzardFogShell");
+                go.transform.SetParent(hazardRoot, false);
+                go.transform.localScale = Vector3.one * FogShellRadius[i];
+                go.AddComponent<MeshFilter>().sharedMesh = fogShellMesh;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = fogShellMat;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+                mr.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
+                mr.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
+                fogShells.Add(mr);
+                fogShellAlpha[i] = FogShellAlpha(i);
+            }
+        }
+        Vector3 cp = cam.transform.position;
+        Color fog = RenderSettings.fogColor;
+        for (int i = 0; i < fogShells.Count; i++)
+        {
+            var mr = fogShells[i];
+            if (mr == null) continue;
+            if (!mr.gameObject.activeSelf) mr.gameObject.SetActive(true);
+            mr.transform.position = cp;
+            fogShellMpb.SetColor("_TintColor", new Color(fog.r, fog.g, fog.b, fogShellAlpha[i] * kv));
+            mr.SetPropertyBlock(fogShellMpb);
+        }
+    }
+
+    void HideFogShells()
+    {
+        for (int i = 0; i < fogShells.Count; i++)
+            if (fogShells[i] != null && fogShells[i].gameObject.activeSelf) fogShells[i].gameObject.SetActive(false);
+    }
+
+    // 반지름 1 구 (경도 32 × 위도 16). 안쪽에서 보므로 법선은 쓰지 않는다 (SkyFx는 Cull Off). UV는 0이라 흰 기본 그림 한 점만 읽는다
+    static Mesh BuildFogShellMesh()
+    {
+        const int lon = 32, lat = 16;
+        var v = new Vector3[(lon + 1) * (lat + 1)];
+        for (int y = 0; y <= lat; y++)
+        {
+            float th = Mathf.PI * y / lat;
+            for (int x = 0; x <= lon; x++)
+            {
+                float ph = 2f * Mathf.PI * x / lon;
+                v[y * (lon + 1) + x] = new Vector3(Mathf.Sin(th) * Mathf.Cos(ph), Mathf.Cos(th), Mathf.Sin(th) * Mathf.Sin(ph));
+            }
+        }
+        var tri = new int[lon * lat * 6];
+        int t = 0;
+        for (int y = 0; y < lat; y++)
+            for (int x = 0; x < lon; x++)
+            {
+                int a = y * (lon + 1) + x, b = a + lon + 1;
+                tri[t++] = a; tri[t++] = b; tri[t++] = a + 1;
+                tri[t++] = a + 1; tri[t++] = b; tri[t++] = b + 1;
+            }
+        var col = new Color32[v.Length];
+        for (int i = 0; i < col.Length; i++) col[i] = new Color32(255, 255, 255, 255);   // SkyFx는 꼭짓점 색을 곱한다
+        var m = new Mesh { name = "BlizzardFogShell", vertices = v, triangles = tri, colors32 = col };
+        m.bounds = new Bounds(Vector3.zero, Vector3.one * 2f);
+        return m;
+    }
+
     // 재해가 끝날 때마다 (EndHazardEffects). 이미 k가 0까지 내려온 뒤라 남은 것만 숨긴다
     void HideBlizzardFx()
     {
         RestoreBlizzardSky();
+        HideFogShells();
+        HideBlizzardDrifts();
         foreach (var q in gustQuads) if (q != null) q.gameObject.SetActive(false);
         foreach (var q in blizzardMist) if (q != null) q.gameObject.SetActive(false);
         blizzardSwayK = 0f;
@@ -994,7 +1193,8 @@ public partial class GameManager
         if (!BigNoticeBlocked) hazardIntroUntil = Time.time + HazardIntroCardSecs + 0.6f;
         // 카드는 '무슨 일이 일어나는지'만. 어떻게 피하는지는 노바 대사와 뒤이은 경고 띠가 말한다 (같은 말을 두 번 하지 않는다).
         // 급한 카드: 줄 맨 앞에 선다. 경고가 끝나기 전에 못 띄웠으면 버린다 (원이 생긴 뒤에는 뜨지 않는다)
-        ShowBigNoticeKit(Balance.HazardNames[kind] + " 접근", Balance.HazardEffectLine(kind), null, 2, HazardIntroCardSecs,
+        ShowBigNoticeKit(Balance.HazardNames[kind] + " 접근", Balance.HazardEffectLine(kind, state.ForkIs(Balance.ForkHazard, 1)),
+            Balance.HazardBonusIntro(kind), 2, HazardIntroCardSecs,   // 아래 줄: 재해 매장지가 무엇·언제까지·얼마나
             urgent: true, validFor: Mathf.Max(1f, Balance.HazardWarnSeconds - HazardIntroCardSecs));
         hazardIntroCard = bigNotices.Count > 0 ? bigNotices[0] : null;
         hazardIntroCardShownAt = -1f;

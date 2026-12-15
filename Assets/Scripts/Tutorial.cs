@@ -404,6 +404,7 @@ public partial class GameManager
     float hbNoticeScale;
     const float NoticeY = 160f;          // 화면 가운데에서 위로 (카드 가운데). 21:9(캔버스 높이 935)에서도 위 튜토리얼 카드와 겹치지 않는 높이
     const float NoticeMinW = 640f, NoticeMaxW = 1040f, NoticePadX = 40f, NoticePadY = 24f, NoticeGap = 8f;
+    const float NoticeToastW = 440f;     // 오른쪽 위 알림 카드 폭 (HbToast.W)
 
     void HbNoticeEnsure()
     {
@@ -454,7 +455,12 @@ public partial class GameManager
         hbNoticeTitle.horizontalOverflow = HorizontalWrapMode.Overflow;
         hbNoticeBody.horizontalOverflow = HorizontalWrapMode.Overflow;
         float want = Mathf.Max(hbNoticeTitle.preferredWidth, hbNoticeBody.preferredWidth) + NoticePadX * 2f;
-        float w = Mathf.Clamp(Mathf.Ceil(want), NoticeMinW, NoticeMaxW);
+        // 오른쪽 위 알림 칸(HbToast, 폭 440)과 겹치지 않는 폭까지만 (가운데 카드라 양쪽을 같이 줄인다).
+        // 예전: 최대 1040이라 1920 화면에서 알림 칸 왼쪽 끝을 30px 덮어 '드론 출발!'이 '론 출발'로 잘렸다
+        float canvasW = ((RectTransform)hbNoticeCanvas.transform).rect.width;
+        float maxW = NoticeMaxW;
+        if (canvasW > 1f) maxW = Mathf.Max(NoticeMinW - 80f, Mathf.Min(NoticeMaxW, canvasW - 2f * (HbUiKit.HbTheme.Margin + NoticeToastW + 16f)));
+        float w = Mathf.Clamp(Mathf.Ceil(want), Mathf.Min(NoticeMinW, maxW), maxW);
         float tw = w - NoticePadX * 2f;
         hbNoticeBody.horizontalOverflow = HorizontalWrapMode.Wrap;
         hbNoticeTitle.horizontalOverflow = HorizontalWrapMode.Wrap;

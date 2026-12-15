@@ -104,8 +104,11 @@ public partial class GameManager
         // 랜드마크: 착륙 지점(0°)과 튜토리얼 소품(HeroAngle)을 피해 다른 각도에 놓는다
         float heroA = HeroAngle[p];
         Color manTint = Color.Lerp(Color.white, HorizonTint[Mathf.Clamp(p, 0, 3)], 0.5f);
-        var wreck = SpawnPoi(wreckTemplate, heroA + 75f, def.half * 0.55f, 0.9f, 2f, false, false, "탐사선 잔해");
-        if (wreck != null) TintRenderers(wreck, manTint);
+        if (p != 0)   // 암석 행성은 하모니 호 잔해가 같은 부서진 탐사선이라 장식용은 놓지 않는다 (SpawnHarmonyRelic)
+        {
+            var wreck = SpawnPoi(wreckTemplate, heroA + 75f, def.half * 0.55f, 0.9f, 2f, false, false, "탐사선 잔해");
+            if (wreck != null) TintRenderers(wreck, manTint);
+        }
         var tower = SpawnPoi(towerTemplate, heroA - 95f, def.half * 0.42f, 1f, 2f, false, false, "신호 탑");
         if (tower != null) TintRenderers(tower, manTint);
         // 행성 고유 랜드마크: 행성마다 반드시 하나 (모델 자체가 행성 색이라 물들이지 않는다. 암석 아치의 결정은 모델 그림에서 회녹색으로 바꿨다)

@@ -315,10 +315,10 @@ public static partial class Balance
     public static readonly string[] HazardNames = { "유성우", "눈보라", "방전 폭풍", "분출" };
     public static readonly string[] HazardTips =
     {
-        "붉은 원 밖으로 피하세요",
+        "붉은 원을 피해 주황 빛 기둥(운석 매장지)을 캐세요",
         "푸른 빛 기둥(서리 매장지)을 캐세요",
-        "푸른 원을 피해 찾아 둔 광물을 캐세요",
-        "달아오른 균열을 피하세요",
+        "푸른 원을 피해 보라 빛 기둥(충전 매장지)을 캐세요",
+        "균열을 피해 붉은 빛 기둥(분출 매장지)을 캐세요",
     };
     // 재해 안내 (경고 띠 둘째 줄과 처음 만났을 때의 큰 안내): 무슨 일이 일어나는지
     public static readonly string[] HazardEffects =
@@ -331,18 +331,18 @@ public static partial class Balance
     // 어떻게 하면 되는지 (정답 행동). 눈보라·방전 폭풍은 '버티기'가 아니라 그동안 할 일을 말한다
     public static readonly string[] HazardAvoid =
     {
-        "땅에 붉은 원이 뜨면 원 밖으로 피하세요 · 기지와 탐사선 근처는 안전합니다",
-        "안개를 뚫는 푸른 빛 기둥은 서리 매장지입니다(채굴량 2배) · 기지 근처에서는 느려지지 않습니다",
-        "스캔 대신 찾아 둔 광물을 캐세요 · 땅에 푸른 원이 뜨면 밖으로 피하세요",
-        "주황색으로 달아오른 원을 밟지 마세요 · 기지와 탐사선 근처는 안전합니다",
+        "붉은 원은 원 밖으로 피하세요 · 주황 빛 기둥은 운석 매장지(재해 중 채굴량 2배) · 기지와 탐사선 근처는 안전합니다",
+        "안개를 뚫는 푸른 빛 기둥은 서리 매장지(재해 중 채굴량 2배) · 기지 근처에서는 느려지지 않습니다",
+        "스캔 대신 보라 빛 기둥의 충전 매장지(재해 중 채굴량 2배)를 캐세요 · 푸른 원이 뜨면 밖으로 피하세요",
+        "달아오른 원을 밟지 마세요 · 붉은 빛 기둥은 분출 매장지(재해 중 채굴량 2배) · 기지와 탐사선 근처는 안전합니다",
     };
-    // 노바 경고 (해요체, 두 문장 이하)
+    // 노바 경고 (해요체, 두 문장 이하, 쉼표로 두 문장을 잇지 않는다). 두 번째 문장은 재해 매장지 (Balance.Hazard.cs HazardBonus*)
     public static readonly string[] HazardWarnLines =
     {
-        "유성우가 와요! 붉은 원 밖으로 피하고, 급하면 기지 근처로 와요.",
-        "눈보라가 와요. 발은 느려져도 화물은 안전하니, 안개 속 푸른 빛 기둥을 노려 봐요.",
-        "방전 폭풍이에요. 스캐너는 먹통이지만 찾아 둔 광물은 캘 수 있으니, 푸른 원만 피해요.",
-        "땅이 끓어요! 달아오른 균열은 곧 터지니 밟지 말고 돌아가요.",
+        "유성우가 와요! 붉은 원은 피하고 주황 빛 기둥의 운석 매장지를 노려 봐요.",
+        "눈보라가 와요. 걸음은 느려져도 푸른 빛 기둥의 서리 매장지는 두 배로 나와요.",
+        "방전 폭풍이에요. 스캐너는 먹통이지만 보라 빛 기둥의 충전 매장지는 보여요.",
+        "땅이 끓어요! 균열은 피하고 붉은 빛 기둥의 분출 매장지를 노려 봐요.",
     };
     public static readonly float[] HazardDuration = { 20f, 20f, 20f, 25f };   // 재해가 이어지는 시간 (초)
     public const float HazardMinGap = 60f, HazardMaxGap = 100f;   // 재해 사이 간격 (초). 더 길면 기다리는 시간이 지루하다
@@ -354,9 +354,9 @@ public static partial class Balance
     public const double EruptCargoLoss = 0.20;                    // 분출에 휩쓸리면 잃는 화물 비율
     public const float EruptInterval = 1.5f, EruptWarnSeconds = 2.5f, EruptRadius = 3.5f, EruptKnockback = 16f;
     public const float BlizzardSpeedMul = 0.6f;                   // 눈보라 속 이동 속도 배율 (안전 구역 밖)
-    // 눈보라의 대가와 선택: 안개를 뚫는 푸른 빛 기둥 = 서리 매장지. 느린 걸음으로 가서 캐면 채굴량 ×2 (기지에 붙어 있으면 못 얻는다)
-    public const int BlizzardFrostDeposits = 2;
-    public const double BlizzardFrostYieldMul = 2.0;
+    // 재해의 기회: 모든 재해에 재해 매장지(운석·서리·충전·분출) 2곳이 빛 기둥과 함께 나타난다. 캐면 채굴량 ×2 (이름·색은 Balance.Hazard.cs)
+    public const int HazardBonusCount = 2;
+    public const double HazardBonusYieldMul = 2.0;
     // 방전 폭풍의 가벼운 위험: 푸른 원이 뜬 뒤 번개가 떨어진다. 맞으면 화물 5%
     public const double BoltCargoLoss = 0.05;
     public const float BoltInterval = 2.4f, BoltWarnSeconds = 1.6f, BoltRadius = 2.5f;

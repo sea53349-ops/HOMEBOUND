@@ -78,7 +78,7 @@ public partial class GameManager
         // 엔딩을 이미 본 세이브(자유 탐사)는 다른 회차처럼 지구로 귀환해 탐사 결과 화면으로 간다
         if (state.IsFinalExpedition && !state.Data.finalSeen)
         {
-            yield return LiftoffSequence();   // 이륙 대사: "신호 좌표로 출발!" (Story.cs)
+            yield return LiftoffSequence();   // 이륙 대사: Story.cs LiftoffLine (마지막 회차)
             yield return FinalEnding();
             yield break;
         }
@@ -106,6 +106,7 @@ public partial class GameManager
     System.Collections.IEnumerator FinalEnding()
     {
         hud.SetActive(false);
+        PreloadCreditEarth();   // 노바 마지막 대사·크레딧의 3D 지구 (CreditOrbs.cs): 미리 읽어 크레딧 순간 멈칫하지 않게
 
         // 1) 미지의 행성으로 비행 (이 장면이 엔딩으로 가는 장면이다)
         var unknownTask = LoadGlbTemplate("Models/planet_unknown.glb", 40f);
@@ -146,6 +147,7 @@ public partial class GameManager
 
         // 5) 크레딧 → 감사 문구 → 타이틀
         yield return CreditsRoll();
+        ReleaseCreditEarth();
         yield return ThanksCard("Thank You for Playing", 3f);
         // 무한 모드 안내: 엔딩 뒤에도 이어하기로 계속 탐사할 수 있다
         yield return ThanksCard("<b>무한 모드가 열렸습니다</b>\n<size=26><color=#c8d4e0>이어하기를 누르면 지금의 기지·강화를 그대로 가지고 계속 탐사해요.\n목표 광물과 강화 최대 레벨이 끝없이 커집니다.</color></size>", 4.5f);
@@ -159,11 +161,11 @@ public partial class GameManager
 
     // ---------- 노바의 마지막 대사 (크레딧 직전) ----------
     // 해요체, 조각마다 두 문장 이하. NovaNext로 나눈 조각을 하나씩 말하고 조각 사이에 FarewellBreath초 침묵을 둔다.
-    // 412일·귀향·하모니 호의 마지막 기록("그 사람은 꼭 집에 돌아가기를", UnknownPlanet.cs)을 받는다
+    // 412일·귀향·하모니 호의 마지막 기록("이 신호를 받은 당신은, 꼭 집에 돌아가기를", UnknownPlanet.cs)을 받는다
     static readonly string FarewellLines =
-        "하모니 호 이야기도 전했어요. 지구가 그 행성에 '귀향'이라는 이름을 붙이기로 했대요."
+        "하모니 호 이야기도 전했어요. 끝내 다시 날지 못한 그 배가 잠든 행성을, 지구가 '귀향'이라 부르기로 했대요."
         + NovaNext + "412일 동안 아무것도 못 찾던 탐사였는데, 결국 집을 찾았네요."
-        + NovaNext + "'그 사람은 꼭 집에 돌아가기를.' …그 부탁, 우리가 들어준 거예요."
+        + NovaNext + "'이 신호를 받은 당신은, 꼭 집에 돌아가기를.' …그 부탁, 우리가 들어준 거예요."
         + NovaNext + "같이 와 줘서 고마워요. 어서 와요, 집에.";
     // 조정 값
     public static float FarewellStartDelay = 1.2f;      // 검은 화면이 된 뒤 첫 조각까지의 정적
@@ -175,9 +177,12 @@ public partial class GameManager
     public static float FarewellAfter = 2f;             // 마지막 대사가 닫힌 뒤 크레딧까지의 정적
     public static float FarewellBackdropAlpha = 0.4f;   // 대사 뒤로 비치는 지구 그림의 세기 (0이면 그림 없이 검은 화면)
     public static float FarewellMusicLevel = 0.55f;     // 이 동안 엔딩 곡 크기 (크레딧에서 1로 커진다)
-    const string FarewellBackdropArt = "Art/UI/ui_planet_earth.png";
+    public static float FarewellEarthSize = 620f;       // 대사 뒤 3D 지구 그림 한 변 (UI 단위. 지구 자체는 그 중 CreditOrbs.FillRatio)
+    // 예전에는 Art/UI/ui_planet_earth.png를 띄웠는데 어두운 네모 배경이 비쳐 3D 지구 모델로 바꿨다 (CreditOrbs.cs)
 
-    Image farewellBackdrop;
+    RawImage farewellBackdrop, farewellHalo;
+    CreditOrbs farewellOrbs;
+    CreditOrbs.Orb farewellOrb;
     float farewellStartU;
 
     System.Collections.IEnumerator NovaFarewell()
@@ -213,41 +218,55 @@ public partial class GameManager
         }
         finally
         {
-            if (farewellBackdrop != null) Destroy(farewellBackdrop.gameObject);
-            farewellBackdrop = null;
+            ClearFarewellBackdrop();
         }
     }
 
-    // 검은 화면(fadeImage) 바로 위, 노바 대화창 아래에 지구 그림을 둔다
-    void MakeFarewellBackdrop()
+    // 지구 그림·빛 번짐을 지운다 (CreditOrbs가 붙은 오브젝트가 사라지면 3D 지구·카메라·RenderTexture도 함께 정리된다)
+    void ClearFarewellBackdrop()
     {
         if (farewellBackdrop != null) Destroy(farewellBackdrop.gameObject);
+        if (farewellHalo != null) Destroy(farewellHalo.gameObject);
         farewellBackdrop = null;
+        farewellHalo = null;
+        farewellOrbs = null;
+        farewellOrb = null;
+    }
+
+    // 검은 화면(fadeImage) 바로 위, 노바 대화창 아래에 3D 지구를 둔다. 지구 모델이 아직 읽히는 중이면 다 읽힌 뒤 나타난다
+    void MakeFarewellBackdrop()
+    {
+        ClearFarewellBackdrop();
         if (FarewellBackdropAlpha <= 0f || fadeImage == null) return;
-        var sp = LoadSpriteCached(FarewellBackdropArt);
-        if (sp == null) return;
-        var go = new GameObject("FarewellEarth", typeof(RectTransform), typeof(Image));
-        go.transform.SetParent(fadeImage.transform.parent, false);
-        go.transform.SetSiblingIndex(fadeImage.transform.GetSiblingIndex() + 1);
-        farewellBackdrop = go.GetComponent<Image>();
-        farewellBackdrop.sprite = sp;
-        farewellBackdrop.preserveAspect = true;
-        farewellBackdrop.raycastTarget = false;
-        farewellBackdrop.color = new Color(1f, 1f, 1f, 0f);
+        PreloadCreditEarth();
+        var parent = fadeImage.transform.parent;
+        int at = fadeImage.transform.GetSiblingIndex() + 1;
+        farewellBackdrop = MakeOrbImage(parent, "FarewellEarth", out farewellHalo, 4);
+        if (farewellHalo != null) farewellHalo.transform.SetSiblingIndex(at++);
+        farewellBackdrop.transform.SetSiblingIndex(at);
+        farewellOrbs = farewellBackdrop.gameObject.AddComponent<CreditOrbs>();
         farewellStartU = Time.unscaledTime;
-        var rt = farewellBackdrop.rectTransform;
-        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
-        rt.anchoredPosition = new Vector2(0f, 60f);
-        rt.sizeDelta = new Vector2(620f, 620f);
     }
 
     // fadeIn: 0→1로 서서히 보인다, dim: 1 = 제 세기, 0 = 완전히 어둡게. 아주 천천히 커진다
     void FarewellBackdropTick(float fadeIn, float dim)
     {
         if (farewellBackdrop == null) return;
-        float a = FarewellBackdropAlpha * Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(fadeIn)) * Mathf.Clamp01(dim);
-        farewellBackdrop.color = new Color(1f, 1f, 1f, a);
-        farewellBackdrop.rectTransform.localScale = Vector3.one * (1f + 0.05f * Mathf.Clamp01((Time.unscaledTime - farewellStartU) / 30f));
+        if (farewellOrb == null && farewellOrbs != null)
+        {
+            var tpl = CreditEarthReady();
+            if (tpl != null)
+            {
+                farewellOrb = farewellOrbs.Add(tpl);
+                if (farewellOrb != null) farewellBackdrop.texture = farewellOrb.rt;
+                farewellStartU = Time.unscaledTime;   // 늦게 읽혔으면 그때부터 서서히 나타난다
+            }
+        }
+        float a = farewellOrb == null ? 0f
+            : FarewellBackdropAlpha * Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(Mathf.Min(fadeIn, (Time.unscaledTime - farewellStartU) / 2.5f))) * Mathf.Clamp01(dim);
+        float s = FarewellEarthSize * (1f + 0.05f * Mathf.Clamp01((Time.unscaledTime - farewellStartU) / 30f));
+        PlaceOrbImage(farewellBackdrop, farewellHalo, new Vector2(0f, 60f), s, a);
+        if (a > 0.002f) CreditOrbs.Render(farewellOrb, Time.unscaledDeltaTime);
     }
 
     // 엔딩 끝의 글자 카드 (페이드 인 → 유지 → 페이드 아웃). 키를 누르면 유지 중에도 넘어간다

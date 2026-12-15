@@ -171,7 +171,9 @@ public partial class GameManager
         if (hbBuyUpperOre >= 0) HomeboundUiBridge.OnSpent(hbBuyUpperOre, Balance.UpperAmount);
         // 산 강화의 새 레벨이 기지 위로 튀어 오른다 (숫자가 오르는 손맛)
         HbWorldFx.Camera = cam;
-        HbWorldFx.FloatText(BaseOrigin + Vector3.up * 7f, Balance.Upgrades[idx].name + "  Lv " + state.Level((Balance.Up)idx), HbTheme.Gold, 36);
+        // 자리 이름 "upgrade": 연달아 사면 앞 글자를 지우고 새로 띄운다 (두 이름이 한 자리에 겹쳐 읽히지 않게).
+        // 키트가 화면 위 HUD 띠 아래로 당겨 그린다 (기지 위 7m가 화면 위쪽이면 연료 막대와 겹치고 위 끝에서 잘렸다)
+        HbWorldFx.FloatText(BaseOrigin + Vector3.up * 7f, Balance.Upgrades[idx].name + "  Lv " + state.Level((Balance.Up)idx), HbTheme.Gold, 36, "upgrade");
         if (idx != (int)Balance.Up.BaseEvolve) return;
         // 1회차의 첫 해금은 원본의 큰 안내 카드와 노바 대사가 알린다 (Tutorial.cs UpdateHopHint): 겹치지 않게 뺀다
         bool hopHintWillShow = state.Data.expedition == 1 && !state.Data.hopHintShown;

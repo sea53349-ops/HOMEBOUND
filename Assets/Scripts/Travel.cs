@@ -217,6 +217,7 @@ public partial class GameManager
                 plume = EnginePlume.Create(root, cam, Mathf.Clamp(shipW * 0.38f, 0.45f, 1.4f), 5.5f,
                                            VfxAdditiveMat("Art/VFX/fx_spark.png", null), VfxAdditiveMat(VfxWarpTex, null));
                 plume.power = 0.2f;
+                plume.HideOuterCones();   // 우주에서 길게 뻗은 푸른 원뿔이 따로 떠 있는 물체처럼 보였다: 흰 심지·불티만 남긴다
             }
         }
 
@@ -441,15 +442,17 @@ public partial class GameManager
         var pt = parkedProbe.transform;
         travelLiftProbe = pt;
         travelLiftFrom = pt.position;
-        Bounds b = RendererBounds(parkedProbe);
+        Bounds b = LiftShipBounds(parkedProbe);
         float size = Mathf.Max(2f, Mathf.Max(b.size.x, Mathf.Max(b.size.y, b.size.z)));
         Vector3 nozzleOff = new Vector3(b.center.x, b.min.y + 0.15f, b.center.z) - travelLiftFrom;
-        travelLiftPlume = MakeLiftPlume(pt.parent, size);   // Story.cs (엔딩 이륙과 같은 화염)
+        travelLiftPlume = MakeLiftPlume(pt.parent, size);   // Story.cs (엔딩 이륙과 같은 화염. 노즐 섬광 판은 LiftNozzleFlare로 꺼 두었다)
+        LiftBlobShadow(parkedProbe, true);   // 접지 그림자 판이 탐사선과 함께 떠오르지 않게 (TravelLiftCleanup이 되돌린다)
         float groundY = SurfaceY(b.center.x, b.center.z);
         bool dustDone = false;
         // 카메라 자리: 1인칭 눈 위치 그대로면 탐사선에 붙어 선 경우 선체·기지 속에 들어가 화면이 가려진다.
         // 탐사선 크기에 맞춘 거리·높이로 물러난 자리 중 땅·기지·바위에 가리지 않는 쪽을 고른다 (TravelLiftCamPos)
         Vector3 camPos = TravelLiftCamPos(b, size, groundY);
+        GameLog.Write("이륙 장면: 탐사선 크기 " + size.ToString("0.0") + "m, 카메라 거리 " + Vector3.Distance(camPos, b.center).ToString("0.0") + "m, 먼지 방식 " + TravelDustMode);
         Quaternion camRot0 = cam.transform.rotation;
         if ((camPos - cam.transform.position).sqrMagnitude > 0.0001f)
         {
@@ -509,17 +512,32 @@ public partial class GameManager
         cam.transform.position = camPos;
     }
 
+    // 탐사선 겉모습 크기: 땅에 깐 접지 그림자 판(BlobShadow, 몸통보다 2.4배 넓다)은 뺀다.
+    // 넣으면 크기가 부풀어 카메라가 너무 멀리 물러나 탐사선과 먼지가 화면에 작게 보였다 (12-15 검수: 7.8m로 잡혀 15m 밖에서 봤다)
+    static Bounds LiftShipBounds(GameObject go)
+    {
+        Bounds b = default;
+        bool any = false;
+        foreach (var r in go.GetComponentsInChildren<Renderer>())
+        {
+            if (r.gameObject.name == "BlobShadow") continue;
+            if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds);
+        }
+        return any ? b : RendererBounds(go);
+    }
+
     // ---------- 이륙 장면의 카메라 자리 ----------
     // 탐사선에서 크기에 맞춘 거리만큼 물러나 조금 높은 곳에서 본다: 떠오르는 탐사선과 엔진 아래 먼지가 한 화면에 들어온다.
     // 지금 보던 방향에서 가까운 쪽부터 30도씩 돌려 보며, 카메라가 기지·탐사선·바위 속이 아니고
     // 탐사선과 그 아래 땅까지의 시선을 땅·기지·바위가 가리지 않는 첫 자리를 고른다. 그런 자리가 없으면 한 번 더 멀리, 그래도 없으면 높이 올린다.
     // 조정 값 (임시)
-    public static float TravelLiftCamDist = 2.4f;        // 탐사선과의 수평 거리 = 탐사선 크기(가장 긴 변) × 이 값
-    public static float TravelLiftCamMin = 8f;           // 수평 거리의 최소값 (m)
+    public static float TravelLiftCamDist = 1.9f;        // 탐사선과의 수평 거리 = 탐사선 크기(가장 긴 변) × 이 값
+    public static float TravelLiftCamMin = 6.5f;           // 수평 거리의 최소값 (m)
     public static float TravelLiftCamHeight = 0.35f;     // 땅 위 높이 = 탐사선 크기 × 이 값
     public static float TravelLiftCamHeightMin = 1.6f;   // 땅 위 높이의 최소값 (m)
     public static float TravelLiftLookFollow = 0.75f;    // 시선이 떠오르는 탐사선을 따라가는 비율 (1이면 탐사선 가운데, 낮을수록 땅의 먼지가 오래 보인다)
-    const int TravelLiftCamDirs = 12;                    // 살펴볼 방향 수 (30도 간격)
+    public static float TravelLiftCamFar = 1.3f;         // 지금 자리를 그대로 쓰는 최대 거리 (위 거리의 배수)
+    const int TravelLiftCamDirs = 12;                   // 살펴볼 방향 수 (30도 간격)
 
     Vector3 TravelLiftCamPos(Bounds ship, float size, float groundY)
     {
@@ -532,7 +550,8 @@ public partial class GameManager
 
         // 지금 자리가 이미 충분히 멀고 가리는 것이 없으면 그대로 둔다 (보던 구도를 끊지 않는다)
         Vector3 flat = new Vector3(cur.x - focus.x, 0f, cur.z - focus.z);
-        if (flat.magnitude >= dist * 0.9f && cur.y >= groundY + TravelLiftCamHeightMin * 0.5f
+        // 너무 멀면(TravelLiftCamFar배 넘게) 탐사선과 먼지가 화면에 작게 보여 다시 고른다
+        if (flat.magnitude >= dist * 0.9f && flat.magnitude <= dist * TravelLiftCamFar && cur.y >= groundY + TravelLiftCamHeightMin * 0.5f
             && TravelLiftCamClear(cur, ship, baseB, hasBase, groundY)) return cur;
 
         Vector3 dir0 = flat;
@@ -612,6 +631,7 @@ public partial class GameManager
         if (travelLiftPlume != null) Destroy(travelLiftPlume.gameObject);
         travelLiftPlume = null;
         if (travelLiftProbe != null) travelLiftProbe.position = travelLiftFrom;
+        if (travelLiftProbe != null) LiftBlobShadow(travelLiftProbe.gameObject, false);
         travelLiftProbe = null;
     }
 
@@ -622,9 +642,11 @@ public partial class GameManager
     //      예전의 땅에 눕힌 평면 고리 그림은 없앴다 (낮은 카메라에서 납작한 판으로 보였다)
     //  0 = 빛만: 예전처럼 분사 화염을 제 세기(1)로 내고, 엔진 아래 땅에 빛 번짐(점광원)만 깐다. 먼지 입자는 없다
     // 연기는 코드로 만든 부드러운 연기 덩이 그림(위는 밝고 아래는 그늘)을 Sprites/Default(알파 혼합)로 그리고 행성별 먼지 색을 곱한다.
-    // 크기는 탐사선 크기(가장 긴 변, 2~12m)에 맞춘다. 카메라는 8m 이상 떨어져 본다 (TravelLiftCamMin)
+    // 크기는 탐사선 크기(가장 긴 변, 2~12m)에 맞춘다. 카메라는 6.5m 이상 떨어져 본다 (TravelLiftCamMin)
     // 조정 값
-    public static int TravelDustMode = 1;               // 0 = 빛만(분사 빛·바닥 빛 번짐), 1 = 3D 흙먼지(연기 입자 + 튀는 잔돌)
+    // 2026-12-15 연출 검수(1/30초 고정 연속 캡처, 암석·얼음·용암): 3D 먼지는 1.45초 이륙 동안 제대로 자라지 못하고, 암석에서는 멀리 퍼진 갈색 안개 벽처럼,
+    //   얼음에서는 눈과 섞여 거의 안 보였다. 빛만(0)이 땅과 만나는 선이 깔끔해 기본값을 0으로 되돌렸다. 1은 비교용으로 남긴다
+    public static int TravelDustMode = 0;               // 0 = 빛만(분사 빛·바닥 빛 번짐), 1 = 3D 흙먼지(연기 입자 + 튀는 잔돌)
     public static float TravelDustDelay = 0.1f;        // 점화 뒤 먼지가 시작되는 시간 (화염이 땅에 닿는 순간)
     public static int TravelDustSmoke = 26;            // 바닥을 타고 밀려나는 연기 덩이 수
     public static int TravelDustRiseSmoke = 7;         // 가운데에서 말려 오르는 연기 덩이 수
@@ -718,9 +740,10 @@ public partial class GameManager
         var vel = ps.velocityOverLifetime;
         vel.enabled = true;
         vel.space = ParticleSystemSimulationSpace.World;
-        vel.x = new ParticleSystem.MinMaxCurve(0f);
-        vel.z = new ParticleSystem.MinMaxCurve(0f);
-        vel.y = new ParticleSystem.MinMaxCurve(size * TravelDustCurl, new AnimationCurve(new Keyframe(0f, 0f), new Keyframe(0.35f, 0.6f), new Keyframe(1f, 1f)));
+        // 세 축은 같은 모드(곡선)여야 한다: 섞으면 "Particle Velocity curves must all be in the same mode" 오류가 매 프레임 쌓인다
+        vel.x = new ParticleSystem.MinMaxCurve(0f, AnimationCurve.Constant(0f, 1f, 0f));
+        vel.z = new ParticleSystem.MinMaxCurve(0f, AnimationCurve.Constant(0f, 1f, 0f));
+        vel.y =new ParticleSystem.MinMaxCurve(size * TravelDustCurl, new AnimationCurve(new Keyframe(0f, 0f), new Keyframe(0.35f, 0.6f), new Keyframe(1f, 1f)));
         // 커진다 (빨리 부풀고 천천히)
         var sol = ps.sizeOverLifetime;
         sol.enabled = true;

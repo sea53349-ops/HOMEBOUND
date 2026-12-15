@@ -23,9 +23,9 @@ public partial class GameManager
             "연료 20%, 청색 결정 냉각재 덕분에 엔진이 덜 뜨거워요. 저도요.",
             "연료 30%… 아뇨, 남은 시간은 계산 안 할래요. 사기가 떨어져요.",
             "연료 40%, 금빛 광석이 촉매로 잘 먹혀요. 맛은 모르겠지만요.",
-            "절반 왔어요! 케이크는 제가 못 먹으니 축하 파티는 지구에서 해요.",
+            "절반 왔어요! 지구에 가면 축하 케이크는 제 몫까지 드세요.",
             "연료 60%, 이쯤 되면 제가 연료 얘기 그만할 것 같죠? 아니에요.",
-            "연료 70%, 보라 결정 에너지 코어가 반짝여요. 저보다 예쁘진 않아요.",
+            "연료 70%, 보라 성운 결정으로 채운 에너지 코어가 반짝여요. 저보다 예쁘진 않아요.",
             "연료 80%, 지구 좌표를 다시 계산해 봤어요. 다행히 아직 거기 있어요.",
             "연료 90%, 거의 다 왔어요. 이번엔 연료 경고등을 제가 직접 지켜볼게요.",
             "연료 100%, 이번엔 진짜예요! {GO} 지구로 출발해요.",
@@ -49,10 +49,10 @@ public partial class GameManager
             "에너지 40%, 신호 방향을 계산했어요. 이 성계 바깥, 지도에 없는 곳이에요.",
             "절반 왔어요. 그 좌표에 어떤 기록에도 없는 행성이 하나 있어요.",
             "에너지 60%, 신호 안에 좌표 같은 숫자가 빽빽하게 섞여 있어요. 어디서 본 것 같은데, 기억이 잘 안 나요.",   // 지도라고 짚지 않는다 (반전은 엔딩 UnknownPlanet.cs에서)
-            "에너지 70%, 그 행성 표면에서 빛이 깜박였어요. 저보다 밝아서 질투 나요.",
-            "에너지 80%, 지구에 보고했어요. 에너지는 돌아오는 길에 배달하고, 먼저 확인하고 오래요.",
+            "에너지 70%, 그 행성 표면에서 빛이 깜박였어요. 꼭 누가 손전등을 흔드는 것 같아요.",
+            "에너지 80%, 지구에 보고했어요. 신호부터 확인하고 오래요.",
             "에너지 90%, 신호가 점점 약해져요. 서둘러요.",
-            "에너지 가득! {GO} 신호 좌표로 출발해요." + NovaNext + "지구엔 돌아오는 길에 들러요.",
+            "에너지 가득! {GO} 그 신호가 오는 곳으로 가 봐요." + NovaNext + "모은 에너지는 확인하고 나서 지구에 꼭 전해요.",
         },
         new[] {   // 엔딩 뒤 자유 탐사
             "에너지 10%, 하모니 호 이야기가 지구 뉴스에 나왔대요. 우리도 잠깐 나왔어요.",
@@ -97,8 +97,8 @@ public partial class GameManager
     string LiftoffLine()
     {
         int e = state.Data.expedition;
-        if (state.IsFreeRun) return "지구로 배달 출발! 무한 모드도 배달은 정시예요.";
-        if (state.IsFinalExpedition) return "신호 좌표로 출발! 지구엔 돌아오는 길에 들러요.";
+        if (state.IsFreeRun) return "또 지구로 출발해요! 이 항로도 이제 집 앞 골목 같아요.";
+        if (state.IsFinalExpedition) return "이륙해요! 우리를 부르던 그 신호를 만나러 가요.";
         if (e == 1) return NovaLines[NovaFinalLine];
         return "지구로 배달 출발! 이번에도 무사히 가요.";
     }
@@ -805,6 +805,7 @@ public partial class GameManager
         NovaSayNow(LiftoffLine(), 2.2f);
         Vector3 nozzleOff = new Vector3(center.x, b.min.y + 0.15f, center.z) - p0;   // 탐사선 밑면 가운데 (발 위치 기준)
         var plume = MakeLiftPlume(pt.parent, size);
+        LiftBlobShadow(parkedProbe, true);
         var glowGo = new GameObject("LiftoffGlow");
         glowGo.transform.position = new Vector3(center.x, SurfaceY(center.x, center.z) + 0.4f, center.z);   // 땅에 붙어 있는다 (탐사선과 함께 올라가지 않는다)
         var glow = glowGo.AddComponent<Light>();
@@ -840,6 +841,7 @@ public partial class GameManager
             // 어떤 경로로 끝나도 빛과 화염을 남기지 않는다 (예전에는 빛이 탐사선에 붙은 채 남았다)
             if (glowGo != null) Destroy(glowGo);
             if (plume != null) Destroy(plume.gameObject);
+            LiftBlobShadow(parkedProbe, false);
             SetCutsceneUI(false);
         }
     }
@@ -848,10 +850,22 @@ public partial class GameManager
     const float LiftoffGlowPeak = 2.4f;    // 땅에 번지는 주황 반사광의 최대 세기 (예전 3~6에서 낮췄다: 화염 빛과 겹쳐 화면이 하얗게 떴다)
 
     // 아래로 뿜는 추진 화염 (엔딩 이륙·일반 이동의 짧은 이륙이 함께 쓴다). 화염은 -Z로 뻗으므로 +Z가 위를 보게 세운다
+    // 이륙 장면의 평면 효과 끄기 (12-15 사용자: "이륙할 때 평면 이펙트는 없애 줘"). 코드는 남기고 플래그로만 끈다
+    public static bool LiftNozzleFlare = false;    // 노즐 섬광: 카메라를 향하는 큰 별빛 판(fx 워프 그림 쿼드). 판으로 보여 끈다
+    public static bool LiftHideBlobShadow = true;  // 탐사선 밑 접지 그림자 판(BlobShadow): 탐사선과 함께 떠올라 공중에 뜬 검은 원판으로 보여 이륙 동안 숨긴다
+
+    // 이륙 동안 접지 그림자 판을 숨기고(true) 되돌린다(false)
+    static void LiftBlobShadow(GameObject ship, bool hide)
+    {
+        if (ship == null || !LiftHideBlobShadow) return;
+        foreach (var t in ship.GetComponentsInChildren<Transform>(true))
+            if (t.name == "BlobShadow") t.gameObject.SetActive(!hide);
+    }
+
     EnginePlume MakeLiftPlume(Transform parent, float shipSize)
     {
         var plume = EnginePlume.Create(parent, cam, Mathf.Clamp(shipSize * 0.22f, 0.5f, 1.6f), Mathf.Clamp(shipSize * 0.9f, 2.5f, 6f),
-                                       VfxAdditiveMat("Art/VFX/fx_spark.png", null), VfxAdditiveMat(VfxWarpTex, null));
+                                       VfxAdditiveMat("Art/VFX/fx_spark.png", null), LiftNozzleFlare ? VfxAdditiveMat(VfxWarpTex, null) : null);
         plume.transform.rotation = Quaternion.LookRotation(Vector3.up);
         plume.power = 0.15f;
         return plume;

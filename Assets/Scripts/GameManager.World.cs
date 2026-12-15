@@ -120,12 +120,11 @@ public partial class GameManager
         RenderSettings.fogColor = def.sky != null && skyHorizon.TryGetValue(def.sky, out var horizon)
             ? horizon
             : Color.Lerp(def.tint, new Color(0.45f, 0.55f, 0.75f), 0.35f);
-        // 땅 가장자리를 안개가 덮어 스카이박스와의 경계가 덜 보이게. 얼음 행성(광석 1)은 흰 땅이 뿌옇게 묻혀서 안개를 약하게 한다
-        RenderSettings.fogDensity = def.ore == 1 ? 0.006f : 0.009f;
-
         int p = System.Array.IndexOf(Balance.Planets, def);
         if (p < 0) p = planetIndex;
         p = Mathf.Clamp(p, 0, SunColor.Length - 1);
+        // 땅 가장자리를 안개가 덮어 스카이박스와의 경계가 덜 보이게 (행성별 값: FogDensity, GameManager.cs)
+        RenderSettings.fogDensity = FogDensity[p];
         if (sun == null) sun = FindAnyObjectByType<Light>();
         if (sun != null)
         {

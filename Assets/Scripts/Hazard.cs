@@ -82,6 +82,9 @@ public partial class GameManager
 
     // 재해 한 번 동안의 안내 문구 (서리 매장지가 없을 때처럼 상황에 따라 바뀐다)
     string hazardTipNow, hazardEffectNow, hazardAvoidNow;
+    string hazardTipBase;      // 재해 매장지 남은 개수를 붙이기 전 안내 (UpdateBonusTip)
+    int bonusTipLeft = -1;     // 마지막으로 줄에 적은 남은 개수
+    readonly bool[] hazardBonusNovaSaid = new bool[4];   // 재해 매장지 노바 한마디: 이번 실행에서 종류마다 한 번
     // 큰 경고 띠 문자열: 초·안전 여부·겹침이 바뀔 때만 다시 만든다
     int bannerKey = int.MinValue;
 
@@ -108,13 +111,7 @@ public partial class GameManager
     // 눈보라 속 채굴 속도 배율 (MineStep 채굴 진행·UpdatePickaxe 타격 간격에서 곱한다). 이동 감속과 같은 규칙: 안전 구역 밖, '회피 반응'은 절반
     float HazardMineMul => BlizzardActive ? Balance.BlizzardMineMulFor(true, InHazardSafeZone(), state.ForkIs(Balance.ForkHazard, 1)) : 1f;
     // 작은 줄 안내: "이동·채굴 -40%" (갈림길 '회피 반응'이면 절반 값)
-    string BlizzardSlowTip()
-    {
-        bool fork = state.ForkIs(Balance.ForkHazard, 1);
-        int mv = Balance.SlowPct(fork ? Mathf.Lerp(Balance.BlizzardSpeedMul, 1f, 0.5f) : Balance.BlizzardSpeedMul);
-        int mn = Balance.SlowPct(Balance.BlizzardMineMulFor(true, false, fork));
-        return mv == mn ? "이동·채굴 -" + mv + "%" : "이동 -" + mv + "% · 채굴 -" + mn + "%";
-    }
+    string BlizzardSlowTip() => Balance.BlizzardSlowShort(state.ForkIs(Balance.ForkHazard, 1));
 
     // 1회차 암석 행성의 튜토리얼이 끝나기 전에는 재해가 오지 않는다
     bool HazardAllowed => !(state.Data.expedition == 1 && planetIndex == 0 && state.Data.tutorialStep < TutorialDone);
@@ -250,6 +247,10 @@ public partial class GameManager
             hazardTextH = -1f;
         }
         float w = Mathf.Clamp(hazardNeedW, HazardBannerMinW, Mathf.Max(HazardBannerMinW, Mathf.Min(HazardBannerMaxW, area.width - 2f * M)));
+        // 오른쪽 알림 칸(HbToast)에 닿지 않게: 띠는 가운데에 놓이므로 양쪽에서 알림 칸 폭만큼 비운다.
+        // 예전: 긴 경고 띠가 알림 카드 왼쪽을 덮어 '드론 출발'이 '론 출발'로 잘려 보였다. 글이 길면 두 줄로 내려 쓴다(높이는 아래에서 맞춘다)
+        float sideW = 2f * (area.width * 0.5f - M - HbToast.ColumnWidth - gap);
+        w = Mathf.Min(w, Mathf.Max(HazardBannerMinW, sideW));
 
         // 연료 패널 아래 (키트가 없으면 키트 배치값: 위 여백 32 + 높이 66)
         float top = area.yMax - M - 66f - gap;
@@ -363,7 +364,7 @@ public partial class GameManager
             HazardSfx("hazard_warn", "scan_cooldown", 1f, Balance.HazardWarnSirenGap);
             // 이번 재해의 안내 문구 (서리 매장지가 없으면 진행 시작 때 바뀐다)
             hazardTipNow = kind == 1 ? BlizzardSlowTip() + " · " + Balance.HazardTips[kind] : Balance.HazardTips[kind];
-            hazardEffectNow = Balance.HazardEffectLine(kind);
+            hazardEffectNow = Balance.HazardEffectLine(kind, state.ForkIs(Balance.ForkHazard, 1));
             hazardAvoidNow = Balance.HazardAvoid[kind];
             hazardNameNow = Balance.HazardNames[kind];
             bannerKey = int.MinValue;
@@ -430,23 +431,34 @@ public partial class GameManager
             HazardSfx("hazard_start", "fail");
             if (!hazardBig) HazardLinePulse(2);   // 호출 배율 1: 기본 믹스(Sfx.BaseVol 0.8) 그대로 실효 약 -20dB (예전 0.6 호출로 -24.4dB였다)
             if (kind == 1) Sfx.SetLoop("blizzard_wind", true, 0.8f);   // 눈보라 바람: 끝날 때(EndHazardEffects)·리셋 때 끈다
-            // 재해 매장지: 눈보라는 서리 매장지, 3회차 이상은 어느 재해든 금빛 희귀 매장지
+            // 재해 매장지 (모든 재해 같은 규칙): 행성 색 빛 기둥 2곳 ×2. 3회차 이상은 금빛 희귀 매장지(×3)가 따로 더해진다
             ClearHazardBonuses();
             frostTaken = 0;
-            frostSpawned = 0;
-            if (kind == 1)
+            frostSpawned = SpawnHazardBonuses(Balance.HazardBonusCount, false, Balance.HazardBonusMaxDist);   // 도전 과제 '재해 매장지 사냥꾼'용으로 센다
+            if (frostSpawned < Balance.HazardBonusCount)   // 가까이 모자라면 넓혀 다시 찾는다
+                frostSpawned += SpawnHazardBonuses(Balance.HazardBonusCount - frostSpawned, false, Balance.HazardFrostWideDist);
+            hazardTipBase = hazardTipNow;
+            bonusTipLeft = -1;
+            if (frostSpawned == 0)
             {
-                frostSpawned = SpawnHazardBonuses(Balance.BlizzardFrostDeposits, false, Balance.HazardBonusMaxDist);   // 도전 과제 '서리 사냥꾼'용으로 센다
-                if (frostSpawned < Balance.BlizzardFrostDeposits)   // 가까이 모자라면 넓혀 다시 찾는다
-                    frostSpawned += SpawnHazardBonuses(Balance.BlizzardFrostDeposits - frostSpawned, false, Balance.HazardFrostWideDist);
-                if (frostSpawned == 0)
+                // 그래도 없다 (다 캤거나 기지 근처뿐): 없는 빛 기둥을 찾게 하지 않는다
+                if (kind == 1)
                 {
-                    // 그래도 없다 (다 캤거나 기지 근처뿐): 없는 빛 기둥을 찾게 하지 않는다
-                    hazardTipNow = BlizzardSlowTip() + " · 기지 근처에서는 느려지지 않습니다";
-                    hazardEffectNow = Balance.HazardEffectLine(1).Replace("화물 피해는 없습니다", "근처에 서리 매장지가 없습니다");
+                    hazardTipNow = hazardTipBase = BlizzardSlowTip() + " · 기지 근처에서는 느려지지 않습니다";
                     hazardAvoidNow = "기지 근처에서는 느려지지 않습니다 · 화물 피해는 없습니다";
-                    bannerKey = int.MinValue;
-                    ShowFeedback("근처에 서리 매장지가 없습니다. 찾아 둔 광물을 캐거나 기지 근처에서 기다리세요");
+                }
+                hazardEffectNow = Balance.HazardEffectLine(kind, state.ForkIs(Balance.ForkHazard, 1)) + ". 이번에는 근처에 " + Balance.HazardBonusNames[kind] + "가 없습니다";
+                bannerKey = int.MinValue;
+                ShowFeedback("근처에 " + Balance.HazardBonusNames[kind] + "가 생길 광물이 없습니다. 찾아 둔 광물을 캐거나 기지 근처에서 기다리세요");
+            }
+            else
+            {
+                ShowFeedback(Balance.HazardBonusAppear(kind, frostSpawned));
+                if (!hazardBonusNovaSaid[kind])
+                {
+                    // 기둥을 처음 본 재해: 노바가 무엇인지 한마디 (다른 대사 뒤에 줄 선다)
+                    hazardBonusNovaSaid[kind] = true;
+                    NovaEnqueue(Balance.HazardBonusNova(kind));
                 }
             }
             int rare = Balance.HazardRunRareDeposits[HazardRunIdx];
@@ -460,13 +472,14 @@ public partial class GameManager
             // 경고 단계를 거치지 않고 진행된 경우 (연출 캡처 FxClip 등)
             hazardNameNow = Balance.HazardNames[kind];
             hazardTipNow = Balance.HazardTips[kind];
-            hazardEffectNow = Balance.HazardEffectLine(kind);
+            hazardEffectNow = Balance.HazardEffectLine(kind, state.ForkIs(Balance.ForkHazard, 1));
             hazardAvoidNow = Balance.HazardAvoid[kind];
         }
         hazardT -= dt;
         bool safe = InHazardSafeZone();
         float left = Mathf.Max(0f, hazardT);
         UpdateOverlapWarn(dt);
+        UpdateBonusTip(kind);   // 왼쪽 재해 줄에 '서리 매장지 1/2 남음'
         if (hazardBig) ShowHazardBanner(HazardBannerText(true, left, safe));
         else HbHud.SetHazard(hazardNameNow, HazardTimeText(false, left), safe ? "안전 구역" : hazardTipNow, true, safe);
 
@@ -552,7 +565,7 @@ public partial class GameManager
         float k = Mathf.Clamp01(Mathf.Min((total - left) / Balance.BlizzardFogInSec, left / Balance.BlizzardFogOutSec));
         float ke = k * k * (3f - 2f * k);
         // 지수제곱 안개라 농도를 그대로 섞으면 앞부분이 너무 빨리 막힌다: 가시거리(1/농도)를 섞는다
-        float far0 = 1f / Mathf.Max(0.0005f, hazardFogDensity), far1 = 1f / Balance.BlizzardFogDensityFull;
+        float far0 = 1f / Mathf.Max(0.0005f, hazardFogDensity), far1 = 1f / Balance.BlizzardRenderFogDensity;   // 25m 시야는 안개 껍질이 만든다 (HazardFx)
         RenderSettings.fogDensity = 1f / Mathf.Lerp(far0, far1, ke);
         RenderSettings.fogColor = Color.Lerp(hazardFogColor, Balance.BlizzardFogColor, ke);
         UpdateBlizzardFx(k);   // 날리는 눈발 + 눈바람 판 (HazardFx.cs)
@@ -777,7 +790,9 @@ public partial class GameManager
 
             // 잔상: 원이 퍼지며 사라지고, 분출은 불기둥이 솟았다 꺼진다 (용암 분수 그림이 없을 때만 예전 선 기둥)
             float t = Mathf.Clamp01(s.age / HazardAfterglow);
-            SetStrikeRing(s, s.radius * (1f + 0.5f * t), hot * 2.2f, 1f - t);
+            // 분출은 원이 퍼지지 않고 그 자리에서 식으며 꺼진다 (퍼지는 고리가 용암 위에 겹쳐 보였다)
+            if (s.erupt) SetStrikeRing(s, s.radius, hot * 1.3f, (1f - t) * (1f - t));
+            else SetStrikeRing(s, s.radius * (1f + 0.5f * t), hot * 2.2f, 1f - t);
             SetStrikeFill(s, 0f, hot, 0f);
             if (s.erupt && VfxAdditiveMat(FxLavaFountainTex, null) == null)
             {
@@ -833,7 +848,7 @@ public partial class GameManager
     void StrikeImpact(HazardStrike s, bool safe)
     {
         float d = Dist(probe.position, s.pos);
-        SpawnPing(s.pos, s.radius * 1.6f);
+        if (!s.erupt) SpawnPing(s.pos, s.radius * 1.6f);   // 분출은 하늘색 스캔 고리 대신 용암 분수·연기가 터짐을 보여 준다 (LavaFx3D)
         if (d < 30f)
         {
             float vol = Mathf.Lerp(0.8f, 0.15f, d / 30f);
@@ -948,11 +963,13 @@ public partial class GameManager
         public LineRenderer pillar;
         public bool rare;
         public double lastAmount;   // 지난 프레임에 이 광물을 다 캤다면 나왔을 양
+        public Text label;          // 기둥 위 이름표 (화면 글, UpdateHazardBonusLabels)
+        public int labelKey = int.MinValue;
     }
     readonly List<HazardBonus> hazardBonuses = new List<HazardBonus>();
     float hazardBonusUntil = -1f;
-    int frostSpawned, frostTaken;   // 이번 눈보라의 서리 매장지 수와 다 캔 수 (도전 과제 '서리 사냥꾼', Achievements.cs)
-    static readonly Color FrostPillar = new Color(0.55f, 0.85f, 1f);
+    int frostSpawned, frostTaken;   // 이번 재해의 재해 매장지 수와 다 캔 수 (도전 과제 '재해 매장지 사냥꾼', 예전 '서리 사냥꾼', Achievements.cs)
+    Color FrostPillar => Balance.HazardBonusColors[HazardKind];   // 재해 매장지 기둥 색 (행성 테마: 운석 주황·서리 푸른·충전 보라·분출 붉은)
     static readonly Color RarePillar = new Color(1f, 0.8f, 0.3f);
 
     bool HazardBonusHas(Deposit d)
@@ -976,6 +993,7 @@ public partial class GameManager
                 float dd = Dist(probe.position, d.pos);
                 if (dd < Balance.HazardBonusMinDist || dd > maxDist) continue;
                 if (Dist(d.pos, BaseOrigin) <= BaseReach + HazardSafeMargin) continue;
+                if (InStrikeCircle(d.pos)) continue;   // 지금 떠 있는 재해 원(위험 구역) 안의 광물은 고르지 않는다
                 seen++;
                 if (Random.Range(0, seen) == 0) pick = d;   // 고르게 하나
             }
@@ -1022,9 +1040,78 @@ public partial class GameManager
         hazardBonusUntil = -1f;
     }
 
+    // 왼쪽 재해 줄(작은 줄)·경고 띠 첫 줄에 남은 재해 매장지 수를 붙인다. 바뀔 때만 글을 새로 만든다
+    void UpdateBonusTip(int kind)
+    {
+        if (frostSpawned <= 0) return;
+        int left = 0;
+        foreach (var b in hazardBonuses) if (!b.rare) left++;
+        if (left == bonusTipLeft) return;
+        bonusTipLeft = left;
+        string count = Balance.HazardBonusCountText(kind, left, frostSpawned);
+        hazardTipNow = string.IsNullOrEmpty(hazardTipBase) ? count : count + " · " + hazardTipBase;
+        bannerKey = int.MinValue;
+    }
+
+    // 기둥 위 이름표: 화면 글 (안개·시야 밖과 상관없이 읽힌다). 멀면 '서리 매장지 24m', 가까우면 '서리 매장지 · 채굴량 ×2 · 재해가 끝나면 사라짐'
+    readonly Vector3[] labelCorners = new Vector3[4];
+    void UpdateHazardBonusLabels(int kind)
+    {
+        if (cam == null || hazardArrowParent == null) return;
+        var parent = hazardArrowParent as RectTransform;
+        if (parent == null) return;
+        var canvas = parent.GetComponentInParent<Canvas>();
+        Camera uiCam = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
+        bool showAll = hazardArrowParent.gameObject.activeInHierarchy;
+        for (int i = 0; i < hazardBonuses.Count; i++)
+        {
+            var b = hazardBonuses[i];
+            if (b.d == null) continue;
+            if (b.label == null)
+            {
+                b.label = MakeText(hazardArrowParent, HbUiKit.HbTheme.Px(24), TextAnchor.MiddleCenter);
+                b.label.raycastTarget = false;
+                b.label.horizontalOverflow = HorizontalWrapMode.Overflow;
+                b.label.verticalOverflow = VerticalWrapMode.Overflow;
+                b.label.rectTransform.sizeDelta = new Vector2(600f, 40f);
+                b.label.gameObject.AddComponent<Outline>().effectColor = new Color(0f, 0f, 0f, 0.85f);
+                b.label.color = b.rare ? RarePillar : FrostPillar;
+            }
+            Vector3 at = b.d.pos + Vector3.up * 3.2f;
+            Vector3 sp = cam.WorldToScreenPoint(at);
+            bool vis = showAll && sp.z > 0.5f;
+            if (b.label.gameObject.activeSelf != vis) b.label.gameObject.SetActive(vis);
+            if (!vis) continue;
+            int m = Mathf.RoundToInt(Dist(probe.position, b.d.pos));
+            bool near = m <= Balance.HazardBonusLabelNear;
+            int key = near ? -1 : m;
+            if (b.labelKey != key || b.label.text.Length == 0)
+            {
+                b.labelKey = key;
+                b.label.text = Balance.HazardBonusLabel(kind, b.rare, near, m);
+            }
+            if (RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, sp, uiCam, out var lp))
+                b.label.rectTransform.anchoredPosition = lp - parent.rect.center;
+        }
+    }
+
+    bool InStrikeCircle(Vector3 p)
+    {
+        for (int i = 0; i < hazardStrikes.Count; i++)
+        {
+            var st = hazardStrikes[i];
+            if (!st.done && Dist(p, st.pos) <= st.radius + 0.5f) return true;
+        }
+        return false;
+    }
+
     void ClearHazardBonuses()
     {
-        foreach (var b in hazardBonuses) if (b.pillar != null) Destroy(b.pillar.gameObject);
+        foreach (var b in hazardBonuses)
+        {
+            if (b.pillar != null) Destroy(b.pillar.gameObject);
+            if (b.label != null) Destroy(b.label.gameObject);
+        }
         hazardBonuses.Clear();
         hazardBonusUntil = -1f;
     }
@@ -1034,8 +1121,17 @@ public partial class GameManager
         if (hazardBonuses.Count == 0) return;
         // 재해가 끝나고 유예 시간이 지나면 거둔다
         bool ending = hazardPhase == HazardPhase.Idle || hazardPhase == HazardPhase.Grace;
-        if (ending && (hazardBonusUntil < 0f || Time.time >= hazardBonusUntil)) { ClearHazardBonuses(); return; }
+        if (ending && (hazardBonusUntil < 0f || Time.time >= hazardBonusUntil))
+        {
+            // 캐지 못한 재해 매장지가 시간이 다 되어 사라진다: 왜 없어졌는지 알린다 (이륙·행성 이동은 ResetHazard가 조용히 치운다)
+            bool left = false;
+            foreach (var b in hazardBonuses) if (!b.rare && deposits.Contains(b.d)) left = true;
+            if (left) ShowFeedback(Balance.HazardBonusGone(HazardKind));
+            ClearHazardBonuses();
+            return;
+        }
         float fade = ending ? Mathf.Clamp01((hazardBonusUntil - Time.time) / Balance.HazardBonusGrace) : 1f;
+        UpdateHazardBonusLabels(HazardKind);   // 기둥 위 이름표 (재해가 끝난 뒤 유예 동안에도 따라간다)
         Vector3 cp = cam != null ? cam.transform.position : (probe != null ? probe.position : Vector3.zero);
 
         for (int i = hazardBonuses.Count - 1; i >= 0; i--)
@@ -1044,10 +1140,10 @@ public partial class GameManager
             if (!deposits.Contains(b.d))
             {
                 // 다 캤다: 채굴량에 보너스를 더한다
-                double mul = b.rare ? Balance.HazardRareYieldMul : Balance.BlizzardFrostYieldMul;
+                double mul = b.rare ? Balance.HazardRareYieldMul : Balance.HazardBonusYieldMul;
                 double room = System.Math.Floor(state.CargoCap - state.CargoTotal);
                 double add = System.Math.Min(System.Math.Max(0, room), System.Math.Round(b.lastAmount * (mul - 1)));
-                string label = b.rare ? "희귀 매장지" : "서리 매장지";
+                string label = b.rare ? Balance.HazardRareName : Balance.HazardBonusNames[HazardKind];
                 if (add >= 1)
                 {
                     state.AddCargo(Mathf.Clamp(b.d.ore, 0, Balance.OreName.Length - 1), add);
@@ -1056,10 +1152,11 @@ public partial class GameManager
                     HbUiKit.HbWorldFx.FloatText(b.d.pos + Vector3.up * 2.2f, label + " +" + Balance.Format(add), b.rare ? RarePillar : FrostPillar, 30);
                 }
                 else ShowFeedback("화물칸이 가득 차 " + label + " 보너스를 받지 못했습니다");
-                // 도전 과제 '서리 사냥꾼': 서리 매장지가 2개 이상일 때, 눈보라가 끝나기 전에(유예 제외) 모두 캐고 보너스를 실제로 받았다
+                // 도전 과제 '재해 매장지 사냥꾼'(id frost_hunter 그대로): 재해 매장지가 2개 이상일 때, 재해가 끝나기 전에(유예 제외) 모두 캐고 보너스를 실제로 받았다
                 if (!b.rare && add >= 1 && hazardPhase == HazardPhase.Active && hazardT > 0f && frostSpawned >= 2 && ++frostTaken >= frostSpawned)
                     HbUiKit.HbAchievements.Unlock(AchFrost);
                 if (b.pillar != null) Destroy(b.pillar.gameObject);
+                if (b.label != null) Destroy(b.label.gameObject);
                 hazardBonuses.RemoveAt(i);
                 continue;
             }

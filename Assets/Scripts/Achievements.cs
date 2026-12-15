@@ -21,7 +21,7 @@ public partial class GameManager
         HbAchievements.Define(AchFirstReturn, "첫 귀환", "지구에 처음 도착한다");
         HbAchievements.Define(AchForkCards, "모든 길", "갈림길 카드 " + GameState.ForkCardTotal + "장을 모두 한 번씩 골라 본다", GameState.ForkCardTotal);
         // 예전 '자리를 비운 사이'(id "idle", 오프라인 보상 받기)를 바꿨다. 같은 id를 쓰면 이미 달성한 사람에게 새 과제가 거저 달성으로 남아 새 id를 쓴다
-        HbAchievements.Define(AchFrost, "서리 사냥꾼", "눈보라가 지나가기 전에 서리 매장지를 모두 캔다");
+        HbAchievements.Define(AchFrost, "재해 매장지 사냥꾼", "재해가 끝나기 전에 그 재해의 매장지(빛 기둥)를 모두 캔다");   // id는 예전 '서리 사냥꾼' 그대로 (달성 기록 유지)
         HbAchievements.Define(AchDrone, "택배 기사", "드론을 50번 보낸다", 50);
         HbAchievements.Define(AchFullCargo, "만선", "화물칸을 30번 가득 채운다", 30);
         HbAchievements.Define(AchBases, "네 개의 집", "네 행성 모두에 탐사기지를 세운다");

@@ -54,23 +54,57 @@ namespace HbUiKit
         /// <summary>월드의 한 지점 위로 글자가 떠올랐다 사라집니다. 예: FloatText(ore.position, "+3", HbTheme.Gold)</summary>
         public static void FloatText(Vector3 worldPos, string text, Color color, int size = 28)
         {
-            Vector2 local;
-            if (ToLocal(worldPos, out local)) SpawnText(local, text, color, size);
+            FloatText(worldPos, text, color, size, null);
         }
+
+        /// <summary>
+        /// 월드 지점 버전 + 자리 이름(slot). 같은 slot 의 글자가 아직 떠 있으면 그것을 지우고 새로 띄웁니다 (강화 이름처럼 연달아 뜨는 글자가 서로 겹치지 않게).
+        /// 월드 지점에서 뜨는 글자는 화면 위 HUD 띠(목표·연료·광물 패널)와 오른쪽 알림 칸, 아래 행성 이동 바에 닿지 않는 자리로 당겨집니다.
+        /// </summary>
+        public static void FloatText(Vector3 worldPos, string text, Color color, int size, string slot)
+        {
+            Vector2 local;
+            if (!ToLocal(worldPos, out local)) return;
+            if (!string.IsNullOrEmpty(slot))
+            {
+                RectTransform old;
+                if (slots.TryGetValue(slot, out old) && old != null) { HbTween.KillOwner(old); HbUI.Kill(old.gameObject); }
+            }
+            RectTransform rt = SpawnText(local, text, color, size, true);
+            if (!string.IsNullOrEmpty(slot)) slots[slot] = rt;
+        }
+
+        static readonly System.Collections.Generic.Dictionary<string, RectTransform> slots = new System.Collections.Generic.Dictionary<string, RectTransform>();
+
+        // 떠오르는 글자가 들어갈 수 있는 화면 안쪽 (캔버스 단위, 1920x1080 기준 가장자리에서 잰 값)
+        //   위: 연료 패널(Margin + 66)과 광물 패널 아래 + 간격 → 130. 아래: 행성 이동 바·키 안내 위 → 200.
+        //   양옆: 화면 밖으로 나가지 않게만 (광물 옆에서 뜬 "+N"이 광물에서 멀어지지 않게)
+        const float SafeTop = 130f, SafeBottom = 200f, SafeSide = HbTheme.Margin, Rise = 80f;
 
         /// <summary>화면 좌표(픽셀) 기준 버전.</summary>
         public static void FloatTextScreen(Vector2 screenPos, string text, Color color, int size = 28)
         {
             Vector2 local;
-            if (ScreenToLocal(screenPos, out local)) SpawnText(local, text, color, size);
+            if (ScreenToLocal(screenPos, out local)) SpawnText(local, text, color, size, false);
         }
 
-        static void SpawnText(Vector2 local, string text, Color color, int size)
+        static RectTransform SpawnText(Vector2 local, string text, Color color, int size, bool keepInside = false)
         {
             Text t = HbUI.Label("float", HbHud.FxLayer, text, size, color, TextAnchor.MiddleCenter, true);
             RectTransform rt = t.rectTransform;
             Vector2 start = local + new Vector2(Rand(-14f, 14f), 0f);
-            HbUI.Place(rt, HbUI.MC, HbUI.MC, start, new Vector2(300f, 40f));
+            float tw = Mathf.Max(300f, Mathf.Ceil(t.preferredWidth) + 8f);
+            if (keepInside)
+            {
+                // 떠오른 끝(위로 Rise, 튀는 크기 1.2배)까지 안쪽에 머물게 시작점을 당긴다. 예전: 기지 위 7m의 강화 이름이 연료 막대 위로 올라가 화면 위 끝에서 잘렸다
+                Rect area = HbHud.FxLayer.rect;
+                float halfH = Mathf.Ceil(t.preferredHeight) * 0.6f, halfW = Mathf.Ceil(t.preferredWidth) * 0.6f;
+                float top = area.yMax - SafeTop - Rise - halfH, bottom = area.yMin + SafeBottom + halfH;
+                float left = area.xMin + SafeSide + halfW, right = area.xMax - SafeSide - halfW;
+                if (top >= bottom) start.y = Mathf.Clamp(start.y, bottom, top);
+                start.x = left <= right ? Mathf.Clamp(start.x, left, right) : (area.xMin + area.xMax) * 0.5f;
+            }
+            HbUI.Place(rt, HbUI.MC, HbUI.MC, start, new Vector2(tw, 40f));
             HbTween.Run(1.1f, k =>
             {
                 // k 는 시간 그대로(Linear). 위치만 감속시키고, 투명도는 끝에서 빠르게 빠지게 합니다.
@@ -78,7 +112,8 @@ namespace HbUiKit
                 float pop = k < 0.12f ? Mathf.Lerp(0.6f, 1.2f, k / 0.12f) : Mathf.Lerp(1.2f, 1f, Mathf.Clamp01((k - 0.12f) / 0.18f));
                 rt.localScale = new Vector3(pop, pop, 1f);
                 t.color = HbUI.A(color, 1f - Mathf.Pow(k, 4f));
-            }, () => HbUI.Kill(rt.gameObject), HbEase.Linear);
+            }, () => HbUI.Kill(rt.gameObject), HbEase.Linear, 0f, rt);
+            return rt;
         }
 
         // ── 날아가는 광물 ────────────────────────────────────
@@ -174,6 +209,7 @@ namespace HbUiKit
         internal static void ResetStatics()
         {
             Camera = null;
+            slots.Clear();
         }
     }
 }

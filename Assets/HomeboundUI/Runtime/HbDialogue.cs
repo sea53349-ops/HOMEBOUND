@@ -63,7 +63,7 @@ namespace HbUiKit
             active = false; typing = false; closing = false;
             rt = HbUI.Rect("dialogue", layer);
             layoutRoom = -2f;
-            HbUI.Place(rt, HbUI.BL, HbUI.BL, new Vector2(HbTheme.Margin, HbTheme.Margin + 84f + 16f), new Vector2(W, PortraitSize));
+            HbUI.Place(rt, HbUI.BL, HbUI.BL, new Vector2(HbTheme.Margin, HbTheme.Margin + HbHud.CargoH + 16f), new Vector2(W, PortraitSize));
             group = rt.gameObject.AddComponent<CanvasGroup>();
             group.alpha = 0f;
             group.blocksRaycasts = false;
@@ -213,7 +213,8 @@ namespace HbUiKit
             float half = PortraitSize * 0.5f;
             portraitRt.anchoredPosition = dock ? new Vector2(half, h + 8f + half) : new Vector2(half, half);
             rt.sizeDelta = dock ? new Vector2(panelW, h + 8f + PortraitSize) : new Vector2(W, PortraitSize);
-            basePos = dock ? new Vector2(HbTheme.Margin, HbTheme.Margin) : new Vector2(HbTheme.Margin, HbTheme.Margin + 84f + 16f);
+            // 창 바깥 자리도 화물 패널(높이 HbHud.CargoH) 위에서 시작한다: 예전에는 구석(Margin)에 붙어 화물·드론 표시 글자 위에 말풍선이 내려앉았다
+            basePos = new Vector2(HbTheme.Margin, HbTheme.Margin + HbHud.CargoH + 16f);
         }
 
         static void Close()

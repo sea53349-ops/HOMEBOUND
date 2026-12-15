@@ -4,24 +4,37 @@ using UnityEngine;
 // 용암 분출 3D 연출. 재해 '분출'(HazardFx.cs)과 용암 행성의 먼 화산·분출구(PlanetFx.cs)가 같이 쓴다.
 //  - 용암 기둥: 코드로 만든 울퉁불퉁한 원기둥 메시를 위로 늘였다가 땅속으로 줄인다
 //  - 용암 덩어리: 울퉁불퉁한 공 메시가 포물선으로 날아 떨어져 납작해지고, 흰 주황 → 검은 껍질로 식은 뒤 가라앉는다
-//  - 작은 용암 방울: 메시 렌더 모드 파티클 (수명에 따라 식는다)
+//  - 작은 용암 방울(재해): 빛나는 늘어진 입자가 중력으로 포물선을 그리며 떨어진다 (lavaSpray). 경고 때는 작은 불티가 올라온다 (lavaSparks)
+//    메시 방울(lavaDrops)은 먼 화산·분출구(PlanetFx)만 쓴다
 //  - 땅 균열: 지형 높이를 따라 깐 갈라진 발광 링. 경고 동안 달아오르고 분출 뒤 천천히 식는다
-//  - 연기: 부드러운 큰 알파 입자
+//  - 연기: 부드러운 큰 알파 입자. 검은 연기가 분출 뒤 몇 초 동안 말리며 올라간다
 //  - 용암 재질: Resources/Shaders/Lava.shader (빛을 받는 껍질 + 노이즈 틈 발광, 안개를 직접 계산)
 // 연출만 한다. 판정 범위·시간·피해는 Hazard.cs와 Balance.Erupt* 값이 정한다
 public partial class GameManager
 {
     // ---------- 조정 값 ----------
-    public static float LavaColumnHeightMul = 2.6f;   // 분출 기둥 높이 = 분출 반경 × 이 값 (반경 3.5 → 약 9m)
-    public static float LavaColumnWidthMul = 0.5f;    // 기둥 굵기 = 반경 × 이 값
-    public static float LavaColumnRise = 0.18f;       // 기둥이 솟는 시간(초)
-    public static float LavaColumnHold = 0.5f;        // 기둥이 출렁이며 버티는 시간(초)
-    public static float LavaColumnFall = 0.65f;       // 기둥이 땅속으로 꺼지는 시간(초)
-    public static int LavaBlobsPerBurst = 9;          // 분출 한 번에 튀는 큰 덩어리 수 (+ 조금 뒤 3개 더)
-    public static int LavaDropsPerBurst = 40;         // 작은 용암 방울(메시 파티클) 수
-    public static float LavaBlobCoolTime = 2.2f;      // 떨어진 덩어리가 식는 시간(초)
+    // 2026-12-15 재조정: 예전 기둥(반경×2.6, 열기 1)은 하얗게 타 버린 원통으로 보였고, 메시 방울은 검은 조각으로 보였다
+    // 12-15 캡처 검수: 기둥이 노란 젤리 원통처럼 크고 매끈해 보였다 → 낮고 가늘고 어둡게 줄여 '분출구에서 솟는 용암'만 보이고, 방울 분수·연기가 주인공
+    public static float LavaColumnHeightMul = 0.65f;  // 분출 기둥 높이 = 분출 반경 × 이 값 (반경 3.5 → 약 4m). 위로는 방울 분수가 더 솟는다
+    public static float LavaColumnWidthMul = 0.28f;   // 기둥 굵기 = 반경 × 이 값
+    public static float LavaColumnRise = 0.16f;       // 기둥이 솟는 시간(초)
+    public static float LavaColumnHold = 0.55f;       // 기둥이 출렁이며 버티는 시간(초)
+    public static float LavaColumnFall = 0.6f;        // 기둥이 땅속으로 꺼지는 시간(초)
+    public static float LavaColumnHeat = 0.45f;       // 기둥 열기 (1이면 하얗게 날아간다. 이 값이면 주황 몸에 검붉은 껍질 줄이 위로 흐른다)
+    public static int LavaBlobsPerBurst = 4;          // 분출 한 번에 튀는 큰 덩어리 수 (+ 조금 뒤 2개 더)
+    public static int LavaDropsPerBurst = 70;         // 분출 순간 튀는 빛나는 방울 수
+    public static float LavaSprayRate = 140f;          // 기둥이 서 있는 동안 꼭대기에서 뿜는 방울 (초당)
+    public static float LavaSmokeTime = 3.2f;         // 분출 뒤 검은 연기가 오르는 시간(초)
+    public static float LavaBlobCoolTime = 1.5f;      // 떨어진 덩어리가 식는 시간(초)
+    public static float LavaBlobSinkTime = 1.1f;      // 식은 덩어리가 땅속으로 사라지는 시간(초)
     public static float LavaCrackCoolTime = 2.6f;     // 분출 뒤 균열이 식는 시간(초)
-    public static float LavaBurstLight = 6f;          // 분출 순간 점광원 세기 (1.3초에 걸쳐 꺼진다)
+    public static float LavaBurstLight = 3.2f;        // 분출 순간 점광원 세기 (1.3초에 걸쳐 꺼진다. 6이면 땅이 하얗게 탔다)
+    const int LavaSprayMax = 720;                     // 빛나는 방울 상한 (분출 3곳 동시 기준)
+    const int LavaSmokeMax = 160;                     // 연기 상한
+    // 용암 표면 그림 (VARCO nano-banana-3, 12-15 사용자 요청). 없으면 셰이더 노이즈만 쓴다
+    public const string LavaSurfaceTex = "Art/VFX/fx_lava_surface.png";
+    public static float LavaTexMix = 0.75f;           // 그림 섞는 비율 (0 = 노이즈만)
+    public static float LavaTexScale = 0.35f;         // 그림 반복 크기 (1m에 0.35장)
     public static float LavaGlow = 2.2f;              // 용암 발광 세기 (셰이더 _Glow)
     const int LavaBlobMax = 80;                       // 한꺼번에 떠 있는 덩어리 상한
 
@@ -43,7 +56,7 @@ public partial class GameManager
         public Mesh crackMesh;
         public Light light;
         public Vector3 pos;
-        public float radius, warnK, age, smokeAcc, crackHeat;
+        public float radius, warnK, age, smokeAcc, sprayAcc, crackHeat;
         public int phase;                     // 0 경고(달아오름), 1 분출, 2 경고가 끊김(빠르게 식음)
         public int lastFeed;                  // 경고 신호를 마지막으로 받은 프레임
         public bool secondWave;
@@ -53,7 +66,7 @@ public partial class GameManager
     readonly Stack<LavaBlob> lavaBlobPool = new Stack<LavaBlob>();
     readonly List<LavaBurst> lavaBursts = new List<LavaBurst>();
     readonly Stack<LavaBurst> lavaBurstPool = new Stack<LavaBurst>();
-    ParticleSystem lavaDrops, lavaSmoke;
+    ParticleSystem lavaDrops, lavaSmoke, lavaSpray, lavaSparks;
     MaterialPropertyBlock lavaMpb;
 
     static Shader lavaShader;
@@ -74,6 +87,14 @@ public partial class GameManager
             m = new Material(lavaShader) { name = far ? "LavaFar" : "LavaNear" };
             m.SetFloat("_FogMul", far ? 0f : 1f);
             m.SetFloat("_Glow", LavaGlow);
+            var lt = LoadVfxTexture(LavaSurfaceTex);
+            if (lt != null)
+            {
+                lt.wrapMode = TextureWrapMode.Repeat;   // 3면 투영으로 반복해 입힌다 (LoadVfxTexture 기본은 Clamp)
+                m.SetTexture("_LavaTex", lt);
+                m.SetFloat("_TexMix", LavaTexMix);
+                m.SetFloat("_TexScale", LavaTexScale);
+            }
         }
         else
         {
@@ -336,29 +357,32 @@ public partial class GameManager
             main.playOnAwake = false;
             main.loop = false;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
-            main.maxParticles = 160;
-            main.startLifetime = new ParticleSystem.MinMaxCurve(3.5f, 5.5f);
+            main.maxParticles = LavaSmokeMax;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(3.8f, 6f);
             main.startSpeed = 0f;
-            main.startSize = new ParticleSystem.MinMaxCurve(2.5f, 5f);
-            main.gravityModifier = -0.03f;
+            main.startSize = new ParticleSystem.MinMaxCurve(2.2f, 4.2f);
+            main.gravityModifier = -0.07f;   // 뜨거운 연기는 천천히 더 빨리 오른다
             main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
-            main.startColor = new ParticleSystem.MinMaxGradient(new Color(0.16f, 0.13f, 0.12f, 0.55f), new Color(0.3f, 0.25f, 0.23f, 0.45f));
+            // 검은 연기지만 이 행성 하늘·땅이 어두워 너무 검으면 묻힌다: 짙은 잿빛, 갓 나올 때는 아래 용암빛을 받아 붉은 갈색
+            main.startColor = new ParticleSystem.MinMaxGradient(new Color(0.2f, 0.17f, 0.16f, 0.9f), new Color(0.32f, 0.27f, 0.25f, 0.8f));
             var em = ps.emission; em.enabled = false;
             var sh = ps.shape; sh.enabled = false;
             var rot = ps.rotationOverLifetime;
             rot.enabled = true;
             rot.z = new ParticleSystem.MinMaxCurve(-0.4f, 0.4f);
             var nz = ps.noise;
-            nz.enabled = true; nz.strength = 0.5f; nz.frequency = 0.3f; nz.quality = ParticleSystemNoiseQuality.Low;
+            nz.enabled = true; nz.strength = 0.8f; nz.frequency = 0.35f; nz.scrollSpeed = 0.25f; nz.quality = ParticleSystemNoiseQuality.Low;   // 말리며 오른다
             var col = ps.colorOverLifetime;
             col.enabled = true;
             var g = new Gradient();
-            g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
-                      new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.12f), new GradientAlphaKey(0.6f, 0.6f), new GradientAlphaKey(0f, 1f) });
+            g.SetKeys(new[] { new GradientColorKey(new Color(1f, 0.62f, 0.42f), 0f), new GradientColorKey(Color.white, 0.35f), new GradientColorKey(new Color(0.8f, 0.8f, 0.8f), 1f) },
+                      new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.1f), new GradientAlphaKey(0.6f, 0.6f), new GradientAlphaKey(0f, 1f) });
             col.color = g;
             var sol = ps.sizeOverLifetime;
             sol.enabled = true;
-            sol.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 0.5f), new Keyframe(1f, 1.8f)));
+            sol.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 0.4f), new Keyframe(1f, 2.2f)));
+            var vel = ps.limitVelocityOverLifetime;   // 처음에 세게 솟고 곧 느려져 퍼진다
+            vel.enabled = true; vel.limit = 1.4f; vel.dampen = 0.06f;
             var pr = go.GetComponent<ParticleSystemRenderer>();
             pr.sharedMaterial = mat;
             pr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -366,6 +390,61 @@ public partial class GameManager
             pr.maxParticleSize = 1.5f;
             lavaSmoke = ps;
         }
+        if (lavaSpray == null)
+            lavaSpray = MakeLavaGlowParticles("LavaSpray", 1.5f, new Vector2(0.8f, 1.5f), new Vector2(0.1f, 0.26f), LavaSprayMax, true);
+        if (lavaSparks == null)
+            lavaSparks = MakeLavaGlowParticles("LavaSparks", -0.08f, new Vector2(0.9f, 1.8f), new Vector2(0.09f, 0.2f), 200, false);
+    }
+
+    // 빛나는 용암 입자 (더하기 섞기, 부드러운 점). 흰 노랑 → 주황 → 검붉게 식으며 사라진다.
+    // stretch: 날아가는 방향으로 늘여 방울이 떨어지는 궤적이 보이게 (빙글 도는 판이 아니다)
+    ParticleSystem MakeLavaGlowParticles(string name, float gravity, Vector2 life, Vector2 size, int max, bool stretch)
+    {
+        var mat = SkyFxMat(true) ?? AmbientMat(true);
+        if (mat == null) return null;
+        var go = new GameObject(name);
+        go.transform.SetParent(hazardRoot, false);
+        var ps = go.AddComponent<ParticleSystem>();
+        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        var main = ps.main;
+        main.playOnAwake = false;
+        main.loop = false;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.maxParticles = max;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(life.x, life.y);
+        main.startSpeed = 0f;
+        main.startSize = new ParticleSystem.MinMaxCurve(size.x, size.y);
+        main.gravityModifier = gravity;
+        main.startColor = new ParticleSystem.MinMaxGradient(new Color(1f, 0.82f, 0.45f, 1f), new Color(1f, 0.5f, 0.12f, 1f));
+        var em = ps.emission; em.enabled = false;
+        var sh = ps.shape; sh.enabled = false;
+        var col = ps.colorOverLifetime;
+        col.enabled = true;
+        var g = new Gradient();
+        g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(new Color(1f, 0.55f, 0.25f), 0.45f), new GradientColorKey(new Color(0.6f, 0.12f, 0.05f), 1f) },
+                  new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0.85f, 0.5f), new GradientAlphaKey(0f, 1f) });
+        col.color = g;
+        var sol = ps.sizeOverLifetime;
+        sol.enabled = true;
+        sol.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 1f), new Keyframe(1f, 0.45f)));
+        if (!stretch)
+        {
+            var nz = ps.noise;   // 불티는 열기에 흔들리며 오른다
+            nz.enabled = true; nz.strength = 0.6f; nz.frequency = 0.8f; nz.quality = ParticleSystemNoiseQuality.Low;
+        }
+        var pr = go.GetComponent<ParticleSystemRenderer>();
+        pr.sharedMaterial = mat;
+        pr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        pr.receiveShadows = false;
+        if (stretch) { pr.renderMode = ParticleSystemRenderMode.Stretch; pr.velocityScale = 0.045f; pr.lengthScale = 1.3f; }
+        return ps;
+    }
+
+    // 경고 동안 균열에서 작은 불티가 흔들리며 오른다 (HazardFx.EruptWarnEmbers)
+    void EmitLavaSparks(Vector3 at, float spread, int n)
+    {
+        EnsureLavaParticles();
+        if (lavaSparks != null) EmitBurst(lavaSparks, at, n, spread, new Vector2(0.8f, 2.2f), new Vector2(0f, 0.4f));
     }
 
     void EmitLavaDrops(Vector3 at, int n, Vector2 up, Vector2 outSpeed)
@@ -435,7 +514,7 @@ public partial class GameManager
         if (b == null) return null;
         b.pos = at;
         b.radius = radius;
-        b.warnK = 0f; b.age = 0f; b.smokeAcc = 0f; b.crackHeat = 0f;
+        b.warnK = 0f; b.age = 0f; b.smokeAcc = 0f; b.sprayAcc = 0f; b.crackHeat = 0f;
         b.phase = 0;
         b.lastFeed = Time.frameCount;
         b.secondWave = false;
@@ -482,12 +561,13 @@ public partial class GameManager
         {
             Vector2 d = Random.insideUnitCircle;
             if (d.sqrMagnitude < 0.05f) d = Random.insideUnitCircle.normalized * 0.4f;
-            float sp = Random.Range(1.5f, 5f);
-            LaunchLavaBlob(at + Vector3.up * Random.Range(0.5f, 2.5f) + new Vector3(d.x, 0f, d.y) * 0.4f,
-                           new Vector3(d.x * sp, Random.Range(7f, 13f), d.y * sp), Random.Range(0.35f, 0.7f), false, float.NaN, 1f);
+            float sp = Random.Range(1.5f, 4f);
+            LaunchLavaBlob(at + Vector3.up * Random.Range(0.5f, 1.8f) + new Vector3(d.x, 0f, d.y) * 0.4f,
+                           new Vector3(d.x * sp, Random.Range(5.5f, 9.5f), d.y * sp), Random.Range(0.22f, 0.42f), false, float.NaN, 1f);
         }
-        if (lavaDrops != null) EmitBurst(lavaDrops, at + Vector3.up * 0.5f, LavaDropsPerBurst, radius * 0.25f, new Vector2(6f, 14f), new Vector2(1f, 5f));
-        if (lavaSmoke != null) EmitBurst(lavaSmoke, at + Vector3.up * 1.2f, 5, radius * 0.4f, new Vector2(0.6f, 1.8f), new Vector2(0.2f, 1f));
+        // 터지는 순간: 빛나는 방울이 사방으로 튀고 (중력으로 떨어진다), 바닥에서 검은 연기가 확 피어난다
+        if (lavaSpray != null) EmitBurst(lavaSpray, at + Vector3.up * 0.4f, LavaDropsPerBurst, radius * 0.22f, new Vector2(5f, 11f), new Vector2(1.5f, 5f));
+        if (lavaSmoke != null) EmitBurst(lavaSmoke, at + Vector3.up * 0.8f, 6, radius * 0.45f, new Vector2(1.5f, 3f), new Vector2(0.3f, 1.2f));
         return true;
     }
 
@@ -526,6 +606,9 @@ public partial class GameManager
             // 다 달아오를 무렵 열기 연기가 가늘게 오른다
             if (lavaSmoke != null && k > 0.5f && Random.value < dt * 3f * k)
                 EmitBurst(lavaSmoke, b.pos + Vector3.up * 0.3f, 1, b.radius * 0.4f, new Vector2(0.4f, 1f), new Vector2(0f, 0.3f));
+            // 균열에서 불티가 흔들리며 오른다 (달아오를수록 많이)
+            if (lavaSparks != null && Random.value < dt * (2f + 22f * k * k))
+                EmitBurst(lavaSparks, b.pos + Vector3.up * 0.1f, 1, b.radius * 0.8f, new Vector2(0.6f, 1.8f + 1.5f * k), new Vector2(0f, 0.4f));
             return false;
         }
         if (b.phase == 2)
@@ -552,8 +635,8 @@ public partial class GameManager
             float ww = w * wob * thick;
             b.column.localScale = new Vector3(ww, h * hk, ww);
             lavaMpb.Clear();
-            lavaMpb.SetFloat("_Heat", a < rise + hold ? 1f : Mathf.Lerp(0.55f, 1f, hk));
-            lavaMpb.SetVector("_Flow", new Vector4(0f, -2.2f, 0f, 0f));
+            lavaMpb.SetFloat("_Heat", a < rise + hold ? LavaColumnHeat : Mathf.Lerp(LavaColumnHeat * 0.55f, LavaColumnHeat, hk));
+            lavaMpb.SetVector("_Flow", new Vector4(0f, -3.2f, 0f, 0f));
             b.columnMr.SetPropertyBlock(lavaMpb);
         }
 
@@ -565,9 +648,9 @@ public partial class GameManager
             float hh = Mathf.Max(hk, 0.3f);
             b.halo.position = b.pos + Vector3.up * (h * 0.45f * hh);
             if (cam != null) b.halo.rotation = cam.transform.rotation;
-            b.halo.localScale = new Vector3(w * 6f, h * 1.2f * hh, 1f);
+            b.halo.localScale = new Vector3(w * 4.5f, h * 1.3f * hh, 1f);
             lavaMpb.Clear();
-            lavaMpb.SetColor("_TintColor", new Color(1f, 0.45f, 0.12f, 0.55f * glowK));
+            lavaMpb.SetColor("_TintColor", new Color(1f, 0.4f, 0.1f, 0.28f * glowK));
             b.haloMr.SetPropertyBlock(lavaMpb);
         }
 
@@ -584,25 +667,42 @@ public partial class GameManager
         if (!b.secondWave && a > rise + 0.1f)
         {
             b.secondWave = true;
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < 2; i++)
             {
                 Vector2 d = Random.insideUnitCircle.normalized;
-                float sp = Random.Range(1f, 3.5f);
-                LaunchLavaBlob(b.pos + Vector3.up * (h * Random.Range(0.6f, 0.95f)), new Vector3(d.x * sp, Random.Range(2f, 6f), d.y * sp),
-                               Random.Range(0.25f, 0.45f), false, float.NaN, 1f);
+                float sp = Random.Range(1f, 3f);
+                LaunchLavaBlob(b.pos + Vector3.up * (h * Random.Range(0.6f, 0.95f)), new Vector3(d.x * sp, Random.Range(2f, 4.5f), d.y * sp),
+                               Random.Range(0.22f, 0.38f), false, float.NaN, 1f);
             }
         }
 
-        // 기둥이 서 있는 동안 연기가 피어오른다
-        if (colOn && lavaSmoke != null)
+        // 기둥이 서 있는 동안 꼭대기에서 방울 분수가 뿜어 나와 포물선으로 떨어진다 (꺼질 때는 줄어든다)
+        if (colOn && lavaSpray != null && hk > 0.3f)
         {
-            b.smokeAcc += dt * 7f;
+            b.sprayAcc += dt * LavaSprayRate * Mathf.Clamp01(hk);
+            int n = (int)b.sprayAcc;
+            if (n > 0)
+            {
+                b.sprayAcc -= n;
+                EmitBurst(lavaSpray, b.pos + Vector3.up * (h * hk * 0.95f), n, w * 0.35f, new Vector2(2.5f, 6.5f), new Vector2(1f, 3.2f));
+            }
+        }
+
+        // 검은 연기: 분출 뒤 LavaSmokeTime초 동안 균열에서 말리며 올라간다 (처음에 짙고 점점 옅게)
+        if (lavaSmoke != null && a < LavaSmokeTime)
+        {
+            float sk = 1f - a / LavaSmokeTime;
+            b.smokeAcc += dt * 20f * sk;
             while (b.smokeAcc >= 1f)
             {
                 b.smokeAcc -= 1f;
-                EmitBurst(lavaSmoke, b.pos + Vector3.up * (h * hk * Random.Range(0.4f, 1f)), 1, w, new Vector2(0.8f, 2f), new Vector2(0.3f, 1.2f));
+                float y = colOn ? h * hk * Random.Range(0.3f, 0.9f) : Random.Range(0.2f, 0.8f);
+                EmitBurst(lavaSmoke, b.pos + Vector3.up * y, 1, b.radius * 0.35f, new Vector2(1f, 2.4f), new Vector2(0.1f, 0.8f));
             }
         }
+        // 식는 균열 위로 남은 불티가 조금 오른다
+        if (lavaSparks != null && b.crackHeat > 0.2f && Random.value < dt * 8f * b.crackHeat)
+            EmitBurst(lavaSparks, b.pos + Vector3.up * 0.1f, 1, b.radius * 0.7f, new Vector2(0.6f, 1.6f), new Vector2(0f, 0.3f));
 
         // 균열: 분출 순간 가장 밝고 천천히 식는다
         b.crackHeat = Mathf.Clamp01(1f - a / Mathf.Max(0.1f, LavaCrackCoolTime));
@@ -681,7 +781,8 @@ public partial class GameManager
             var p = o.t.position + o.vel * dt;
             o.t.position = p;
             o.t.Rotate(o.spin * dt, Space.Self);
-            heat = Mathf.Lerp(1f, o.far ? 0.5f : 0.75f, Mathf.Clamp01(o.age / (o.far ? 4f : 1.5f)));
+            // 가까운 덩어리는 0.72에서 시작 (1이면 하얗게 날아가 껍질 무늬가 안 보였다)
+            heat = Mathf.Lerp(o.far ? 1f : 0.72f, o.far ? 0.5f : 0.6f, Mathf.Clamp01(o.age / (o.far ? 4f : 1.5f)));
             float ground = float.IsNaN(o.groundY) ? SurfaceY(p.x, p.z) : o.groundY;
             if (o.vel.y < 0f && p.y - o.size.y * 0.25f <= ground)
             {
@@ -690,27 +791,28 @@ public partial class GameManager
                 o.phase = 1;
                 o.age = 0f;
                 float s = (o.size.x + o.size.z) * 0.5f;
-                o.landScale = new Vector3(s * 1.55f, o.size.y * 0.38f, s * 1.45f);
-                o.t.position = new Vector3(p.x, ground + o.landScale.y * 0.2f, p.z);
+                o.landScale = new Vector3(s * 1.4f, o.size.y * 0.5f, s * 1.3f);
+                o.t.position = new Vector3(p.x, ground + o.landScale.y * 0.1f, p.z);
                 o.t.rotation = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
                 o.t.localScale = o.landScale;
-                if (lavaDrops != null) EmitBurst(lavaDrops, o.t.position + Vector3.up * 0.1f, 3, 0.1f, new Vector2(1.5f, 3.5f), new Vector2(0.8f, 2f));
+                // 떨어진 자리에서 작은 방울이 튄다 (예전 메시 방울은 검은 조각으로 보였다)
+                if (lavaSpray != null) EmitBurst(lavaSpray, o.t.position + Vector3.up * 0.1f, 4, 0.1f, new Vector2(1.5f, 3f), new Vector2(0.8f, 2f));
             }
             else if (o.age > 12f) return true;   // 땅을 찾지 못했다
         }
         else if (o.phase == 1)
         {
             float k = Mathf.Clamp01(o.age / Mathf.Max(0.1f, LavaBlobCoolTime));
-            heat = 0.75f * (1f - k) * (1f - k * 0.5f);
+            heat = 0.65f * (1f - k) * (1f - k * 0.5f);
             if (k >= 1f) { o.phase = 2; o.age = 0f; }
         }
         else
         {
-            // 검게 식은 덩어리가 땅속으로 가라앉는다
+            // 검게 식은 덩어리가 땅속으로 가라앉으며 줄어 사라진다 (예전에는 납작한 검은 얼룩이 오래 남아 구멍처럼 보였다)
             heat = 0f;
-            float k = Mathf.Clamp01(o.age / 0.8f);
-            o.t.position += Vector3.down * (dt * o.landScale.y * 0.9f);
-            o.t.localScale = o.landScale * (1f - 0.6f * k);
+            float k = Mathf.Clamp01(o.age / Mathf.Max(0.1f, LavaBlobSinkTime));
+            o.t.position += Vector3.down * (dt * o.landScale.y / Mathf.Max(0.1f, LavaBlobSinkTime));
+            o.t.localScale = o.landScale * (1f - k);
             if (k >= 1f) return true;
         }
         lavaMpb.Clear();
@@ -736,5 +838,7 @@ public partial class GameManager
         for (int i = lavaBlobs.Count - 1; i >= 0; i--) RetireLavaBlob(i);
         if (lavaDrops != null) lavaDrops.Clear();
         if (lavaSmoke != null) lavaSmoke.Clear();
+        if (lavaSpray != null) lavaSpray.Clear();
+        if (lavaSparks != null) lavaSparks.Clear();
     }
 }

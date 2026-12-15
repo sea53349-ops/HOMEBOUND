@@ -75,7 +75,7 @@ public partial class GameManager
             var p = Balance.Perks[pick[i]];
             int lv = state.Data.perks[pick[i]];
             cards[i] = new HbChoiceCard(p.name,
-                "연구 1레벨을 거저 올려요. 계속 남아요.\n\n· 지금 Lv " + lv + " · " + string.Format(p.desc, Balance.PerkValue(pick[i], lv))
+                "연구 레벨이 바로 1 올라요. 다음 탐사에도 그대로 남아요.\n\n· 지금 Lv " + lv + " · " + string.Format(p.desc, Balance.PerkValue(pick[i], lv))
                 + "\n· 받으면 Lv " + (lv + 1) + " · " + string.Format(p.desc, Balance.PerkValue(pick[i], lv + 1)), "연구");
         }
         for (int i = 0; i < relics.Length; i++)

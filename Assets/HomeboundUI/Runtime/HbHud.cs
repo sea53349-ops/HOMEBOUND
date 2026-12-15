@@ -471,6 +471,7 @@ namespace HbUiKit
             public Image icon, shape;
             public Text count, delta;
             public long value = long.MinValue, deltaSum;
+            public bool deltaGain;   // 지금 떠 있는 글자가 늘어난 양("+N")인가 (쓴 양 "-N"이면 false)
             public HbTweenHandle deltaTween;
         }
 
@@ -566,22 +567,45 @@ namespace HbUiKit
 
         static void ShowDelta(OreChip c, long delta)
         {
-            if (c.deltaTween != null && c.deltaTween.Alive && c.delta != null) c.deltaSum += delta;
+            // 늘어난 양은 떠 있는 동안 합친다. 방금 쓴 양("-N")이 떠 있었다면 그것을 바꿔 쓴다 (한 자리에 한 글자만)
+            if (c.deltaTween != null && c.deltaTween.Alive && c.delta != null && c.deltaGain) c.deltaSum += delta;
             else c.deltaSum = delta;
+            PlayDelta(c, "+" + Compact(c.deltaSum), HbTheme.Gold, true);
+        }
+
+        /// <summary>
+        /// 광물을 쓴 양("-4.92K")을 그 광물 칸 바로 아래 자리에 잠깐 보입니다. 늘어날 때의 "+N"과 같은 자리·같은 움직임(아래로 조금)이라
+        /// 옆 칸 숫자나 위의 패널에 겹치지 않습니다. text 는 게임 표기 그대로 넘기세요 (예: "-" + Balance.Format(cost)).
+        /// </summary>
+        public static void ShowOreSpent(int index, string text)
+        {
+            Ensure();
+            if (index < 0 || index >= OreCount || string.IsNullOrEmpty(text)) return;
+            PlayDelta(chips[index], text, HbTheme.Warn, false);
+        }
+
+        // 광물 칸 아래 한 자리 (칸 폭 ChipW 안, 칸 아래 6px에서 시작해 20px 내려가며 사라진다). 알림 카드(HbToast)는 이보다 아래에서 시작한다
+        static void PlayDelta(OreChip c, string text, Color color, bool gain)
+        {
             if (c.deltaTween != null) c.deltaTween.Kill();
+            c.deltaGain = gain;
             if (c.delta == null)
             {
                 c.delta = HbUI.Label("delta", c.rt, "", HbTheme.SizeSmall, HbTheme.Gold, TextAnchor.MiddleCenter, true);
                 HbUI.Place(c.delta.rectTransform, HbUI.BC, HbUI.TC, new Vector2(0f, -6f), new Vector2(ChipW, 24f));
             }
             Text t = c.delta;
-            t.text = "+" + Compact(c.deltaSum);
+            t.text = text;
             t.enabled = true;
+            // 칸 폭보다 긴 글(큰 수·글자 '크게')은 칸 안에 들어가게 줄인다: 옆 칸 아래로 번지지 않게
+            t.fontSize = HbTheme.SizeSmall;
+            float pw = t.preferredWidth;
+            if (pw > ChipW - 4f) t.fontSize = Mathf.Max(HbTheme.SizeTiny, Mathf.FloorToInt(HbTheme.SizeSmall * (ChipW - 4f) / pw));
             RectTransform rt = t.rectTransform;
             c.deltaTween = HbTween.Run(1.1f, k =>
             {
                 rt.anchoredPosition = new Vector2(0f, -6f - 20f * k);
-                t.color = HbUI.A(HbTheme.Gold, 1f - k * k * k);
+                t.color = HbUI.A(color, 1f - k * k * k);
             }, () => t.enabled = false, HbEase.OutCubic);
         }
 
@@ -596,21 +620,31 @@ namespace HbUiKit
 
         // ══ 화물 (왼쪽 아래) ══════════════════════════════════
 
+        /// <summary>화물 상태 문구가 캡션과 값 사이에 다 들어가지 않을 때 쓰는 짧은 문구. 이것도 안 들어가면 문구를 비운다(막대·값 색이 같은 뜻을 보인다).</summary>
+        public static string CargoNearShortLabel = "곧 가득";
+        public static string CargoFullShortLabel = "가득 참";
+
+        // 화물 패널 크기. 드론 표시(HbDroneBadge)와 행성 이동 바(NavSideClear)가 이 폭을 기준으로 자리를 잡는다
+        public const float CargoW = 400f, CargoH = 84f;
+        const float CargoGap = 16f;   // 캡션 · 상태 · 값 사이 간격
+
         static HbPanel cargoPanel;
         static HbBar cargoBar;
-        static Text cargoValue, cargoStatus;
+        static Text cargoCaption, cargoValue, cargoStatus;
         static int cargoCur = -1, cargoMax = -1;
-        static bool cargoFull;
+        static bool cargoFull, cargoNear;
+        static string cargoLaid;   // 마지막으로 자리를 맞춘 값 글자 (다리가 SetKitText로 글자를 바꿔도 Tick이 다시 맞춘다)
 
         static void BuildCargo()
         {
             cargoPanel = HbUI.Panel("cargo", root, false, true);
             sections[(int)HbHudSection.Cargo] = cargoPanel.rt;
-            HbUI.Place(cargoPanel.rt, HbUI.BL, HbUI.BL, new Vector2(M, M), new Vector2(400f, 84f));
-            var cap = HbUI.Label("caption", cargoPanel.rt, CargoLabel, HbTheme.SizeSmall, HbTheme.TextDim);
-            HbUI.Place(cap.rectTransform, HbUI.TL, HbUI.TL, new Vector2(P, -10f), new Vector2(60f, 28f));
+            HbUI.Place(cargoPanel.rt, HbUI.BL, HbUI.BL, new Vector2(M, M), new Vector2(CargoW, CargoH));
+            cargoCaption = HbUI.Label("caption", cargoPanel.rt, CargoLabel, HbTheme.SizeSmall, HbTheme.TextDim);
+            HbUI.Place(cargoCaption.rectTransform, HbUI.TL, HbUI.TL, new Vector2(P, -10f), new Vector2(Mathf.Ceil(cargoCaption.preferredWidth) + 4f, 28f));
+            // 상태 문구와 값은 한 줄에 나란히 놓인다. 폭은 LayoutCargo가 글 길이에 맞춰 나눈다 (예전: 상태 230 + 값 170 고정이라 '가득 참 · 기지로 귀환'과 '1.07K / 1.07K'가 겹쳤다)
             cargoStatus = HbUI.Label("status", cargoPanel.rt, "", HbTheme.SizeSmall, HbTheme.Warn);
-            HbUI.Place(cargoStatus.rectTransform, HbUI.TL, HbUI.TL, new Vector2(P + Mathf.Ceil(cap.preferredWidth) + 12f, -10f), new Vector2(230f, 28f));
+            HbUI.Place(cargoStatus.rectTransform, HbUI.TL, HbUI.TL, new Vector2(P + Mathf.Ceil(cargoCaption.preferredWidth) + CargoGap, -10f), new Vector2(10f, 28f));
             cargoValue = HbUI.Label("value", cargoPanel.rt, "0 / 0", HbTheme.SizeHeading, HbTheme.Text, TextAnchor.MiddleRight, true);
             HbUI.Place(cargoValue.rectTransform, HbUI.TR, HbUI.MR, new Vector2(-P, -24f), new Vector2(170f, 30f));
             cargoBar = HbUI.Bar("bar", cargoPanel.rt, HbTheme.Accent);
@@ -636,7 +670,7 @@ namespace HbUiKit
             Color col = full ? HbTheme.Danger : near ? HbTheme.Warn : HbTheme.Accent;
             cargoBar.SetColor(col);
             cargoValue.color = full ? HbTheme.Danger : near ? HbTheme.Warn : HbTheme.Text;
-            cargoStatus.text = full ? CargoFullLabel : near ? CargoNearLabel : "";
+            cargoNear = near;
             cargoStatus.color = full ? HbTheme.Danger : HbTheme.Warn;
             cargoPanel.line.color = full ? HbUI.A(HbTheme.Danger, 0.9f)
                 : near ? HbUI.A(HbTheme.Warn, 0.7f) : HbUI.A(HbTheme.Line, HbTheme.LineAlpha);
@@ -651,6 +685,43 @@ namespace HbUiKit
             }
             cargoFull = full;
             if (!full && cargoPanel.glow != null) cargoPanel.glow.color = HbUI.A(HbTheme.Danger, 0f);
+            LayoutCargo();
+        }
+
+        // 화물 한 줄(캡션 · 상태 · 값)이 겹치지 않게 폭을 나눈다.
+        //   값: 제 글 폭만큼 오른쪽에 붙인다. 캡션 옆 자리를 넘으면(큰 수·글자 '크게') 글자를 SizeSmall까지 줄인다.
+        //   상태: 캡션과 값 사이에 남은 폭에 들어가는 문구만 쓴다 (긴 문구 → 짧은 문구 → 비움).
+        // 매 프레임 부르지 않는다: SetCargo와, 값 글자가 바뀐 프레임(Tick)에만.
+        static void LayoutCargo()
+        {
+            if (cargoValue == null || cargoStatus == null || cargoCaption == null) return;
+            float inner = CargoW - 2f * P;
+            float capW = Mathf.Ceil(cargoCaption.preferredWidth);
+
+            int big = HbTheme.SizeHeading;
+            if (cargoValue.fontSize != big) cargoValue.fontSize = big;
+            float valMax = inner - capW - CargoGap;
+            float vw = Mathf.Ceil(cargoValue.preferredWidth);
+            if (vw > valMax && vw > 0f)
+            {
+                cargoValue.fontSize = Mathf.Max(HbTheme.SizeSmall, Mathf.FloorToInt(big * valMax / vw));
+                vw = Mathf.Ceil(cargoValue.preferredWidth);
+            }
+            vw = Mathf.Min(vw, valMax);
+            cargoValue.rectTransform.sizeDelta = new Vector2(vw + 2f, 30f);
+            cargoLaid = cargoValue.text;
+
+            float room = Mathf.Max(0f, inner - capW - CargoGap - vw - CargoGap);
+            string want = cargoFull ? CargoFullLabel : cargoNear ? CargoNearLabel : "";
+            string brief = cargoFull ? CargoFullShortLabel : cargoNear ? CargoNearShortLabel : "";
+            cargoStatus.text = want ?? "";
+            if (cargoStatus.text.Length > 0 && cargoStatus.preferredWidth > room)
+            {
+                cargoStatus.text = brief ?? "";
+                if (cargoStatus.preferredWidth > room) cargoStatus.text = "";
+            }
+            cargoStatus.rectTransform.anchoredPosition = new Vector2(P + capW + CargoGap, -10f);
+            cargoStatus.rectTransform.sizeDelta = new Vector2(room, 28f);
         }
 
         /// <summary>화물 숫자를 한 번 튕깁니다. (날아온 광물이 화물칸에 도착했을 때)</summary>
@@ -670,7 +741,7 @@ namespace HbUiKit
 
         const float NodeW = 150f, NodeMinW = 128f, NodeH = 46f, NodeGap = 8f;
         // 행성 이동 바 양옆에 비워 둘 자리: 왼쪽 아래 화물 패널(400) + 드론 표시(HbDroneBadge, 간격 8 + 폭 60) + 간격 24
-        const float NavSideClear = M + 400f + 8f + 60f + 24f;
+        const float NavSideClear = M + CargoW + 8f + 60f + 24f;
         static RectTransform navRt;
         static HbPlanet[] navCache;
         static int navCurrent = int.MinValue;
@@ -721,6 +792,19 @@ namespace HbUiKit
             float maxBack = navWidth - 2f * NavSideClear;
             float nodeW = Mathf.Clamp(Mathf.Floor((maxBack - 20f - (n - 1) * NodeGap) / n), NodeMinW, NodeW);
             float total = n * nodeW + (n - 1) * NodeGap;
+            // 4:3처럼 더 좁아 가운데에 두면 최소 칸 폭으로도 드론 표시와 겹칠 때: 오른쪽 아래 조작 요약 앞까지 쓸 수 있게 바를 오른쪽으로 민다
+            float shift = 0f;
+            if (total + 20f > maxBack)
+            {
+                float rightClear = M + legendW + 24f;
+                float room = navWidth - NavSideClear - rightClear;
+                nodeW = Mathf.Clamp(Mathf.Floor((room - 20f - (n - 1) * NodeGap) / n), NodeMinW, NodeW);
+                total = n * nodeW + (n - 1) * NodeGap;
+                float half = (total + 20f) * 0.5f;
+                shift = Mathf.Max(0f, half - (navWidth * 0.5f - NavSideClear));
+                shift = Mathf.Min(shift, Mathf.Max(0f, navWidth * 0.5f - rightClear - half));
+            }
+            navRt.anchoredPosition = new Vector2(shift, M);
             var back = HbUI.Panel("back", navRt);
             HbUI.Place(back.rt, HbUI.BC, HbUI.BC, Vector2.zero, new Vector2(total + 20f, NodeH + 14f));
             back.fill.color = HbUI.A(HbTheme.PanelFill, 0.7f);
@@ -843,6 +927,7 @@ namespace HbUiKit
 
         static RectTransform legendRt;
         static HbKeyHint[] legendCache = new HbKeyHint[0];
+        static float legendW;   // 조작 요약 바탕 폭 (행성 이동 바가 좁은 화면에서 오른쪽으로 밀릴 때 이 앞까지만 간다)
 
         static void BuildLegend()
         {
@@ -858,6 +943,8 @@ namespace HbUiKit
             if (SameHints(hints, legendCache)) return;
             legendCache = CopyHints(hints);
             HbUI.Clear(legendRt);
+            legendW = 0f;
+            navCache = null;   // 행성 이동 바가 비켜 설 자리가 바뀌었다: 다음 SetPlanets에서 다시 맞춘다
             if (hints == null || hints.Length == 0) return;
 
             const float rowH = 34f, keyH = 26f;
@@ -883,6 +970,7 @@ namespace HbUiKit
             }
             HbUI.Place(back.rectTransform, HbUI.BR, HbUI.BR, new Vector2(10f, -8f),
                        new Vector2(maxLabel + maxKey + 40f, hints.Length * rowH + 10f));
+            legendW = maxLabel + maxKey + 30f;
         }
 
         // 매 프레임 불려도 쓰레기를 만들지 않도록, 문자열을 합치지 않고 항목끼리 비교합니다.
@@ -1024,6 +1112,8 @@ namespace HbUiKit
             if (canvas == null) return;
             if (hzOn) PlaceHazard();
             if (hzPulseT >= 0f) TickHazardPulse(dt);
+            // 다리가 값 글자를 게임 표기(Balance.Format)로 바로 바꾼 프레임: 폭을 다시 나눈다 (상태 문구와 겹치지 않게)
+            if (cargoValue != null && !ReferenceEquals(cargoValue.text, cargoLaid)) LayoutCargo();
             if (cargoFull && cargoPanel != null && cargoPanel.glow != null)
             {
                 float a = 0.3f + 0.25f * Mathf.Sin(HbRuntime.Now * 6f);
@@ -1041,9 +1131,9 @@ namespace HbUiKit
             rows.Clear();
             objTitleStr = null; objRowCount = -1; objW = ObjW;
             fuelVal = -1f; fuelPctShown = -1; fuelReady = false;
-            cargoCur = -1; cargoMax = -1; cargoFull = false;
+            cargoCur = -1; cargoMax = -1; cargoFull = false; cargoNear = false; cargoLaid = null;
             navCache = null; navCurrent = int.MinValue;
-            promptCache = new HbKeyHint[0]; legendCache = new HbKeyHint[0];
+            promptCache = new HbKeyHint[0]; legendCache = new HbKeyHint[0]; legendW = 0f;
             hzName = hzTime = hzTip = null; hzOngoing = false; hzSafe = false; hzOn = false; hzPulseT = -1f;
             for (int i = 0; i < sections.Length; i++) sections[i] = null;
         }

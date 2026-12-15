@@ -60,9 +60,19 @@ public static partial class AutoPlayBuild
         ok &= Check("재해: '회피 반응'은 채굴 감속 절반", Mathf.Approximately(Balance.BlizzardMineMulFor(true, false, true), 0.8f));
         ok &= Check("재해: 눈보라 안내에 채굴 감속 % 표시", Balance.HazardEffectLine(1).Contains("채굴") && Balance.HazardEffectLine(1).Contains(Balance.SlowPct(Balance.BlizzardMineMul) + "%"));
         ok &= Check("재해: 다른 재해 안내는 그대로", Balance.HazardEffectLine(0) == Balance.HazardEffects[0]);
-        // 눈보라 안개: 가시거리(5% 남는 거리) 20~30m, 짙어지고 걷히는 데 몇 초
+        // 갈림길 '회피 반응'이면 띠·카드 문구도 작은 줄과 같은 줄어든 값 (after5 B1: 작은 줄 -20%, 띠 40%가 함께 나왔다)
+        string eff = Balance.HazardEffectLine(1, true), shortTip = Balance.BlizzardSlowShort(true);
+        int forkPct = Balance.SlowPct(Balance.BlizzardMineMulFor(true, false, true));
+        ok &= Check("재해: '회피 반응' 눈보라 문구가 작은 줄과 같은 % (" + forkPct + "%)", eff.Contains(forkPct + "%") && !eff.Contains(Balance.SlowPct(Balance.BlizzardMineMul) + "%")
+                                                                       && shortTip.Contains(forkPct + "%"));
+        // 안개 껍질: 겹 투명도가 0~1이고, 가시거리(15m) 뒤에 남는 빛이 약 5% (셰이더가 안개를 받든 말든 같은 시야)
+        float left = 1f;
+        for (int i = 0; i < 9; i++) { float a = GameManager.FogShellAlpha(i); ok &= Check("재해: 안개 껍질 " + i + " 투명도 0~1", a >= 0f && a <= 1f); left *= 1f - a; }
+        ok &= Check("재해: 안개 껍질 가시거리 앞까지 남는 빛 3~10% (" + (left * 100f).ToString("0.0") + "%)", left > 0.03f && left < 0.10f);
+        ok &= Check("재해: 안개 껍질은 눈발·서리 기둥·겹친 원보다 먼저 그린다", GameManager.FogShellQueue < 3000);
+        // 눈보라 안개: 가시거리(5% 남는 거리) 15m, 짙어지고 걷히는 데 몇 초
         float vis = 1.73f / Balance.BlizzardFogDensityFull;
-        ok &= Check("재해: 눈보라 가시거리 20~30m (" + vis.ToString("0") + "m)", vis >= 20f && vis <= 30f && Balance.BlizzardFogInSec >= 2f && Balance.BlizzardFogOutSec >= Balance.BlizzardFogInSec);
+        ok &= Check("재해: 눈보라 가시거리 12~18m (" + vis.ToString("0") + "m)", vis >= 12f && vis <= 18f && Mathf.Approximately(vis, Balance.BlizzardVisibility) && Balance.BlizzardFogInSec >= 2f && Balance.BlizzardFogOutSec >= Balance.BlizzardFogInSec);
 
         // 5) 버그 재발 방지 ('얼음 행성에서 알람이 계속'): 정상 주기의 재해 경고는 사이렌 간격 제한에 걸리지 않고(가장 짧은 3회차 간격 + 경고 + 진행 > 간격),
         //    로그 줄에는 행성 이름과 캡처 표시가 붙어 다른 프로세스(-uishots 캡처)의 기록과 섞여도 구분된다
@@ -72,6 +82,32 @@ public static partial class AutoPlayBuild
         ok &= Check("재해: 경고 로그에 행성 이름", line.Contains(Balance.Planets[1].name) && !line.StartsWith("[캡처]"));
         ok &= Check("재해: 캡처 실행 로그는 [캡처] 표시", GameManager.HazardLogLine("재해 경고: 유성우", Balance.Planets[0].name, true).StartsWith("[캡처]"));
         ok &= Check("재해: 작은 경고 반짝임 주기 0.8초 이상 (광과민 배려)", Balance.HazardLinePulsePeriod >= 0.8f);
+
+        // 6) 재해 매장지: 모든 행성에 같은 규칙 (2곳 ×2), 이름·색만 행성 테마. 설명은 무엇·언제까지·얼마나를 모두 말한다
+        int nh = Balance.HazardNames.Length;
+        ok &= Check("재해: 재해 매장지 표 길이 = 재해 수", Balance.HazardBonusNames.Length == nh && Balance.HazardBonusColors.Length == nh
+                                                   && Balance.HazardBonusWhat.Length == nh && Balance.HazardBonusColorName.Length == nh);
+        ok &= Check("재해: 재해 매장지 2곳 ×2", Balance.HazardBonusCount == 2 && Balance.HazardBonusYieldMul == 2.0 && Balance.HazardRareYieldMul > Balance.HazardBonusYieldMul);
+        for (int k = 0; k < nh; k++)
+        {
+            string nm = Balance.HazardBonusNames[k], intro = Balance.HazardBonusIntro(k);
+            ok &= Check("재해: " + nm + " 첫 카드 설명 (이름·2곳·끝나면 사라짐·2배)", intro.Contains(nm) && intro.Contains("2곳") && intro.Contains("사라") && intro.Contains("2배"));
+            ok &= Check("재해: " + nm + " 이름표 (가까우면 자세히)", Balance.HazardBonusLabel(k, false, true, 5).Contains("×2") && Balance.HazardBonusLabel(k, false, true, 5).Contains("사라짐")
+                                                           && Balance.HazardBonusLabel(k, false, false, 24).Contains("24m"));
+            ok &= Check("재해: " + nm + " 남은 개수 글", Balance.HazardBonusCountText(k, 1, 2).Contains(nm + " 1/2"));
+            ok &= Check("재해: " + nm + " 사라짐 안내", Balance.HazardBonusGone(k).StartsWith(nm));
+            ok &= Check("재해: 경고 안내에 " + nm, Balance.HazardTips[k].Contains(nm) && Balance.HazardWarnLines[k].Contains(nm) && Balance.HazardAvoid[k].Contains(nm));
+            // 노바 대사 규칙: 한 조각 두 문장 이하
+            ok &= Check("재해: 노바 경고 두 문장 이하 (" + nm + ")", HazardSentences(Balance.HazardWarnLines[k]) <= 2 && HazardSentences(Balance.HazardBonusNova(k)) <= 2);
+        }
+        ok &= Check("재해: 희귀 매장지 이름표는 ×3", Balance.HazardBonusLabel(0, true, true, 5).Contains(Balance.HazardRareName) && Balance.HazardBonusLabel(0, true, true, 5).Contains("×3"));
         return ok;
+    }
+
+    static int HazardSentences(string line)
+    {
+        int n = 0;
+        foreach (char c in line) if (c == '.' || c == '!' || c == '?') n++;
+        return n;
     }
 }

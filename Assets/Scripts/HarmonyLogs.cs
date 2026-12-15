@@ -6,8 +6,10 @@ using UnityEngine;
 //   스캔 파동으로 잡고(신호가 빛 기둥·빛 구슬로 반짝인다), 가까이 가서 상호작용 키로 조사하면 조각 하나를 얻는다 (회차당 4개, 모두 8개).
 //   잔해는 1회차에도 그 자리에 서 있지만 신호가 없다. 조각을 다 찾은 뒤나 이번 회차에 이미 조사한 행성에서도 신호가 없다.
 //   행성과 상관없이 찾은 순서대로 1→8: 회차가 바뀌면 같은 잔해에서 다음 조각이 나온다.
-// 정사: 하모니 호는 이 성계에서 연료를 반쯤 모았지만 엔진이 망가져 지구까지는 못 가고, 떠나기 전에 광물 지도를 그려 신호로 보낸 뒤
-//   남은 연료로 성계 바깥 미지의 행성까지 날아가 연료 0%로 비상 착륙했다. 조각은 이 순서대로 적는다 (1~4 연료·엔진, 5~7 지도·신호, 8 미지의 행성으로).
+// 정사: 하모니 호가 돌아가지 못한 까닭은 연료가 아니라 엔진 고장이다. 이 성계에 내린 뒤 엔진이 떨리기 시작했고, 청색 결정 냉각재로 버티고
+//   직접 뜯어 고쳐도 다시 멈췄으며, 갈아 끼울 부품이 성계에 없어 연료가 있어도 지구까지 갈 수 없었다. 그래서 귀환을 포기하고 광물 지도를 그려,
+//   망가진 엔진의 마지막 분사로 신호가 멀리 닿는 성계 바깥 미지의 행성에 내려 신호탑으로 보냈다 (우리는 엔진이 멀쩡해 연료만 모으면 됐다는 대비).
+//   조각은 이 순서대로 적는다 (1~2 엔진 이상 징후, 3~4 수리 실패·귀환 불가, 5~7 지도·신호, 8 마지막 분사로 미지의 행성에).
 // 2회차 조각은 '먼저 온 탐사선이 있었다', 3회차 조각은 '그들이 지도를 그려 신호로 보냈다'까지 알려 주고,
 // 엔딩(UnknownPlanet.cs)의 신호탑 기록에서 그 지도가 오프닝에 받은 광물 지도였다는 반전으로 이어진다.
 // 이름: 첫 조각을 조사하기 전에는 화면 어디에도 '하모니 호'를 쓰지 않고 '??? 호'·'알 수 없는 신호'로 쓴다 (HarmonyName).
@@ -22,27 +24,27 @@ public partial class GameManager
 
     static readonly string[] HarmonyLogLines =
     {
-        "[하모니 호 기록 1] 대원 넷, 연료 계산이 틀렸다. 이 성계에서 보충하기로 한다.",
-        "[하모니 호 기록 2] 금빛 광석이 촉매가 된다. 우리가 처음 알아냈다는 데 의미를 둔다.",
-        "[하모니 호 기록 3] 보라 결정으로 코어를 반쯤 채웠다. 지구는 아직 멀다.",
-        "[하모니 호 기록 4] 엔진이 견디지 못했다. 이 엔진으로는 지구까지 못 간다.",
-        "[하모니 호 기록 5] 남은 대원 둘. 누가 같은 실수를 하지 않게 지도를 그린다.",
+        "[하모니 호 기록 1] 대원 넷이 이 성계에 내렸다. 엔진에서 처음 듣는 떨림이 난다.",
+        "[하모니 호 기록 2] 엔진 냉각관에 금이 갔다. 청색 결정을 냉각재로 써서 버텨 본다.",
+        "[하모니 호 기록 3] 엔진을 직접 뜯어 고쳤다. 사흘 만에 다시 멈췄다.",
+        "[하모니 호 기록 4] 갈아 끼울 부품이 이 성계에는 없다. 연료를 채워도 이 엔진으로는 지구까지 못 간다.",
+        "[하모니 호 기록 5] 집에 가는 건 포기했다. 우리가 못 간 길을 누군가는 가도록 지도를 그린다.",
         "[하모니 호 기록 6] 네 행성의 광맥을 모두 적었다. 청색, 금빛, 보라, 용암.",
-        "[하모니 호 기록 7] 지도를 신호에 실어 보낸다. 받는 사람이 누구든, 집에 돌아가기를.",
-        "[하모니 호 기록 8] 반쯤 채운 연료로 갈 수 있는 곳은 성계 바깥뿐이다. 이름 없는 행성으로 간다.",
+        "[하모니 호 기록 7] 지도를 신호에 실어 보냈다. 여기 세운 탑으로는 성계 밖까지 닿지 않는다.",
+        "[하모니 호 기록 8] 엔진에 남은 건 마지막 분사 한 번뿐이다. 신호가 멀리 닿는 성계 바깥, 이름 없는 행성으로 간다.",
     };
 
     // 0번은 이름이 처음 밝혀지는 순간의 반응이다 (첫 조사는 언제나 0번 조각)
     static readonly string[] HarmonyNovaLines =
     {
         "기록 끝에 배 이름이 적혀 있어요. 하모니 호, 우리보다 먼저 온 탐사선이에요.",
-        "우리랑 똑같은 걸 캤어요. 이상하게 반갑네요.",
-        "반쯤에서 멈춘 기록이에요. 그다음이 왠지 신경 쓰여요.",
-        "지구까지 못 간다니… 이 사람들, 그다음엔 어디로 갔을까요?",
+        "청색 결정을 냉각재로 썼네요. 우리랑 똑같아서 이상하게 반가워요.",
+        "사흘 만에 또 멈췄대요. 엔진 기침 소리, 남 일 같지 않네요.",
+        "연료가 있어도 못 간다니… 우리 엔진이 멀쩡한 게 새삼 고마워요.",
         "지도요? 우리도 처음에 지도를 받았잖아요.",
         "우리가 받은 지도랑 순서가 똑같아요. 우연이겠죠?",
-        "이 신호, 아직 어딘가를 떠돌고 있을까요?",
-        "성계 바깥이면 우리가 언젠가 가야 할 쪽이에요. …가 봐야겠어요, 그 행성에.",
+        "성계 밖까지 안 닿았다면… 우리가 받은 지도는 어디서 온 걸까요?",
+        "마지막 분사로 성계 바깥까지… 요즘 잡히는 그 신호가 자꾸 생각나요.",
     };
 
     // 스캔으로 신호를 잡았을 때 노바 (이름을 모를 때 / 알 때)
@@ -121,13 +123,13 @@ public partial class GameManager
     }
 
     // ---------- 잔해 오브젝트 (행성마다 하나, 기존 모델 재사용) ----------
-    // 암석: 신호탑(미지의 행성 기둥 unknown_pylon) · 얼음: 추락한 탐사선 조각(하모니 호 잔해 unknown_wreck)
-    // 크리스탈: 부서진 굴착기(decor_rock_drill, 크리스탈 행성에는 장식으로 나오지 않는다) · 용암: 쓰러진 신호탑(기둥을 눕히고 발치에 잔해 조각)
-    // 미지의 행성(마지막 무대)은 원래 하모니 호의 탑과 배가 있어 따로 두지 않는다: 같은 기둥·잔해 모델이라 그 무대에서 '그 탑'으로 이어진다
-    static readonly string[] HarmonyRelicLabel = { "하모니 잔해: 신호탑", "하모니 잔해: 추락한 탐사선 조각", "하모니 잔해: 부서진 굴착기", "하모니 잔해: 쓰러진 신호탑" };
+    // 미지의 행성 기둥(크리스탈 unknown_pylon)은 쓰지 않는다 (사용자 결정 2026-12-15)
+    // 암석: 부서진 탐사선(prop_probe_wreck, 맵 채우기의 '탐사선 잔해'와 같은 모델이라 암석에서는 그 장식을 따로 놓지 않는다)
+    // 얼음: 추락한 탐사선 조각(unknown_wreck) · 크리스탈: 부서진 굴착기(decor_rock_drill) · 용암: 쓰러진 신호탑(prop_signal_tower를 눕히고 발치에 잔해 조각)
+    static readonly string[] HarmonyRelicLabel = { "하모니 잔해: 부서진 탐사선", "하모니 잔해: 추락한 탐사선 조각", "하모니 잔해: 부서진 굴착기", "하모니 잔해: 쓰러진 신호탑" };
     // 놓을 각도(도, 튜토리얼 소품 HeroAngle 기준)와 맵 중심에서의 반경(m): 착륙 지점에서 약 45~65m, 다른 랜드마크와 다른 방향
     const float HarmonyRelicAngleOff = -40f, HarmonyRelicRadius = 58f;
-    static readonly float[] HarmonyRelicTilt = { 0f, 0f, 9f, 55f };   // 용암: 기둥이 반쯤 넘게 쓰러져 있다
+    static readonly float[] HarmonyRelicTilt = { 0f, 0f, 9f, 40f };   // 용암: 신호탑이 비스듬히 쓰러져 땅에 박혀 있다
     const float HarmonyReach = 3.5f;          // 잔해 겉면(수평)에서 이 거리 안이면 조사할 수 있다(m)
     const float HarmonyInvestigateTime = 1.5f; // 조사 연출 길이(초)
     const float HarmonyPulsePeriod = 1.25f;    // 신호가 반짝이는 주기(초)
@@ -135,7 +137,7 @@ public partial class GameManager
     static readonly Color HarmonyBeamEdge = new Color(1f, 0.84f, 0.45f);   // 금빛 가장자리 (광물 기둥 색과 겹치지 않게)
     static readonly Color HarmonyBeamCore = new Color(0.85f, 0.96f, 1f);   // 청백 심
 
-    GameObject harmonyPylonTpl, harmonyWreckTpl, harmonyDrillTpl;
+    GameObject harmonyWreckTpl, harmonyDrillTpl;
     GameObject harmonyRelic;
     Bounds harmonyRelicBounds;
     LineRenderer harmonyBeam, harmonyCore;
@@ -148,7 +150,6 @@ public partial class GameManager
     // 로딩 진행률 수에는 넣지 않는다 (행성 고유 랜드마크와 같다). 없으면 맵 채우기의 잔해·신호탑으로 대신한다
     async System.Threading.Tasks.Task LoadHarmonyRelicAssets()
     {
-        harmonyPylonTpl = await LoadGlbTemplateRaw("Models/unknown_pylon.glb", 9f);
         harmonyWreckTpl = await LoadGlbTemplateRaw("Models/unknown_wreck.glb", 6f);
         harmonyDrillTpl = await LoadGlbTemplateRaw("Models/decor_rock_drill.glb", 6.5f);
     }
@@ -157,9 +158,10 @@ public partial class GameManager
     {
         switch (p)
         {
-            case 0: case 3: return harmonyPylonTpl != null ? harmonyPylonTpl : towerTemplate;
-            case 1: return harmonyWreckTpl != null ? harmonyWreckTpl : wreckTemplate;
-            default: return harmonyDrillTpl != null ? harmonyDrillTpl : wreckTemplate;
+            case 0: return wreckTemplate;                                                   // 부서진 탐사선
+            case 1: return harmonyWreckTpl != null ? harmonyWreckTpl : wreckTemplate;       // 추락한 탐사선 조각
+            case 2: return harmonyDrillTpl != null ? harmonyDrillTpl : wreckTemplate;       // 부서진 굴착기
+            default: return towerTemplate != null ? towerTemplate : wreckTemplate;          // 쓰러진 신호탑
         }
     }
 
@@ -175,7 +177,7 @@ public partial class GameManager
         if (p < 0 || p >= 4) return;
         var t = HarmonyRelicTemplate(p);
         if (t == null) { GameLog.Write("[맵] 하모니 잔해 모델 없음 (행성 " + p + ")"); return; }
-        float size = p == 1 ? 6f : p == 2 ? 6.5f : 9f;
+        float size = p == 2 ? 6.5f : p == 3 ? 9f : 6f;
         int before = obstacles.Count;
         // 맵 채우기 규칙 그대로: 장애물·기지와 겹치지 않는 자리, 착륙 방향은 피하고, 자리가 없으면 반경·각도를 바꿔 다시 찾는다 (must)
         var go = SpawnPoi(t, HeroAngle[p] + HarmonyRelicAngleOff, HarmonyRelicRadius, 1f, size * 0.45f, true, true, HarmonyRelicLabel[p]);
@@ -187,7 +189,9 @@ public partial class GameManager
             // 기울이면 모양이 바뀌므로 다시 땅에 맞추고 장애물 상자도 새로 잰다
             Vector3 c = RendererBounds(go).center;
             go.transform.rotation = go.transform.rotation * Quaternion.Euler(0f, 0f, tilt);
-            PlaceOnLowestGround(go, c.x, c.z, SinkDepth * 0.5f);
+            // 기울어진 모델은 아래 끝만 땅에 닿아 떠 보인다: 높이의 22%(최소 1.5m)만큼 더 박는다 (사용자 지적 2026-12-15)
+            float sinkTilt = tilt >= 20f ? -Mathf.Max(1.5f, RendererBounds(go).size.y * 0.22f) : SinkDepth * 0.5f;
+            PlaceOnLowestGround(go, c.x, c.z, sinkTilt);
             if (obstacles.Count > before) obstacles[before] = RendererBounds(go);
         }
         if (p == 3 && harmonyWreckTpl != null)

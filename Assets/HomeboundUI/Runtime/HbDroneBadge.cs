@@ -121,7 +121,7 @@ namespace HbUiKit
             shown = HbDroneState.Hidden; on = false; keyShown = null; labelShown = null; keyRt = null;
 
             // 화물 패널 바로 오른쪽 (패널 크기를 읽어 붙인다: 화물 패널 폭이 바뀌어도 따라간다)
-            float x = HbTheme.Margin + 400f + Gap;
+            float x = HbTheme.Margin + HbHud.CargoW + Gap;
             var cargo = hud.Find("cargo") as RectTransform;
             if (cargo != null) x = cargo.anchoredPosition.x + cargo.sizeDelta.x + Gap;
 
@@ -151,7 +151,12 @@ namespace HbUiKit
 
             // 아래 줄: 남은 초("29초") / '대기' / 자물쇠 / 키 (보조 숫자라 22px까지 허용)
             label = HbUI.Label("label", rt, "", HbTheme.SizeSmall, HbTheme.TextDim, TextAnchor.MiddleCenter, true);
-            HbUI.Place(label.rectTransform, HbUI.BC, HbUI.BC, new Vector2(0f, 5f), new Vector2(W, 26f));
+            HbUI.Place(label.rectTransform, HbUI.BC, HbUI.BC, new Vector2(0f, 4f), new Vector2(W - 6f, 30f));
+            // 칸 폭(60)을 넘는 글("120초", 글자 '크게'의 "30초")은 칸 안에서 줄인다: 옆 화물 패널·행성 이동 바 쪽으로 번지지 않게
+            label.horizontalOverflow = HorizontalWrapMode.Wrap;
+            label.resizeTextForBestFit = true;
+            label.resizeTextMinSize = Mathf.Min(HbTheme.SizeTiny, HbTheme.SizeSmall);
+            label.resizeTextMaxSize = HbTheme.SizeSmall;
             lockIcon = HbUI.Img("lock", rt, HbSprites.IconLock, HbTheme.Danger);
             HbUI.Place(lockIcon.rectTransform, HbUI.BC, HbUI.BC, new Vector2(0f, 7f), new Vector2(22f, 22f));
             return true;

@@ -1036,7 +1036,7 @@ public class GameState
                 return "화물 한도 ×" + Balance.RelicOverloadCargoMul.ToString("0.0#") + " (" + Balance.Format(CargoCap) + " → " + Balance.Format(Math.Round(CargoCap * Balance.RelicOverloadCargoMul)) + ")"
                     + "\n대가 · 재해로 잃는 화물 ×" + Balance.RelicOverloadLossMul.ToString("0.0#");
             default: return IsMaxed(cargo) ? "화물칸 강화 +1레벨 (이미 최대라 효과 없음)"
-                    : "화물칸 강화 +1레벨 (거저)\n화물 한도 " + Balance.Format(CargoCap) + " → " + Balance.Format(CargoCapAt(Level(Balance.Up.Cargo) + 1));
+                    : "화물칸 강화가 바로 1레벨 올라요 (광물 안 듦)\n화물 한도 " + Balance.Format(CargoCap) + " → " + Balance.Format(CargoCapAt(Level(Balance.Up.Cargo) + 1));
         }
     }
 

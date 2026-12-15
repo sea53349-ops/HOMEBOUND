@@ -19,6 +19,8 @@ namespace HbUiKit
         public static int Max = 4;
 
         const float W = 440f, Gap = 10f;
+        /// <summary>오른쪽 알림 칸의 폭. 화면 위 가운데에 놓는 띠(재해 경고 등)는 이 칸에 닿지 않게 폭을 줄입니다.</summary>
+        public const float ColumnWidth = W;
         /// <summary>가운데 창(강화·연구) 바깥에 알림을 둘 때 필요한 최소 폭. 이보다 좁으면 창이 닫힐 때까지 알림을 미룹니다.</summary>
         const float DockMinW = 220f;
         static float hostRoom = -2f;   // 알림 자리를 마지막으로 맞춘 HbHud.SideRoom (-1 보통 자리)
@@ -28,6 +30,7 @@ namespace HbUiKit
             public RectTransform rt;
             public CanvasGroup group;
             public float height, y, life, slide;
+            public float keep = 1f;   // 이 카드가 차지하는 자리 비율. 닫히는 동안 1 → 0으로 줄어 아래 카드가 부드럽게 올라온다
             public bool closing;
             public string key;
         }
@@ -97,8 +100,20 @@ namespace HbUiKit
             return room >= DockMinW ? Mathf.Min(W, room) : W;
         }
 
+        // "(Lv 3)", "Lv 12"처럼 떨어지면 안 되는 묶음의 공백을 줄바꿈 없는 공백으로 바꾼다 (예전: '(Lv' 다음에서 줄이 바뀌어 '3)'만 다음 줄)
+        static readonly System.Text.RegularExpressions.Regex KeepTogetherRx =
+            new System.Text.RegularExpressions.Regex(@"(?<=\bLv\.?) (?=[0-9])");
+
+        /// <summary>줄이 바뀌면 안 되는 묶음("Lv 3")의 공백을 줄바꿈 없는 공백(U+00A0)으로 바꿉니다.</summary>
+        public static string KeepTogether(string s)
+        {
+            if (string.IsNullOrEmpty(s) || s.IndexOf(' ') < 0) return s;
+            return KeepTogetherRx.Replace(s, m => m.Value.Replace(' ', '\u00A0'));
+        }
+
         public static void Show(string caption, string body, HbToastKind kind = HbToastKind.Info, Sprite icon = null)
         {
+            body = KeepTogether(body);
             if (Held)
             {
                 // 가운데 창 바깥 자리가 모자라다: 창이 닫힌 뒤에 띄운다 (창의 목록·설명 위에 알림을 덮지 않는다)
@@ -187,7 +202,7 @@ namespace HbUiKit
             HbTween.KillOwner(e);
             if (e.group == null) return; // 이미 파괴된 카드
             float a0 = e.group.alpha;
-            HbTween.Run(0.25f, k => { e.group.alpha = a0 * (1f - k); e.slide = 0.5f * k; }, () =>
+            HbTween.Run(0.25f, k => { e.group.alpha = a0 * (1f - k); e.slide = 0.5f * k; e.keep = 1f - k; }, () =>
             {
                 entries.Remove(e);
                 if (e.rt != null) HbUI.Kill(e.rt.gameObject);
@@ -223,7 +238,8 @@ namespace HbUiKit
                 }
                 e.y = Mathf.Lerp(e.y, target, lerp);
                 e.rt.anchoredPosition = new Vector2(80f * e.slide, -e.y);
-                if (!e.closing) target += e.height + Gap;
+                // 닫히는 카드도 사라질 때까지 제 자리를 (줄어들며) 차지한다: 예전에는 바로 자리를 내줘 새 카드·아래 카드가 사라지는 카드 위에 겹쳐 그려졌다
+                target += (e.height + Gap) * (e.closing ? e.keep : 1f);
             }
         }
 

@@ -1029,11 +1029,9 @@ namespace HbUiKit
         public static void OnSpent(int ore, double cost)
         {
             if (instance == null || cost <= 0 || !HbHud.IsBuilt) return;
-            RectTransform icon = HbHud.OreIconRect(ore);
-            if (icon == null) return;
-            Vector2 sp = RectTransformUtility.WorldToScreenPoint(HbHud.Canvas.worldCamera, icon.position);
-            sp += new Vector2(36f, -64f) * (Screen.height / 1080f);
-            HbWorldFx.FloatTextScreen(sp, "-" + Balance.Format(cost), HbTheme.Warn, 26);
+            if (ore < 0 || ore > 3) return;
+            // 그 광물 칸 바로 아래의 정해진 자리("+N"과 같은 자리)에 띄운다. 예전: 아이콘 아래에서 80px 떠올라 그 칸 숫자('2.71K') 위에 '-4.92K'가 겹쳤다
+            HbHud.ShowOreSpent(ore, "-" + Balance.Format(cost));
             HbHud.PulseOre(ore);
             NoteFuelCauseOre(ore);   // 강화 목표를 채워 연료가 오르면, 쓴 광물 칸에서 연료 막대로 날아갑니다
         }

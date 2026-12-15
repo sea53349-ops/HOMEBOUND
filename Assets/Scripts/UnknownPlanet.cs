@@ -213,14 +213,16 @@ public partial class GameManager
         }
         string[] countWord = { "한", "두", "세", "네", "다섯", "여섯", "일곱", "여덟" };
         string nWord = towerN >= 1 && towerN <= countWord.Length ? countWord[towerN - 1] : towerN.ToString();
-        NovaEnqueue("저 커다란 탑들 보이세요? 신호는 저기서 나와요." + NovaNext + "하모니 호가 세운 탑이에요. 기록 속 이름 없는 행성이 바로 여기였어요.");
+        NovaEnqueue("저 커다란 탑들 보이세요? 신호는 저기서 나와요." + NovaNext + (HarmonyNameKnown   // 이름은 첫 기록 조각을 읽었을 때만 말한다 (HarmonyLogs.cs)
+            ? "하모니 호 잔해에서 본 탑이랑 똑같이 생겼어요. 설마, 그 사람들이 여기까지…"
+            : "지도에도 없는 행성에 누가 탑을 세웠을까요?"));
         NovaEnqueue("탑 " + nWord + " 개가 다 꺼지기 직전이에요. 걸어가서 하나씩 다시 켜 봐요." + NovaNext + "금빛 화살표가 가까운 탑을 가리켜요.");
 
         // 2) 걸어 다니며 신호탑을 켠다 → 다 켜면 잔해에서 기록을 연다
         string[] towerLines =
         {
             "하나 켜졌어요! 신호가 조금 또렷해졌어요.",
-            "둘! 두 신호가 같은 곳을 가리켜요, 이제 하나 남았어요.",
+            "둘! 두 신호가 같은 곳을 가리키기 시작했어요.",
         };
         const string lastTowerLine = "다 켜졌어요! 신호가 모이는 저 빛 기둥으로 가 봐요.";
         string moveKeys = KeyLabel(HbKeys.Forward, "W") + KeyLabel(HbKeys.Left, "A") + KeyLabel(HbKeys.Back, "S") + KeyLabel(HbKeys.Right, "D");
@@ -410,14 +412,16 @@ public partial class GameManager
         yield return UnknownGlide(near0, wp + Vector3.up * 1.5f, 2.2f);
 
         // 4) 옛 기록 → 노바
-        // 하모니 호 정사: 성계에서 연료를 절반쯤 모았지만 엔진이 망가져 지구엔 못 가고, 남은 연료로 성계 바깥 이 행성까지만 와서
-        // 연료 0%로 비상 착륙했다. 그 전에 광물 지도를 신호로 보냈다. 고장·지도·성계 바깥으로 간 이야기는 기록 조각 4·7·8(HarmonyLogs.cs)이
-        // 이미 했으므로, 여기서는 그 뒤(착륙, 연료 0%, 마지막 기록, 지도를 누가 받아 주기를)만 잇는다. 화자는 노바가 아니라 기록 장치다
-        NovaSayNowAs(HarmonyLogSpeaker, "하모니 호, 마지막 기록. 성계 바깥 이름 없는 행성에 연료 0%로 비상 착륙했다.", 2.8f);
-        NovaEnqueueAs(HarmonyLogSpeaker, "더는 날 수 없다. 남은 전력은 모두 신호탑에 돌린다.");
-        NovaEnqueueAs(HarmonyLogSpeaker, "보낸 지도가 누군가에게 닿았기를. 그 사람은 꼭 집에 돌아가기를.");
+        // 하모니 호 정사: 못 돌아간 까닭은 연료가 아니라 엔진 고장이다. 고칠 부품이 성계에 없어 귀환을 포기하고 광물 지도를 그렸고,
+        // 망가진 엔진의 마지막 분사로 신호가 멀리 닿는 성계 바깥 이 행성에 내려 신호탑으로 지도를 보냈다. 고장·수리 실패·지도·마지막 분사는
+        // 기록 조각 1~8(HarmonyLogs.cs)이 이미 했으므로, 여기서는 그 뒤(엔진이 완전히 멈춤, 남은 전력, 지도를 누가 받아 주기를)만 잇는다.
+        // 우리는 엔진이 멀쩡해 연료만 모으면 됐다는 대비를 노바가 한 번 짚는다. 화자는 노바가 아니라 기록 장치다
+        NovaSayNowAs(HarmonyLogSpeaker, "하모니 호, 마지막 기록. 엔진은 마지막 분사를 끝으로 완전히 멈췄다.", 2.8f);
+        NovaEnqueueAs(HarmonyLogSpeaker, "다시는 날 수 없다. 남은 전력은 모두 신호탑에 돌린다.");
+        NovaEnqueueAs(HarmonyLogSpeaker, "우리도 집에 돌아가고 싶었다. 그 마음까지 이 신호에 실어 보낸다.");
+        NovaEnqueueAs(HarmonyLogSpeaker, "이 신호를 받은 당신은, 꼭 집에 돌아가기를.");
         NovaEnqueue("…그 광물 지도, 우리가 처음 불시착했을 때 받은 그 데이터예요. 우리를 살린 게 이 사람들이었어요.");
-        NovaEnqueue("이번엔 우리가 이 사람들 이야기를 지구에 전해 줄 차례예요.");
+        NovaEnqueue("우린 연료만 모으면 됐는데, 이 사람들은 그럴 수조차 없었네요." + NovaNext + "이번엔 우리가 이 사람들 이야기를 지구에 전해 줄 차례예요.");
         NovaEnqueue("자, 진짜 집으로 가요. 같이요.");
         float orbit = 0f;
         Vector3 center = wp + Vector3.up * 1.5f;
@@ -666,7 +670,8 @@ public partial class GameManager
         RenderSettings.ambientGroundColor = new Color(0.07f, 0.1f, 0.11f);
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.Linear;
-        RenderSettings.fogColor = new Color(0.28f, 0.42f, 0.47f);
+        // 안개색은 하늘 지평선의 보라(화면에서 잰 값)에 맞춘다: 청록 안개면 먼 땅과 하늘 사이에 곧은 경계선이 보였다 (12-15)
+        RenderSettings.fogColor = new Color(0.26f, 0.15f, 0.35f);
         RenderSettings.fogStartDistance = UnknownFogStart;   // 큰 탑이 멀리서도 보이게 넓게 잡는다
         RenderSettings.fogEndDistance = UnknownFogEnd;
         cam.farClipPlane = UnknownFarClip;
@@ -1154,38 +1159,41 @@ public partial class GameManager
     class CreditSlide
     {
         public RectTransform rt; public Image img; public float aspect; public string caption;
-        public RectTransform planetRt; public Image planetImg; public float planetAspect;   // 하늘 위에 떠서 천천히 흐르는 행성 사진 (없으면 null)
+        public RawImage planetImg, planetHalo; public CreditOrbs.Orb orb;   // 하늘 위에 떠서 천천히 흐르며 자전하는 3D 행성 (없으면 null)
     }
 
-    // 하늘 그림 위에 얹는 행성 사진 (Art/UI/ui_planet_*.png). 순서는 Balance.Planets와 같고, 마지막은 지구
-    static readonly string[] CreditPlanetArt =
-        { "Art/UI/ui_planet_rock.png", "Art/UI/ui_planet_ice.png", "Art/UI/ui_planet_crystal.png", "Art/UI/ui_planet_lava.png" };
-    const string CreditEarthArt = "Art/UI/ui_planet_earth.png";
-    const float CreditPlanetSize = 0.46f;     // 행성 사진 지름 (화면 높이 대비)
+    // 하늘 그림 위에 얹는 행성: 예전 그림(ui_planet_*.png)은 어두운 네모 배경이 보여 3D 모델로 바꿨다 (CreditOrbs.cs).
+    // 암석·얼음·크리스탈·용암은 게임이 이미 읽어 둔 planetTemplates, 마지막 지구는 엔딩에 들어설 때 미리 읽은 모델
+    const float CreditPlanetSize = 0.46f;     // 행성 그림 지름 (화면 높이 대비. 행성 자체는 그 중 CreditOrbs.FillRatio)
     const float CreditPlanetDrift = 0.07f;    // 한 장이 머무는 동안 옆으로 흐르는 거리 (화면 폭 대비)
-    const float CreditPlanetSpin = 5f;        // 그동안 도는 각도 (도)
 
-    void AddCreditPlanet(CreditSlide slide, Transform parent, string file)
+    void AddCreditPlanet(CreditSlide slide, Transform parent, CreditOrbs owner, GameObject tpl, int colorIndex)
     {
-        var sp = string.IsNullOrEmpty(file) ? null : LoadSpriteCached(file);
-        if (sp == null) return;
-        var go = new GameObject("CreditsPlanet", typeof(RectTransform), typeof(Image));
-        go.transform.SetParent(parent, false);
-        var img = go.GetComponent<Image>();
-        img.sprite = sp;
-        img.raycastTarget = false;
-        img.preserveAspect = true;
-        img.color = new Color(1f, 1f, 1f, 0f);
-        img.rectTransform.anchorMin = img.rectTransform.anchorMax = img.rectTransform.pivot = new Vector2(0.5f, 0.5f);
-        slide.planetRt = img.rectTransform;
+        if (tpl == null || owner == null) return;   // 모델이 없으면 행성 없이 하늘만 (네모 그림으로 되돌아가지 않는다)
+        var orb = owner.Add(tpl);
+        if (orb == null) return;
+        var img = MakeOrbImage(parent, "CreditsPlanet", out var halo, colorIndex);
+        img.texture = orb.rt;
+        slide.orb = orb;
         slide.planetImg = img;
-        slide.planetAspect = sp.rect.width / Mathf.Max(1f, sp.rect.height);
+        slide.planetHalo = halo;
     }
 
-    void AddCreditSlide(List<CreditSlide> list, Transform parent, string file, string caption)
+    // 마지막 장(지구로 가는 탐사선) 배경: loading_bg.png는 오른쪽 위에 2D 지구가 그려져 있어, 그 위에 3D 지구를 띄우면 지구가 둘로 보였다
+    // (12-15 사용자 지적). 그림의 왼쪽 이 비율만 잘라 써서 2D 지구를 빼고, 탐사선은 오른쪽의 3D 지구를 향해 날아가게 둔다
+    public static float CreditEarthBgCrop = 0.68f;   // 왼쪽에서 쓰는 폭 비율 (2D 지구는 0.72부터)
+    readonly List<Sprite> creditCropSprites = new List<Sprite>();
+
+    void AddCreditSlide(List<CreditSlide> list, Transform parent, string file, string caption, float cropW = 1f)
     {
         var sp = string.IsNullOrEmpty(file) ? null : LoadSpriteCached(file);
         if (sp == null) return;   // 그림이 없으면 그 장은 건너뛴다
+        if (cropW < 0.999f)
+        {
+            var tex = sp.texture;
+            sp = Sprite.Create(tex, new Rect(0f, 0f, Mathf.Floor(tex.width * Mathf.Clamp(cropW, 0.2f, 1f)), tex.height), new Vector2(0.5f, 0.5f), 100f);
+            creditCropSprites.Add(sp);
+        }
         var go = new GameObject("CreditsSlide", typeof(RectTransform), typeof(Image));
         go.transform.SetParent(parent, false);
         var img = go.GetComponent<Image>();
@@ -1216,17 +1224,21 @@ public partial class GameManager
         Stretch(bgi.rectTransform);
 
         // 배경: 암석 → 얼음 → 크리스탈 → 용암 행성의 하늘, 마지막은 지구로 가는 탐사선. 천천히 확대·이동하며 다음 장이 위로 겹쳐 온다
+        // 3D 행성은 이 캔버스와 함께 정리된다 (크레딧이 끝나거나 끊겨 캔버스가 사라지면 행성·카메라·RenderTexture도 지운다)
+        var orbOwner = canvasGo.AddComponent<CreditOrbs>();
+        PreloadCreditEarth();   // 엔딩에서는 이미 읽어 두었다. 검수 캡처처럼 바로 크레딧으로 온 경우만 여기서 기다린다
+        for (float w = 0f; creditEarthTask != null && !creditEarthTask.IsCompleted && w < 8f; w += Time.unscaledDeltaTime) yield return null;
         var slides = new List<CreditSlide>();
         for (int i = 0; i < Balance.Planets.Length; i++)
         {
             int before = slides.Count;
             AddCreditSlide(slides, canvasGo.transform, Balance.Planets[i].sky, Balance.Planets[i].name);
-            if (slides.Count > before && i < CreditPlanetArt.Length) AddCreditPlanet(slides[slides.Count - 1], canvasGo.transform, CreditPlanetArt[i]);
+            if (slides.Count > before && i < planetTemplates.Length) AddCreditPlanet(slides[slides.Count - 1], canvasGo.transform, orbOwner, planetTemplates[i], i);
         }
         {
             int before = slides.Count;
-            AddCreditSlide(slides, canvasGo.transform, "Art/UI/loading_bg.png", "그리고, 지구");
-            if (slides.Count > before) AddCreditPlanet(slides[slides.Count - 1], canvasGo.transform, CreditEarthArt);
+            AddCreditSlide(slides, canvasGo.transform, "Art/UI/loading_bg.png", "그리고, 지구", CreditEarthBgCrop);   // 그림 속 2D 지구는 잘라 낸다
+            if (slides.Count > before) AddCreditPlanet(slides[slides.Count - 1], canvasGo.transform, orbOwner, CreditEarthReady(), 4);
         }
         var dim = new GameObject("CreditsDim", typeof(RectTransform), typeof(Image));   // 글이 잘 읽히게 어둡게 덮는다
         dim.transform.SetParent(canvasGo.transform, false);
@@ -1314,17 +1326,16 @@ public partial class GameManager
                 s.rt.anchoredPosition = new Vector2(Mathf.Lerp(slack * 0.5f, -slack * 0.5f, life), 0f);
                 float next = i + 1 < slides.Count ? Mathf.Clamp01((k - (i + 1) * seg) / Cross) : 0f;
                 if (sa * (1f - next) > capA) { capA = sa * (1f - next); capText = s.caption; }
-                // 행성 사진: 하늘 위에 떠서 천천히 옆으로 흐르며 돈다. 짝수 장은 오른쪽, 홀수 장은 왼쪽 (가운데 크레딧 글과 겹치지 않게)
+                // 3D 행성: 하늘 위에 떠서 천천히 옆으로 흐르며 자전한다. 짝수 장은 오른쪽, 홀수 장은 왼쪽 (가운데 크레딧 글과 겹치지 않게)
                 if (s.planetImg != null)
                 {
                     float side = i % 2 == 0 ? 1f : -1f;
                     float d = cs.y * CreditPlanetSize * (0.94f + 0.08f * life);
-                    s.planetRt.sizeDelta = new Vector2(d * s.planetAspect, d);
                     float x = side * cs.x * (0.31f - CreditPlanetDrift * life);
                     float y = cs.y * (0.04f + 0.03f * life);
-                    s.planetRt.anchoredPosition = new Vector2(x, y);
-                    s.planetRt.localEulerAngles = new Vector3(0f, 0f, -side * CreditPlanetSpin * life);
-                    s.planetImg.color = new Color(1f, 1f, 1f, sa * (1f - next) * end);
+                    float pa = sa * (1f - next) * end;
+                    PlaceOrbImage(s.planetImg, s.planetHalo, new Vector2(x, y), d, pa);
+                    if (pa > 0.002f) CreditOrbs.Render(s.orb, Time.unscaledDeltaTime);   // 보일 때만 그린다
                 }
             }
             cap.text = capText ?? "";
@@ -1343,6 +1354,8 @@ public partial class GameManager
             yield return null;
         }
         Destroy(canvasGo);
+        foreach (var cs in creditCropSprites) if (cs != null) Destroy(cs);   // 잘라 만든 스프라이트만 (텍스처는 캐시가 쓴다)
+        creditCropSprites.Clear();
     }
 
     // 곡 위치 songT에서 크레딧을 시작할 때 크레딧 길이와 맞춘 숨 자리(-1 = 못 맞춤).

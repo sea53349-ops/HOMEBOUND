@@ -48,6 +48,15 @@ public class EnginePlume : MonoBehaviour
         return p;
     }
 
+    // 바깥 원뿔 겹(Outer·Mid)을 끈다. 흰 심지와 불티만 남는다.
+    // 우주 비행 장면에서는 길게 뻗은 반투명 푸른 원뿔이 우주에 떠 있는 원뿔처럼 보였다 (12-15 사용자: "우주에 원뿔같이 보이는 것 지워 줘")
+    public void HideOuterCones()
+    {
+        if (layers == null) return;
+        foreach (var L in layers)
+            if (L != null && !L.core && L.tr != null) L.tr.gameObject.SetActive(false);
+    }
+
     void Build(Material emberMat, Material flareMat)
     {
         seed = Random.value * 10f;

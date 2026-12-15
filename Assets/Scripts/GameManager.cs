@@ -227,7 +227,11 @@ public partial class GameManager : MonoBehaviour
     static readonly Vector3[] SunEuler = { new Vector3(38, -40, 0), new Vector3(30, -60, 0), new Vector3(45, 20, 0), new Vector3(26, -20, 0) };
     static readonly Color[] AmbSky = { new Color(0.44f, 0.44f, 0.48f), new Color(0.42f, 0.52f, 0.68f), new Color(0.28f, 0.2f, 0.38f), new Color(0.38f, 0.22f, 0.2f) };
     static readonly Color[] AmbEquator = { new Color(0.32f, 0.31f, 0.32f), new Color(0.32f, 0.4f, 0.5f), new Color(0.2f, 0.15f, 0.27f), new Color(0.34f, 0.18f, 0.12f) };
-    static readonly Color[] AmbGround = { new Color(0.17f, 0.16f, 0.15f), new Color(0.18f, 0.22f, 0.28f), new Color(0.1f, 0.07f, 0.13f), new Color(0.36f, 0.13f, 0.05f) };
+    // 평소 안개 농도 (지수 제곱, 색 = 하늘 지평선 색). 빌드에서 안개가 처음 켜진 뒤(GraphicsSettings 안개 제거 끔) 화면 보고 정했다:
+    //  0.009면 맵 가장자리 바위산(반경 half+62~80m, 약 170~220m)이 90% 넘게 묻혀 사라졌다. 이 값이면 그 거리에서 약 30~45%가 남는다.
+    //  얼음은 흰 땅이 뿌옇게 떠서 가장 약하게, 크리스탈은 밝은 보라 지평선 색이 언덕을 평평하게 칠해서 조금 더 약하게
+    static readonly float[] FogDensity = { 0.0075f, 0.006f, 0.0068f, 0.0072f };
+    static readonly Color[] AmbGround ={ new Color(0.17f, 0.16f, 0.15f), new Color(0.18f, 0.22f, 0.28f), new Color(0.1f, 0.07f, 0.13f), new Color(0.36f, 0.13f, 0.05f) };
     // 광석 단단함: 채굴 시간 배율 (청색 1.0 → 금빛 1.6 → 보라 2.2 → 용암 2.8)
     static readonly float[] OreHardness = Balance.OreHardness;   // 파랑 < 노랑 < 보라 < 용암. 수치와 근거는 Balance.OreHardness
     static readonly Color[] OreGlow = { new Color(0.3f, 0.75f, 1f), new Color(1f, 0.78f, 0.3f), new Color(0.85f, 0.45f, 1f), new Color(1f, 0.62f, 0.3f) };   // 용암 광석: 녹슨 땅과 구분되게 밝게

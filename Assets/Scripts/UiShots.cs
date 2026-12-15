@@ -781,8 +781,10 @@ public partial class GameManager
 
         // ── 16:9 전용 ──
         yield return AuditPlanets();
+        yield return AuditHarmony();
         yield return AuditResume();
         yield return AuditTail();
+        yield return AuditEnding();
 
         GameLog.Write("검수 캡처 끝");
         yield return new WaitForSeconds(0.5f);
@@ -948,6 +950,7 @@ public partial class GameManager
             yaw = 200f; pitch = 3f;
             yield return Shot("P" + p + "_ground_level", 0.8f);
 
+            if (p == 1) yield return AuditBlizzard();
             if (p == 1)
             {
                 // 눈보라 + 겹친 원(유성): 경고 → 진행
@@ -997,6 +1000,9 @@ public partial class GameManager
                 StartCoroutine(TravelTo(p == 1 ? 3 : 0));
                 yield return Shot("P" + p + "_takeoff_dust_a", 0.35f);
                 yield return Shot("P" + p + "_takeoff_dust_b", 0.0f);
+                // 6차 검수: 3D 먼지(연기 + 튀는 돌) 시간 흐름
+                string[] dk = { "c", "d", "e", "f", "g", "h" };
+                for (int k = 0; k < dk.Length; k++) yield return Shot("P" + p + "_takeoff_dust_" + dk[k], 0.35f);
                 float wt = 0f;
                 while (traveling && wt < 30f) { wt += Time.deltaTime; yield return null; }
                 yield return new WaitForSeconds(1.0f);
@@ -1047,7 +1053,7 @@ public partial class GameManager
         while (!openingPlaying && ow < 3f) { ow += Time.deltaTime; yield return null; }
         while (openingPlaying && ow < 60f) { ow += Time.deltaTime; yield return null; }
         GameLog.Write("새 게임 검수: 오프닝 끝 (" + ow.ToString("0.0") + "초) tutorialStep=" + state.Data.tutorialStep);
-        float[] marks = { 5f, 12f, 22f, 30f };
+        float[] marks = { 0f, 5f, 12f, 22f, 30f };
         float t = 0f;
         foreach (var mk in marks)
         {
@@ -1114,6 +1120,156 @@ public partial class GameManager
         if (HbChoice.IsVisible) HbChoice.Hide();
     }
 
+    // 6차 검수: 눈보라 — 맑은 하늘 비교, 처음 만난 눈보라 카드·띠, 두 번째 눈보라의 왼쪽 재해 줄 반짝임, 진행 중 안개(수평·바닥·하늘 4방향)
+    IEnumerator AuditBlizzard()
+    {
+        var d = state.Data;
+        ClearNova(); HbToast.ClearAll(); ResetHazard();
+        probe.position = new Vector3(40f, SurfaceY(40f, 10f) + 0.5f, 10f);
+        for (int k = 0; k < 4; k++) { yaw = k * 90f; pitch = -22f; yield return Shot("B0_clear_sky_y" + (k * 90).ToString("000"), 0.6f); }
+
+        d.hazardSeen[1] = false;
+        if (hazardSeenMemo != null) hazardSeenMemo[1] = false;
+        hazardIntroShown[1] = false;
+        yaw = 180f; pitch = 4f;
+        hazardPhase = HazardPhase.Idle; hazardWait = 0.01f;
+        yield return Shot("B1_first_card", 1.2f);
+        HbFontAudit("B1_first_card");
+        yield return Shot("B1_first_band", 4.0f);
+        HbFontAudit("B1_first_band");
+        ResetHazard(); ClearNova(); HbToast.ClearAll();
+        yield return new WaitForSeconds(0.8f);
+
+        d.hazardSeen[1] = true;
+        if (hazardSeenMemo != null) hazardSeenMemo[1] = true;
+        hazardPhase = HazardPhase.Idle; hazardWait = 0.01f;
+        float[] pt = { 0.12f, 0.25f, 0.25f, 0.25f, 0.25f, 0.25f, 0.3f, 0.4f };
+        for (int i = 0; i < pt.Length; i++) yield return Shot("B2_line_pulse_" + i, pt[i]);
+        hazardT = 0.05f;   // 경고를 건너뛰고 진행으로
+        yield return Shot("B3_active_t1", 1.2f);
+        yield return Shot("B3_active_t5", 4.0f);
+        HbFontAudit("B3_active_t5");
+        yaw = 200f; pitch = 3f;
+        yield return Shot("B4_fog_level", 0.6f);
+        pitch = 28f;
+        yield return Shot("B4_fog_ground", 0.6f);
+        for (int k = 0; k < 4; k++) { yaw = k * 90f; pitch = -22f; yield return Shot("B4_fog_sky_y" + (k * 90).ToString("000"), 0.6f); }
+        GameLog.Write("눈보라 검수: fogDensity=" + RenderSettings.fogDensity.ToString("0.000") + " 이동배율=" + HazardSpeedMul.ToString("0.00") + " 채굴배율=" + HazardMineMul.ToString("0.00"));
+        ResetHazard(); ClearNova(); HbToast.ClearAll();
+        yield return new WaitForSeconds(0.5f);
+    }
+
+    // 6차 검수: 하모니 잔해 — 2회차 세이브로 행성마다 잔해 위치, 스캔 신호(65m 밖), 곁 조사 안내, ??? 표기(기록 화면·연구 창·보관함)
+    IEnumerator AuditHarmony()
+    {
+        var d = state.Data;
+        HbUiShotsCloseOverlays(); ClearNova(); HbToast.ClearAll(); ResetHazard();
+        int exp0 = d.expedition; bool fs0 = d.finalSeen;
+        d.expedition = 2; d.finalSeen = false; d.harmonyLogs = 0; d.harmonyRunMask = 0; d.harmonySignalMask = 0;
+        for (int p = 0; p < 4; p++)
+        {
+            EnterPlanet(p);
+            UiShotsSettleForks(); ClearNova(); HbToast.ClearAll();
+            yield return new WaitForSeconds(1.0f);
+            if (harmonyRelic == null) { GameLog.Write("하모니 검수: 행성 " + p + " 잔해 없음"); continue; }
+            Vector3 c = harmonyRelicBounds.center, ext = harmonyRelicBounds.extents;
+            Vector3 dir = new Vector3(LandingX - c.x, 0f, -c.z);
+            dir = dir.sqrMagnitude < 0.01f ? Vector3.forward : dir.normalized;
+            GameLog.Write("하모니 검수 행성 " + p + ": 중심 " + c + " 크기 " + harmonyRelicBounds.size + " 바닥y " + harmonyRelicBounds.min.y.ToString("0.00") + " 지면y " + SurfaceY(c.x, c.z).ToString("0.00"));
+
+            probe.position = new Vector3(LandingX, SurfaceY(LandingX, 0f) + 0.5f, 0f);
+            UiShotsFace(c);
+            yield return Shot("H" + p + "_a_before_scan_landing", 1.0f);
+
+            Vector3 far = c + dir * 65f;
+            probe.position = new Vector3(far.x, SurfaceY(far.x, far.z) + 0.5f, far.z);
+            UiShotsFace(c);
+            yield return new WaitForSeconds(0.6f);
+            HarmonyScanTick(c, 9999f);
+            yield return Shot("H" + p + "_b_signal_flash_65m", 0.25f);
+            yield return Shot("H" + p + "_c_signal_65m", 2.0f);
+            ClearNova(); HbToast.ClearAll();
+
+            for (int s = 0; s < 2; s++)
+            {
+                Vector3 side = Quaternion.Euler(0f, s == 0 ? 70f : -110f, 0f) * dir;
+                Vector3 m = c + side * (Mathf.Max(ext.x, ext.z) + 12f);
+                probe.position = new Vector3(m.x, SurfaceY(m.x, m.z) + 0.5f, m.z);
+                UiShotsFace(new Vector3(c.x, harmonyRelicBounds.min.y + 1f, c.z));
+                yield return Shot("H" + p + "_d_close_" + (s == 0 ? "l" : "r"), 1.0f);
+            }
+
+            Vector3 n = c + dir * (Mathf.Abs(dir.x) * ext.x + Mathf.Abs(dir.z) * ext.z + 2.0f);
+            probe.position = new Vector3(n.x, SurfaceY(n.x, n.z) + 0.5f, n.z);
+            UiShotsFace(c);
+            yield return Shot("H" + p + "_e_near_hint", 1.2f);
+            HbFontAudit("H" + p + "_e_near_hint");
+            GameLog.Write("하모니 검수 행성 " + p + ": 곁 조사 가능=" + HarmonyInteractReady() + " 간격=" + HarmonyRelicGap(probe.position).ToString("0.0") + "m 신호잡음=" + HarmonySignalCaughtOf(d, p));
+        }
+
+        // 기록 화면(??? 호 기록) · 연구 창 보관함 버튼 · 보관함
+        {
+            int run0 = d.runEndRun; int rh0 = d.runEndHarmony;
+            d.runEndRun = 2; d.runEndHarmony = 0;
+            ShowRunEnd();
+            yield return Shot("H9_run_summary_unknown", 5.0f);
+            HbFontAudit("H9_run_summary_unknown");
+            HbSummary.Hide(0f);
+            d.runEndRun = run0; d.runEndHarmony = rh0;
+            yield return new WaitForSeconds(0.3f);
+            HbUiShotsCloseOverlays();
+            if (OpenResearchPanel())
+            {
+                yield return Shot("H9_research_unknown", 1.0f);
+                HbFontAudit("H9_research_unknown");
+                ShowHarmonyArchive();
+                yield return Shot("H9_archive_unknown", 1.0f);
+                if (HbSummary.IsVisible) HbSummary.Hide(0f);
+                CloseExpeditionScreen();
+            }
+            else GameLog.Write("하모니 검수: 연구 창을 열지 못함");
+        }
+        d.expedition = exp0; d.finalSeen = fs0; d.harmonySignalMask = 0;
+        ClearNova(); HbToast.ClearAll();
+        yield return new WaitForSeconds(0.5f);
+    }
+
+    // 6차 검수: 엔딩 — 노바 마지막 대사 4조각(검은 화면 위 희미한 지구 그림), 마지막 줄 어두워짐, 크레딧 진입
+    IEnumerator AuditEnding()
+    {
+        HbUiShotsCloseOverlays();
+        HbTutorial.Stop();
+        ClearNova(); HbToast.ClearAll();
+        if (HbSummary.IsVisible) HbSummary.Hide(0f);
+        if (HbChoice.IsVisible) HbChoice.Hide();
+        yield return new WaitForSeconds(0.5f);
+        hud.SetActive(false);
+        yield return Fade(0f, 1f, 0.6f);
+        StartCoroutine(NovaFarewell());
+        string last = null; int idx = 0; float guard = 0f;
+        while (guard < 60f && idx < 4)
+        {
+            guard += Time.unscaledDeltaTime;
+            if (novaCur != null && !ReferenceEquals(novaCur, last))
+            {
+                last = novaCur;
+                float need = novaCur.Length / NovaCharsPerSec + 0.4f, wt = 0f;
+                while (novaCur != null && ReferenceEquals(novaCur, last) && novaT < need && wt < 8f) { wt += Time.unscaledDeltaTime; yield return null; }
+                GameLog.Write("엔딩 검수: 조각 " + idx + " \"" + last + "\" 지구 그림 알파=" + (farewellBackdrop != null ? farewellBackdrop.color.a.ToString("0.00") : "없음"));
+                yield return Shot("E" + idx + "_farewell", 0f);
+                idx++;
+            }
+            yield return null;
+        }
+        yield return Shot("E4_farewell_last_dim", 4.0f);
+        float g2 = 0f;
+        while (farewellBackdrop != null && g2 < 30f) { g2 += Time.unscaledDeltaTime; yield return null; }
+        HideNova();
+        StartCoroutine(CreditsRoll());
+        yield return Shot("E5_credits_a", 2.5f);
+        yield return Shot("E5_credits_b", 6.0f);
+    }
+
 #if UNITY_EDITOR
     // 검수용 개발 빌드를 다른 폴더에 만든다 (Build\HOMEBOUND.exe가 실행 중이라 잠겨 있을 때).
     //   Unity.exe -batchmode -quit -projectPath . -executeMethod GameManager.AuditBuild -auditOut <폴더>\HOMEBOUND.exe
@@ -1150,5 +1306,372 @@ public partial class GameManager
         if (paused) ResumeGame();
         if (HbPause.IsVisible) HbPause.Hide();
         if (upPanelOpen) OpenUpgradePanel(false);
+    }
+}
+
+// 연출 검수: 이륙 장면 연속 프레임(먼지 방식 1 = 3D 먼지, 0 = 빛만) × 암석·얼음·용암, 노바 마지막 대사의 3D 지구, 크레딧의 3D 행성.
+// 개발 빌드를 -liftshots 로 켠다 (-uishots 없이). 찍은 그림은 -liftOut <폴더>, 없으면 Screenshots/lift.
+//   HOMEBOUND.exe -liftshots -liftOut <폴더> -screen-width 1920 -screen-height 1080 -screen-fullscreen 0
+// 이륙은 Time.captureDeltaTime(1/30초)으로 시간을 고정해 4프레임(0.13초)마다 찍는다: 컴퓨터가 느려도 같은 순간이 찍힌다
+public partial class GameManager
+{
+    static bool LiftShotsRequested() => Debug.isDebugBuild && !Application.isEditor && Array.IndexOf(Environment.GetCommandLineArgs(), "-liftshots") >= 0;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    static void LiftShotsPreBoot()
+    {
+        if (!LiftShotsRequested()) return;
+        GameState.SaveDirOverride = Path.Combine(Application.temporaryCachePath, "liftshots_save");
+        if (Directory.Exists(GameState.SaveDirOverride)) Directory.Delete(GameState.SaveDirOverride, true);
+        Directory.CreateDirectory(GameState.SaveDirOverride);
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void LiftShotsBoot()
+    {
+        if (!LiftShotsRequested() || Hb == null) return;
+        var args = Environment.GetCommandLineArgs();
+        int i = Array.IndexOf(args, "-liftOut");
+        Hb.uiShotDir = i >= 0 && i + 1 < args.Length ? args[i + 1] : Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "Screenshots", "lift"));
+        Directory.CreateDirectory(Hb.uiShotDir);
+        Application.runInBackground = true;   // 다른 창이 앞에 와도 멈추지 않게 (캡처 도중 창 포커스를 잃으면 게임이 멈춰 캡처가 끊겼다)
+        Hb.StartCoroutine(Hb.LiftShotsRun());
+    }
+
+    IEnumerator LiftShotsRun()
+    {
+        float waited = 0f;
+        while (!worldReady && waited < 120f) { waited += Time.deltaTime; yield return null; }
+        yield return new WaitForSeconds(3f);
+        GameState.Slot = 1;
+        state.ResetData();
+        var d = state.Data;
+        d.tutorialVer = 1; d.tutorialStep = TutorialDone;
+        d.keyGuideShown = true; d.hopHintShown = true;
+        d.levels[(int)Balance.Up.BaseEvolve] = 3;
+        ResetRunSession();
+        EnterPlanet(0);
+        StartGame();
+        HbGameLoaded();
+        UiShotsSettleForks();
+        yield return new WaitForSeconds(1.5f);
+        ClearNova();
+
+        // -liftmodes 10 (찍을 먼지 방식 순서), -liftplanets 013, -liftnoend (엔딩 장면 빼기), -liftonlyend (이륙 빼기)
+        var la = Environment.GetCommandLineArgs();
+        string ArgOf(string key, string def) { int ix = Array.IndexOf(la, key); return ix >= 0 && ix + 1 < la.Length ? la[ix + 1] : def; }
+        bool onlyEnd = Array.IndexOf(la, "-liftonlyend") >= 0, noEnd = Array.IndexOf(la, "-liftnoend") >= 0;
+        var planets = new System.Collections.Generic.List<int>();
+        foreach (char ch in ArgOf("-liftplanets", "013")) if (ch >= '0' && ch <= '3') planets.Add(ch - '0');
+        var modes = new System.Collections.Generic.List<int>();
+        foreach (char ch in ArgOf("-liftmodes", "10")) if (ch == '0' || ch == '1') modes.Add(ch - '0');
+        if (onlyEnd) modes.Clear();
+        StartCoroutine(LiftShotsHeartbeat());
+        int mode0 = TravelDustMode;
+        foreach (int mode in modes)
+        {
+            TravelDustMode = mode;
+            foreach (int p in planets)
+            {
+                state.AddCargo(Balance.Planets[p].ore, Balance.BaseBuildCost);
+                EnterPlanet(p);
+                state.TryBuildBase(p);
+                RefreshBase();
+                UiShotsSettleForks();
+                ClearNova(); HbToast.ClearAll(); ResetHazard();
+                yield return new WaitForSeconds(1.5f);
+                ClearNova(); HbToast.ClearAll(); ResetHazard();
+                if (parkedProbe == null) { GameLog.Write("이륙 검수: 행성 " + p + " 세워 둔 탐사선 없음"); continue; }
+                // 플레이어가 탐사선 곁(겉모습 가장자리에서 2.5m)에 서서 출발한다
+                Bounds pb = RendererBounds(parkedProbe);
+                Vector3 pp = pb.center;
+                float px = pp.x + pb.extents.x + 2.5f;
+                probe.position = new Vector3(px, SurfaceY(px, pp.z) + 0.5f, pp.z);
+                UiShotsFace(pp + Vector3.up * 1.5f);
+                yield return new WaitForSeconds(0.6f);
+                HbVisitedReset();   // 처음 가는 행성 길이(TravelLiftFirst)로
+                int dest = p == 0 ? 1 : p == 1 ? 3 : 0;
+                Time.captureDeltaTime = 1f / 30f;
+                StartCoroutine(TravelTo(dest));
+                for (int f = 0; f <= 48; f++)
+                {
+                    yield return new WaitForEndOfFrame();
+                    if (f % 4 == 0)
+                    {
+                        ScreenCapture.CaptureScreenshot(Path.Combine(uiShotDir, "L" + mode + "_P" + p + "_f" + f.ToString("00") + ".png"));
+                        GameLog.Write("이륙 검수: 방식 " + mode + " 행성 " + p + " 프레임 " + f);
+                    }
+                    yield return null;
+                }
+                Time.captureDeltaTime = 0f;
+                float wt = 0f;
+                while (traveling && wt < 30f) { wt += Time.deltaTime; yield return null; }
+                yield return new WaitForSeconds(1.0f);
+            }
+        }
+        TravelDustMode = mode0;
+        if (noEnd) { Application.Quit(); yield break; }
+
+        // 노바 마지막 대사 뒤 3D 지구 (중간에 끊어 정리 경로도 본다)
+        HbUiShotsCloseOverlays();
+        HbTutorial.Stop();
+        ClearNova(); HbToast.ClearAll();
+        if (HbSummary.IsVisible) HbSummary.Hide(0f);
+        if (HbChoice.IsVisible) HbChoice.Hide();
+        yield return new WaitForSeconds(0.5f);
+        hud.SetActive(false);
+        EnsureTravelUI();   // 검은 화면(fadeImage)은 첫 비행 때 만들어진다: 비행 없이 바로 온 경우에도 있게
+        yield return Fade(0f, 1f, 0.6f);
+        var fw = StartCoroutine(NovaFarewell());
+        yield return new WaitForSecondsRealtime(4f);
+        yield return Shot("F0_farewell_earth_4s", 0f);
+        GameLog.Write("엔딩 검수: 검은 화면 알파=" + (fadeImage != null ? fadeImage.color.a.ToString("0.00") + " 보임=" + fadeImage.isActiveAndEnabled : "없음")
+            + " 지구 그림=" + (farewellBackdrop != null ? "알파 " + farewellBackdrop.color.a.ToString("0.00") + " 텍스처 " + (farewellBackdrop.texture != null) + " 보임 " + farewellBackdrop.isActiveAndEnabled + " 크기 " + farewellBackdrop.rectTransform.rect.size : "없음")
+            + " 지구 모델=" + (creditEarthTask == null ? "안 읽음" : creditEarthTask.IsCompleted ? (creditEarthTask.Result != null ? "있음" : "실패") : "읽는 중"));
+        yield return new WaitForSecondsRealtime(5f);
+        yield return Shot("F1_farewell_earth_9s", 0f);
+        StopCoroutine(fw);
+        ClearFarewellBackdrop();
+        HideNova();
+        yield return null; yield return null;
+        GameLog.Write("엔딩 검수: 대사 끊은 뒤 남은 3D 행성 " + CountCreditOrbRoots());
+
+        // 크레딧: 1.5초마다 (장이 바뀌며 겹치는 순간에 같은 행성이 둘로 보이지 않는지)
+        StartCoroutine(CreditsRoll());
+        for (int k = 0; k < 18; k++) yield return Shot("C" + k.ToString("00") + "_credits_" + (k * 1.5f + 1.5f).ToString("00.0") + "s", 1.5f);
+        float cw = 0f;
+        while (GameObject.Find("CreditsCanvas") != null && cw < 40f) { cw += Time.unscaledDeltaTime; yield return null; }
+        yield return null; yield return null;
+        GameLog.Write("엔딩 검수: 크레딧 끝난 뒤 남은 3D 행성 " + CountCreditOrbRoots());
+        ReleaseCreditEarth();
+        yield return new WaitForSeconds(0.5f);
+        Application.Quit();
+    }
+
+    // 멈춤 진단: 5초마다 살아 있다고 적는다 (게임 전체가 멈췄는지, 캡처 순서만 멈췄는지 가른다)
+    IEnumerator LiftShotsHeartbeat()
+    {
+        while (true)
+        {
+            yield return new WaitForSecondsRealtime(5f);
+            GameLog.Write("이륙 검수 살아 있음: 행성 " + planetIndex + " traveling=" + traveling + " 시간 " + Time.realtimeSinceStartup.ToString("0"));
+        }
+    }
+
+    static int CountCreditOrbRoots()
+    {
+        int n = 0;
+        foreach (var c in FindObjectsByType<Camera>(FindObjectsInactive.Include)) if (c != null && c.name == "CreditOrbCam") n++;
+        return n;
+    }
+}
+
+// 환경 검수: 행성 4곳(착륙 시야·지평선 4방향·스캔한 광물 빛 기둥·기지), 미지의 행성, 지구 도착, 타이틀 배경.
+// 안개·조명 값을 바꾼 뒤 전후를 비교하려고 쓴다. 개발 빌드를 -envshots 로 켠다 (-uishots 없이).
+//   HOMEBOUND.exe -envshots -envOut <폴더> -screen-width 1920 -screen-height 1080 -screen-fullscreen 0
+public partial class GameManager
+{
+    static bool EnvShotsRequested() => Debug.isDebugBuild && !Application.isEditor && Array.IndexOf(Environment.GetCommandLineArgs(), "-envshots") >= 0;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    static void EnvShotsPreBoot()
+    {
+        if (!EnvShotsRequested()) return;
+        GameState.SaveDirOverride = Path.Combine(Application.temporaryCachePath, "envshots_save");
+        if (Directory.Exists(GameState.SaveDirOverride)) Directory.Delete(GameState.SaveDirOverride, true);
+        Directory.CreateDirectory(GameState.SaveDirOverride);
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void EnvShotsBoot()
+    {
+        if (!EnvShotsRequested() || Hb == null) return;
+        var args = Environment.GetCommandLineArgs();
+        int i = Array.IndexOf(args, "-envOut");
+        Hb.uiShotDir = i >= 0 && i + 1 < args.Length ? args[i + 1] : Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "Screenshots", "env"));
+        Directory.CreateDirectory(Hb.uiShotDir);
+        Hb.StartCoroutine(Hb.EnvShotsRun());
+    }
+
+    IEnumerator EnvShotsRun()
+    {
+        float waited = 0f;
+        while (!worldReady && waited < 120f) { waited += Time.deltaTime; yield return null; }
+        yield return new WaitForSeconds(3f);
+        yield return Shot("T0_title", 0.5f);
+
+        GameState.Slot = 1;
+        state.ResetData();
+        var d = state.Data;
+        d.tutorialVer = 1; d.tutorialStep = TutorialDone;
+        d.keyGuideShown = true; d.hopHintShown = true;
+        d.levels[(int)Balance.Up.BaseEvolve] = 3;
+        ResetRunSession();
+        EnterPlanet(0);
+        StartGame();
+        HbGameLoaded();
+        UiShotsSettleForks();
+        yield return new WaitForSeconds(1.5f);
+
+        for (int p = 0; p < Balance.Planets.Length; p++)
+        {
+            state.AddCargo(Balance.Planets[p].ore, Balance.BaseBuildCost);
+            EnterPlanet(p);
+            state.TryBuildBase(p);
+            RefreshBase();
+            UiShotsSettleForks();
+            ClearNova(); HbToast.ClearAll(); ResetHazard();
+            yield return new WaitForSeconds(1.5f);
+            ClearNova(); HbToast.ClearAll(); ResetHazard();
+            GameLog.Write("환경 검수 행성 " + p + ": fog=" + RenderSettings.fog + " " + RenderSettings.fogMode + " 농도=" + RenderSettings.fogDensity.ToString("0.0000")
+                + " 색=" + RenderSettings.fogColor + " 해=" + (sun != null ? sun.intensity.ToString("0.00") : "-"));
+
+            // 1) 기지 쪽 수평 시야 (검수 P*_ground_level과 같은 자리)
+            probe.position = new Vector3(30f, SurfaceY(30f, 25f) + 0.5f, 25f);
+            yaw = 200f; pitch = 3f;
+            yield return Shot("V" + p + "_a_base_level", 0.8f);
+            // 2) 지평선·하늘 4방향 (조금 올려다본다)
+            probe.position = new Vector3(40f, SurfaceY(40f, 10f) + 0.5f, 10f);
+            for (int k = 0; k < 4; k++) { yaw = k * 90f; pitch = -6f; yield return Shot("V" + p + "_b_horizon_y" + (k * 90).ToString("000"), 0.5f); }
+            // 3) 스캔한 광물: 반경 90m 안 광물을 모두 드러내고 먼 쪽을 본다 (빛 기둥이 안개에 묻히지 않는지)
+            int shown = 0;
+            foreach (var dep in deposits)
+            {
+                if (dep.t == null || dep.scanned) continue;
+                if (Dist(dep.pos, probe.position) > 90f) continue;
+                dep.scanned = true; state.MarkScanned(dep.index); ShowDeposit(dep, true); dep.revealT = -1f; shown++;
+            }
+            GameLog.Write("환경 검수 행성 " + p + ": 드러낸 광물 " + shown);
+            yaw = 270f; pitch = 4f;
+            yield return Shot("V" + p + "_c_ore_beams_w", 1.0f);
+            yaw = 90f;
+            yield return Shot("V" + p + "_c_ore_beams_e", 0.5f);
+            // 4) 기지를 가까이서 (모델 밝기·그림자)
+            probe.position = new Vector3(14f, SurfaceY(14f, 9f) + 0.5f, 9f);
+            UiShotsFace(new Vector3(BaseOrigin.x, SurfaceY(BaseOrigin.x, BaseOrigin.z) + 3f, BaseOrigin.z));
+            yield return Shot("V" + p + "_d_base_close", 0.6f);
+        }
+
+        // 지구 도착 (귀환 비행 끝 지구 앞). 비행이 끝나면 첫 행성으로 돌아온다
+        {
+            ClearNova(); HbToast.ClearAll(); ResetHazard();
+            var earthTask = LoadGlbTemplate("Models/planet_earth.glb", 40f);
+            yield return new WaitUntil(() => earthTask.IsCompleted);
+            var earth = earthTask.IsFaulted ? null : earthTask.Result;
+            FixEarthMaterials(earth);
+            StartCoroutine(TravelTo(0, "지구로 귀환", earth, EarthArriveHold, "환경 검수: 지구 도착"));
+            yield return null;
+            float tw = 0f; int n = 0;
+            while (traveling && tw < 60f && n < 12)
+            {
+                yield return new WaitForSeconds(2.5f);
+                tw += 2.5f;
+                if (traveling) yield return Shot("W" + (n++).ToString("00") + "_earth_" + ((int)tw) + "s", 0f);
+            }
+            float tw2 = 0f;
+            while (traveling && tw2 < 40f) { tw2 += Time.deltaTime; yield return null; }
+            if (earth != null) Destroy(earth);
+            yield return new WaitForSeconds(1.5f);
+        }
+
+        // 미지의 행성
+        StartCoroutine(UnknownPlanetStage());
+        waited = 0f;
+        while (unknownWreck == null && waited < 60f) { waited += Time.deltaTime; yield return null; }
+        yield return new WaitForSeconds(7f);
+        GameLog.Write("환경 검수 미지의 행성: fog=" + RenderSettings.fog + " " + RenderSettings.fogMode + " " + RenderSettings.fogStartDistance + "~" + RenderSettings.fogEndDistance + " 색=" + RenderSettings.fogColor);
+        yield return Shot("U0_firstperson", 0f);
+        float y0 = yaw;
+        for (int k = 1; k < 4; k++) { yaw = y0 + k * 90f; pitch = -4f; yield return Shot("U" + k + "_yaw" + (k * 90), 0.4f); }
+        GameLog.Write("환경 검수 끝 (미지의 행성 무대는 그대로 두고 끈다)");
+        yield return new WaitForSeconds(0.5f);
+        Application.Quit();
+    }
+}
+
+// ---------- 용암 분출 연속 프레임 (개발 빌드 전용, 재해 담당이 덧붙임) ----------
+//   HOMEBOUND.exe -lavashots -screen-width 1600 -screen-height 900 -screen-fullscreen 0
+//   → <실행 파일 폴더>\..\Screenshots\lava\L*.png. -uishots 없이 따로 켠다 (UiShotsBoot는 건드리지 않는다)
+public partial class GameManager
+{
+    static bool LavaShotsRequested()
+        => Debug.isDebugBuild && !Application.isEditor && Array.IndexOf(Environment.GetCommandLineArgs(), "-lavashots") >= 0;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    static void LavaShotsPreBoot()
+    {
+        if (!LavaShotsRequested()) return;
+        GameState.SaveDirOverride = Path.Combine(Application.temporaryCachePath, "lavashots_save");   // 실제 세이브를 건드리지 않는다
+        if (Directory.Exists(GameState.SaveDirOverride)) Directory.Delete(GameState.SaveDirOverride, true);
+        Directory.CreateDirectory(GameState.SaveDirOverride);
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void LavaShotsBoot()
+    {
+        if (!LavaShotsRequested()) return;
+        var gm = FindAnyObjectByType<GameManager>();
+        if (gm == null) return;
+        gm.uiShotDir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "Screenshots", "lava"));
+        Directory.CreateDirectory(gm.uiShotDir);
+        gm.StartCoroutine(gm.LavaShotsRun());
+    }
+
+    IEnumerator LavaShotsRun()
+    {
+        float waited = 0f;
+        while (!worldReady && waited < 120f) { waited += Time.deltaTime; yield return null; }
+        yield return new WaitForSeconds(2f);
+        GameState.Slot = 1;
+        state.ResetData();
+        var d = state.Data;
+        d.tutorialVer = 1; d.tutorialStep = 6;
+        d.keyGuideShown = true; d.hopHintShown = true;
+        for (int k = 0; k < d.hazardSeen.Length; k++) d.hazardSeen[k] = true;
+        ResetRunSession();
+        EnterPlanet(3);
+        StartGame();
+        HbGameLoaded();
+        yield return new WaitForSeconds(3f);
+        ClearNova();
+        HbToast.ClearAll();
+        hazardPhase = HazardPhase.Idle; hazardWait = 9999f;
+        probe.position = new Vector3(40f, SurfaceY(40f, 10f) + 0.5f, 10f);
+        yaw = 180f; pitch = 8f;
+        yield return new WaitForSeconds(1f);
+
+        // 두 번: 정면 낮은 시선 / 조금 내려다보는 시선. 원 3개 (6·9·12m 앞), 경고 2.5초 → 분출 → 식음
+        for (int pass = 0; pass < 2; pass++)
+        {
+            pitch = pass == 0 ? 6f : 22f;
+            yield return null;
+            Vector3 fwd = cam.transform.forward; fwd.y = 0f; fwd.Normalize();
+            Vector3 side = Vector3.Cross(Vector3.up, fwd);
+            hazardPhase = HazardPhase.Active; hazardT = 30f; hazardSpawnT = 9999f;
+            Time.captureFramerate = 30;
+            for (int i = 0; i < 3; i++)
+            {
+                Vector3 at = probe.position + fwd * (6f + 3f * i) + side * (i - 1) * 3.5f;
+                at.y = SurfaceY(at.x, at.z);
+                SpawnStrike(at, 1);
+            }
+            float[] marks = { 0.5f, 1.4f, 2.2f, 2.6f, 2.75f, 3.0f, 3.4f, 4.0f, 5.0f, 6.5f };
+            float t = 0f;
+            foreach (var m in marks)
+            {
+                while (t < m) { hazardSpawnT = 9999f; t += 1f / 30f; yield return null; }
+                yield return new WaitForEndOfFrame();
+                string name = "L" + pass + "_t" + Mathf.RoundToInt(m * 100f).ToString("000");
+                ScreenCapture.CaptureScreenshot(Path.Combine(uiShotDir, name + ".png"));
+                GameLog.Write("화면 캡처: " + name);
+            }
+            Time.captureFramerate = 0;
+            ResetHazard();
+            hazardWait = 9999f;
+            yield return new WaitForSeconds(2f);
+        }
+        GameLog.Write("용암 분출 프레임 끝");
+        yield return new WaitForSeconds(1f);
+        Application.Quit();
     }
 }

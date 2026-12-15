@@ -2,7 +2,7 @@ using UnityEngine;
 
 // 귀환 표시: 탐사기지에서 멀리 떨어지면, 캐릭터 앞 땅 위에 기지 방향을 가리키는 화살표 1개를 평면 판으로 그린다.
 // 화살표는 Flow로 만든 금빛 화살표 이미지(Art/VFX/fx_arrow_v3.png)를 땅에 눕힌 사각형에 붙인 것이다.
-// 색이 은은하게 맥동한다. 화물칸이 가득 차면 거리와 상관없이 진하게, 더 크고 빠르게 맥동해 '돌아갈 때'를 알린다.
+// 색이 은은하게 맥동한다. 화물칸이 가득 차면 거리와 상관없이 주황빛으로 조금 작게, 빠르게 맥동해 '돌아갈 때'를 알린다.
 // 기지에서 멀수록 진해지고(ReturnMarkerShowDist ~ ReturnMarkerFullDist), 가까우면 완전히 사라진다.
 public partial class GameManager
 {
@@ -56,9 +56,10 @@ public partial class GameManager
 
         float t = Time.time;
         // 기존 맥동 (0.5 ~ 1.0)
-        float pulse = cargoFullArrow ? 0.85f + 0.15f * Mathf.Sin(t * 7f) : 0.75f + 0.25f * Mathf.Sin(t * 3f);
-        // 가득 참: 화살표를 1.35배로 키우고 따뜻한 주황빛을 섞는다 (평소는 원래 크기·흰색 곱하기 = 그림의 금색 그대로)
-        float big = cargoFullArrow ? 1.35f + 0.08f * Mathf.Sin(t * 7f) : 1f;
+        float pulse = cargoFullArrow ? 0.7f + 0.15f * Mathf.Sin(t * 7f) : 0.75f + 0.25f * Mathf.Sin(t * 3f);
+        // 가득 참: 따뜻한 주황빛을 섞고 빠르게 맥동한다. 크기는 평소보다 조금 작게 (예전 1.35배는 발밑 시야를 거의 다 가렸다).
+        // 눈에 띄는 것은 색·맥동과 HUD의 화물 패널·알림이 맡는다
+        float big = cargoFullArrow ? 0.8f + 0.04f * Mathf.Sin(t * 7f) : 1f;
         Color tint = cargoFullArrow ? new Color(1f, 0.78f, 0.45f) : Color.white;
         for (int i = 0; i < ReturnArrowCount; i++)
         {
