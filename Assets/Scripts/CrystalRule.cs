@@ -43,8 +43,7 @@ public partial class GameManager
     void CrystalRuleLanded(int p)
     {
         if (p < 0 || p >= Balance.Planets.Length || Balance.Planets[p].ore != Balance.CrystalOre || state.Data.expedition < Balance.CrystalHideFromRun) return;
-        if (UseNewUi) HbUiKit.HbToast.Show("행성 규칙", "이곳의 광물은 스캔한 뒤 " + (int)CrystalVisibleSeconds + "초만 보입니다", HbUiKit.HbToastKind.Warn);
-        else ShowFeedback("이곳의 광물은 스캔한 뒤 " + (int)CrystalVisibleSeconds + "초만 보입니다");
+        HbUiKit.HbToast.Show("행성 규칙", "이곳의 광물은 스캔한 뒤 " + (int)CrystalVisibleSeconds + "초만 보입니다", HbUiKit.HbToastKind.Warn);
     }
 
     // 갈림길 '집중 스캔': 2배 오래 보인다

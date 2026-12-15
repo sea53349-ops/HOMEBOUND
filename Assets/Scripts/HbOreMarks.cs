@@ -8,7 +8,7 @@ using HbUiKit;
 //  - 그림 파일은 쓰지 않는다. 표식 네 개를 한 장(128x128)에 코드로 그리고, 재질 하나·메시 하나로 한 번에 그린다.
 //    매장지마다 오브젝트를 만들지 않으므로 매장지가 수백 개여도 드러난 것 가운데 가까운 것만(HbMarkMax) 네모 한 장씩 든다.
 //  - 흰 바탕 + 어두운 테두리라 밝은 얼음 땅에서도 어두운 용암 땅에서도 읽힌다. 멀수록 조금 키워 멀리서도 모양이 보인다.
-//  - UseNewUi가 false거나 설정이 꺼져 있으면 아무것도 만들지 않는다.
+//  - 설정이 꺼져 있으면 아무것도 만들지 않는다.
 public partial class GameManager
 {
     // ---------- 조정 값 ----------
@@ -37,7 +37,7 @@ public partial class GameManager
     // 탐사 중 매 프레임, 카메라 위치가 정해진 뒤(UpdateCamera 다음)에 부른다
     void HbOreMarksUpdate()
     {
-        if (!UseNewUi || !(HbSettings.OreShapes || hbMarkForce) || cam == null) { HbOreMarksClear(); return; }
+        if (!(HbSettings.OreShapes || hbMarkForce) || cam == null) { HbOreMarksClear(); return; }
         if (!HbOreMarksEnsure()) return;
 
         hbMarkVerts.Clear(); hbMarkUvs.Clear(); hbMarkCols.Clear(); hbMarkTris.Clear();

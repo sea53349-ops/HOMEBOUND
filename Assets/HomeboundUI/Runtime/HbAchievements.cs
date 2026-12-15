@@ -119,8 +119,8 @@ namespace HbUiKit
             PlayerPrefs.SetInt(Pref + id, value);
             if (value < it.target) return false;
             PlayerPrefs.Save();
-            HbToast.Show(ToastCaption, it.name + " · " + it.body, HbToastKind.Reward);
-            HbTheme.Sfx(HbSfx.Milestone);
+            // 방금 다른 알림이 떴으면(같은 사건의 알림 등) 1.5초 뒤에 띄운다: 한 프레임에 알림 둘이 겹쳐 읽히지 않게
+            HbToast.ShowAfterQuiet(ToastCaption, it.name + " · " + it.body, HbToastKind.Reward, 1.5f, () => HbTheme.Sfx(HbSfx.Milestone));
             if (Unlocked != null)
             {
                 try { Unlocked(id); }

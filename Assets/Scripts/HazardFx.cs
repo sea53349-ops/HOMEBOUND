@@ -765,7 +765,7 @@ public partial class GameManager
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             // 게임 HUD보다 먼저(아래에) 그린다. 새 UI의 HUD 캔버스는 -10(HbTheme.HudSortingOrder)이라,
             // -5에 두면 서리가 HUD 위에 덮여 목표·숫자가 흐려진다
-            canvas.sortingOrder = UseNewUi ? HbUiKit.HbTheme.HudSortingOrder - 5 : -5;
+            canvas.sortingOrder = HbUiKit.HbTheme.HudSortingOrder - 5;
             var imgGo = new GameObject("Frost", typeof(RectTransform), typeof(RawImage));
             imgGo.transform.SetParent(blizzardFrostGo.transform, false);
             var rt = (RectTransform)imgGo.transform;
@@ -895,7 +895,7 @@ public partial class GameManager
             return;
         }
         if (hazardIntroCardShownAt < 0f) { hazardIntroCardShownAt = Time.time; hazardIntroCardFrom = probe != null ? probe.position : Vector3.zero; }
-        if (UseNewUi && hbNotice != null)
+        if (hbNotice != null)
         {
             var p = hbNotice.rt.anchoredPosition;
             if (!Mathf.Approximately(p.y, HazardIntroCardY)) hbNotice.rt.anchoredPosition = new Vector2(p.x, HazardIntroCardY);

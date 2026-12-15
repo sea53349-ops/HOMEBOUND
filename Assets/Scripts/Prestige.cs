@@ -67,14 +67,15 @@ public partial class GameManager
         lastStarGain = state.Data.runEndGain;
         GameLog.Write("미뤄 둔 회차 끝 화면 이어서: 단계 " + state.Data.runEndStep);
         ShowExpeditionScreen(ExpMode.Resume);
-        if (state.Data.runEndStep == 1) ShowRunEnd();
-        else if (state.Data.runEndStep == 2) OfferRunReward();
+        var at = GameState.RunEndResumeOf(state.Data);
+        if (at == GameState.RunEndResume.Summary) ShowRunEnd();
+        else if (at == GameState.RunEndResume.Reward) OfferRunReward();
     }
 
     // 탐사 중에 연구 창만 연다 (기지에서. 호출 위치는 강화 창·기지 메뉴 담당이 정한다). 열었으면 true
     public bool OpenResearchPanel()
     {
-        if (expeditionOpen || inTitle || paused || traveling || endingFlight || forkOpen || rewardOpen || KitModalUp) return false;
+        if (expeditionOpen || inTitle || paused || traveling || endingFlight || forkOpen || KitModalUp) return false;
         ShowExpeditionScreen(ExpMode.Browse);
         GameLog.Write("연구 창 열기 (탐사 중)");
         return true;
@@ -102,69 +103,12 @@ public partial class GameManager
     void EnsureExpeditionUI()
     {
         if (expeditionPanel != null) return;
-        if (UseNewUi) { EnsureExpeditionUIKit(); return; }   // 새 UI: 강화 창과 같은 홀로그램 화면 (아래). 예전 UI 코드는 그대로 둔다
-        var canvas = uiCanvas.transform;
-        expeditionPanel = MakeScreen(canvas, new Color(0.01f, 0.02f, 0.05f, 0.92f));
-        // 연구 다섯 줄 + 기록 보관함 버튼이 들어가게 예전(700)보다 높다
-        var box = MakeBox(expeditionPanel.transform, new Vector2(780, 860));
-        box.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, 80);   // 아래쪽 노바 대화창과 겹치지 않게
-        expTitle = MakeLabel(box, "", 40, 60);
-        expInfo = MakeLabel(box, "", 20, 92);   // 설명이 세 줄로 넘어가도 잘리지 않게
-        expInfo.supportRichText = true;
-        FitText(expInfo, 14);
-        for (int k = 0; k < Balance.Perks.Length; k++)
-        {
-            int idx = k;
-            var b = MakeButton(box, out var lab, 62, 19, TextAnchor.MiddleLeft);
-            lab.supportRichText = true;
-            var cb = b.colors;
-            cb.selectedColor = new Color(1f, 0.8f, 0.4f, 1f);
-            cb.highlightedColor = new Color(0.85f, 0.92f, 1f, 1f);
-            b.colors = cb;
-            var nav = b.navigation;
-            nav.mode = Navigation.Mode.Vertical;
-            b.navigation = nav;
-            b.onClick.AddListener(() => TryBuyPerk(idx));
-            perkBtns.Add(b);
-            perkLabels.Add(lab);
-        }
-        MakeMenuButton(box, "하모니 호 기록 보관함", ShowHarmonyArchive, out _);   // 찾은 기록 조각을 다시 읽는다 (HarmonyLogs.cs)
-        departBtn = MakeMenuButton(box, "다음 탐사 출발", DepartNextExpedition, out departLabel);
-        MakeLabel(box, "<color=#9aa8b8>↑↓로 고르고 Enter로 연구 · 연구는 다음 탐사에도 남습니다</color>", 15, 24).supportRichText = true;
-        expeditionPanel.transform.SetAsLastSibling();
-        expeditionPanel.SetActive(false);
+        EnsureExpeditionUIKit();   // 강화 창과 같은 홀로그램 화면 (아래). 예전 창 코드는 2026-12-15에 뺐다 (Backup_Code/옛UI_2026-12-15)
     }
 
     void RefreshExpeditionUI()
     {
-        var d = state.Data;
-        if (perkCost != null) { RefreshExpeditionUIKit(); return; }
-        if (expMode == ExpMode.Browse)
-        {
-            expTitle.text = "<b>연구</b>";
-            expInfo.text = "항성 데이터 보유 <color=#9fe8ff>" + Balance.Format(d.starData) + "</color>"
-                         + "\n<size=16><color=#c8d4e0>연구는 바로 효과가 있고 다음 탐사에도 남습니다</color></size>";
-        }
-        else
-        {
-            expTitle.text = "<b>지구 도착 · 탐사 완료</b>";
-            expInfo.text = "항성 데이터 <color=#ffd76a>+" + Balance.Format(lastStarGain) + "</color>   보유 <color=#9fe8ff>" + Balance.Format(d.starData) + "</color>"
-                         // 설명과 회차 수치를 각각 한 줄로 나눈다 (한 줄로 이으면 끝의 "×10)"만 다음 줄로 떨어졌다)
-                         + ("\n<size=16><color=#c8d4e0>" + (d.finalSeen && d.runEndRun == Balance.FinalExpedition
-                                  ? "무한 모드가 열렸습니다. 강화·화물·기지를 그대로 가지고 계속 탐사합니다"   // 마지막 엔딩 뒤 첫 이어하기
-                                  : "지구에 에너지가 더 필요합니다. 강화·화물·기지는 그대로 이어집니다") + "</color></size>"
-                              + "\n<size=15><color=#9fb4c8>" + (expMode == ExpMode.Depart ? "다음 탐사" : "이번 탐사") + "   ·   강화 비용 <color=#ffd76a>×" + Balance.Format(state.CostExpScale) + "</color>   ·   목표 광물 <color=#ffd76a>×" + Balance.Format(state.ExpScale) + "</color></color></size>");
-        }
-        for (int k = 0; k < Balance.Perks.Length; k++)
-        {
-            var p = Balance.Perks[k];
-            int lv = d.perks[k];
-            bool maxed = Balance.PerkMaxed(k, lv);
-            bool can = state.CanBuyPerk(k);
-            // 곱 연구는 (1 + 레벨당 효과)^레벨, 덧셈 연구(긴 정박)는 레벨당 × 레벨 (Balance.PerkLine)
-            perkLabels[k].text = "<b>" + p.name + "</b>  Lv " + lv + "   <size=15><color=#c8d4e0>" + Balance.PerkLine(k, lv) + "</color></size>"
-                               + "\n<size=16>" + (maxed ? "<color=#9aa8b8>최대 레벨" : (can ? "<color=#9fe8ff>" : "<color=#ff7a6a>") + "항성 데이터 " + Balance.Format(Balance.PerkCost(k, lv))) + "</color></size>";
-        }
+        if (perkCost != null) RefreshExpeditionUIKit();
     }
 
     // ---------- 새 UI 연구 창 (강화 창과 같은 홀로그램 패널·카드, 글자 24px 이상) ----------
@@ -384,8 +328,7 @@ public partial class GameManager
         landedPlanet = planetIndex;
         int n = RevealNearest(probe.position, state.LandingReveal);
         if (n <= 0) return;
-        if (UseNewUi) HbToast.Show("정밀 착륙", "내려오며 가까운 매장지 " + n + "곳을 찾았습니다", HbToastKind.Info);
-        else ShowFeedback("정밀 착륙: 매장지 " + n + "곳 발견");
+        HbToast.Show("정밀 착륙", "내려오며 가까운 매장지 " + n + "곳을 찾았습니다", HbToastKind.Info);
         GameLog.Write("정밀 착륙: " + n + "곳");
     }
 
@@ -395,7 +338,7 @@ public partial class GameManager
         if (!expeditionOpen) return;
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
-        if (expMode == ExpMode.Browse && (Input.GetKeyDown(KeyCode.Escape) || (UseNewUi && Time.frameCount != hbResearchOpenFrame && KeyDown(KeyResearch, KeyCode.Q)))) { CloseExpeditionScreen(); return; }
+        if (expMode == ExpMode.Browse && (Input.GetKeyDown(KeyCode.Escape) || (Time.frameCount != hbResearchOpenFrame && KeyDown(KeyResearch, KeyCode.Q)))) { CloseExpeditionScreen(); return; }
         EnsureSelected(departBtn);
     }
 

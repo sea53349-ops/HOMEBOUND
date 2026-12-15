@@ -88,18 +88,7 @@ public partial class GameManager
     {
         if (Time.frameCount == uiConsumedFrame) return;   // 메뉴를 Enter로 닫은 그 프레임 (원치 않는 구매 방지)
         if (upPanelOpen && !AtBase()) OpenUpgradePanel(false);   // 기지에서 멀어지면 강화 창을 닫고 시점을 다시 잠근다
-        // 강화 창은 마우스로 누를 수 있어야 한다. 잠금만 풀고 커서를 숨긴 채 두면(보상 선택 직후) 보이지 않는 마우스로 눌러야 했다
-        if (!UseNewUi && upPanelOpen && (Cursor.lockState != CursorLockMode.None || !Cursor.visible)) { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; }
         if (!UpgradePanelVisible()) return;
-        if (UseNewUi) { HbUpgradeInput(); return; }   // 새 UI: 키트 강화 창의 선택·구매 (입력은 여기 한 곳에서만 읽는다, HbMenus.cs)
-        int n = Balance.Upgrades.Length;
-        if (Input.GetKeyDown(KeyCode.DownArrow)) { upSel = (upSel + 1) % n; Sfx.Play("ui_move", 0.6f); }
-        if (Input.GetKeyDown(KeyCode.UpArrow)) { upSel = (upSel - 1 + n) % n; Sfx.Play("ui_move", 0.6f); }
-        // 마우스 휠: 아래로 굴리면 다음 칸, 위로 굴리면 이전 칸 (빠르게 굴려도 한 번에 한 칸씩)
-        float wheel = Input.mouseScrollDelta.y;
-        if (wheel < -0.01f) { upSel = (upSel + 1) % n; Sfx.Play("ui_move", 0.6f); }
-        else if (wheel > 0.01f) { upSel = (upSel - 1 + n) % n; Sfx.Play("ui_move", 0.6f); }
-        // Enter: 선택한 강화 구매 (스페이스바는 점프)
-        if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) BuyUpgrade(upSel);
+        HbUpgradeInput();   // 키트 강화 창의 선택·구매 (입력은 여기 한 곳에서만 읽는다, HbMenus.cs)
     }
 }

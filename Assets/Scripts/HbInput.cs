@@ -5,7 +5,7 @@ using HbUiKit;
 
 // 새 UI 4단계: 조작 키 바꾸기(HbKeys).
 //  - 게임이 키를 읽는 곳은 아래의 KeyDown / KeyHeld / MoveKeys 를 거친다.
-//    UseNewUi가 false면 예전 키(고정)를 예전 방식 그대로 읽고, HbKeys 는 건드리지 않는다.
+//    legacy 인자는 예전 UI의 고정 키였다 (예전 UI 분기는 2026-12-15에 지웠다. 화면 문구의 기본 키 이름으로만 쓴다).
 //  - 바꿀 수 있는 조작: 이동 4방향, 점프, 채굴, 스캔, 광역 채굴, 상호작용(F), 기지 건설, 인벤토리.
 //    원본은 F 하나가 상황에 따라 제출·강화 창 / 행성 이동 목록 / 드론을 맡으므로 '상호작용' 하나로 등록한다.
 //  - 고정: 방향키(←→ 시점, ↑↓ 강화 고르기), Enter, Esc, 숫자 1~5, T(튜토리얼 건너뛰기).
@@ -18,28 +18,19 @@ public partial class GameManager
     // ---------- 키 읽기 ----------
 
     // 이번 프레임에 눌렸는가. legacy = 예전 UI에서 쓰는 고정 키
-    static bool KeyDown(string id, KeyCode legacy) => UseNewUi ? HbKeys.Down(id) : Input.GetKeyDown(legacy);
+    static bool KeyDown(string id, KeyCode legacy) => HbKeys.Down(id);
 
-    static bool KeyHeld(string id, KeyCode legacy) => UseNewUi ? HbKeys.Held(id) : Input.GetKey(legacy);
+    static bool KeyHeld(string id, KeyCode legacy) => HbKeys.Held(id);
 
     // 이동 입력: x 좌우, y 앞뒤
-    static Vector2 MoveKeys()
-    {
-        if (UseNewUi) return HbKeys.MoveAxis();
-        Vector2 input = Vector2.zero;
-        if (Input.GetKey(KeyCode.W)) input.y += 1;
-        if (Input.GetKey(KeyCode.S)) input.y -= 1;
-        if (Input.GetKey(KeyCode.A)) input.x -= 1;
-        if (Input.GetKey(KeyCode.D)) input.x += 1;
-        return input;
-    }
+    static Vector2 MoveKeys() => HbKeys.MoveAxis();
 
     bool hbMineWait;   // 메뉴를 닫은 마우스 버튼을 뗄 때까지 채굴 입력을 받지 않는다 (새 UI에서만 켜진다)
 
     // 채굴 키를 누르고 있는가 (기본은 좌클릭)
     bool HbMineKeyHeld()
     {
-        bool held = UseNewUi ? HbKeys.Held(KeyMine) : Input.GetMouseButton(0);
+        bool held = HbKeys.Held(KeyMine);
         if (hbMineWait)
         {
             if (!held) hbMineWait = false;
@@ -50,7 +41,7 @@ public partial class GameManager
 
     // ---------- 키 목록 ----------
 
-    // HbMenusInit이 부른다 (UseNewUi일 때만). HbKeys.Load() 전에 원본 조작에 맞는 목록을 등록한다
+    // HbMenusInit이 부른다. HbKeys.Load() 전에 원본 조작에 맞는 목록을 등록한다
     void HbKeysInit()
     {
         HbKeys.SyncPauseTable = false;   // 조작법 표는 아래 HbControlsTable이 원본 조작에 맞춰 만든다
@@ -104,30 +95,33 @@ public partial class GameManager
     string HbLoadingTip(int i)
     {
         i = Mathf.Clamp(i, 0, LoadingTips.Length - 1);
-        if (!UseNewUi || !hbKeysReady) return LoadingTips[i];
+        if (!hbKeysReady) return LoadingTips[i];
         switch (i)
         {
-            // 크리스탈 행성(2회차부터)은 찾은 광물이 잠깐만 보이고(CrystalRule.cs), 다시 자란 매장지는 스캔해야 다시 보인다(Prestige.cs)
-            case 0: return KeyLabel(KeyScan, "E") + " 스캔으로 숨은 광물을 찾아요. 찾은 광물은 계속 보이지만, 크리스탈 행성에선 잠깐만 보여요. 다시 자란 매장지는 다시 스캔해요.";
-            case 1: return "'광역 채굴'을 강화하면 " + KeyWith(KeyArea, "R", "로", "로") + " 주변 광물을 한꺼번에 캘 수 있어요.";
+            // 번호는 TitleScreen.cs LoadingTips와 같다. 크리스탈 규칙·다시 자란 매장지(4·5번)는 키 이름이 없어 원문 그대로 쓴다
+            case 0: return KeyLabel(KeyScan, "E") + " 스캔으로 숨은 광물을 찾아요. 한 번 찾은 광물은 계속 보여요.";
+            case 1: return "'광역 채굴'을 사 두면 " + KeyWith(KeyArea, "R", "로", "로") + " 주변 광물을 한꺼번에 캘 수 있어요.";
             case 2: return "화물칸이 차면 기지로 돌아가 " + KeyWith(KeyInteract, "F", "로", "로") + " 제출해요. 드론이 있으면 밖에서도 돼요.";
             case 3: return "강화 창은 방향키나 마우스 휠로 고르고, Enter로 강화해요.";
             default: return LoadingTips[i];
         }
     }
 
-    // 노바 대사 표(Story.cs NovaLines). 키 이름이 든 대사(10번: 드론)는 바꾼 키로 적는다
+    // 노바 대사 표(Story.cs NovaLines). 키 이름이 든 대사(10번: 드론)는 바꾼 키로 적는다.
+    // 9번(화물칸 처음 가득)은 드론이 있을 때만 드론도 말한다 (없는데 "드론을 부르든지"라고 하지 않게)
     string HbNovaLine(int i)
     {
-        if (UseNewUi && i == 10)
-            return "드론 준비 완료. 기지 밖에서 " + KeyWith(KeyInteract, "F", "를", "를") + " 누르면 화물을 대신 날라 줘요. 저보다 성실해요.";
+        if (i == 9 && state.HasDrone)
+            return "화물칸이 가득 찼어요. 기지에 내리든지 " + KeyWith(KeyInteract, "F", "로", "로") + " 드론을 불러요.";
+        if (i == 10)
+            return "드론 준비 완료, 기지 밖에서 " + KeyWith(KeyInteract, "F", "를", "를") + " 누르면 화물을 대신 날라 줘요. 저보다 성실해요.";
         return NovaLines[i];
     }
 
     // ---------- 화면에 적는 키 이름 ----------
 
     // 키 이름. 예전 UI에서는 고정 키 이름 그대로
-    internal static string KeyLabel(string id, string legacy) => UseNewUi ? HbKeys.Name(id) : legacy;
+    internal static string KeyLabel(string id, string legacy) => HbKeys.Name(id);
 
     // 키 이름 + 조사. 기본 키면 예전 문구 그대로("F로"), 바꾼 키면 "Q 키로"처럼 적어 조사가 어긋나지 않게 한다
     static string KeyWith(string id, string legacy, string particle, string particleAfterKi)
@@ -146,7 +140,6 @@ public partial class GameManager
     // 이동 키 네 개의 이름. 기본이면 "WASD"
     static string MoveKeysLabel()
     {
-        if (!UseNewUi) return "WASD";
         KeyCode f = HbKeys.Get(HbKeys.Forward), l = HbKeys.Get(HbKeys.Left), b = HbKeys.Get(HbKeys.Back), r = HbKeys.Get(HbKeys.Right);
         if (f == KeyCode.W && l == KeyCode.A && b == KeyCode.S && r == KeyCode.D) return "WASD";
         return HbKeys.KeyName(f) + " " + HbKeys.KeyName(l) + " " + HbKeys.KeyName(b) + " " + HbKeys.KeyName(r);
@@ -174,7 +167,7 @@ public partial class GameManager
             new HbKeyHint(KeyLabel(KeyInv, "I"), "인벤토리"),
             new HbKeyHint("↑↓ · Enter", "강화 고르기 · 구매"),
             new HbKeyHint(KeyLabel(KeyResearch, "Q"), "강화 창에서 연구 창"),
-            new HbKeyHint("T", UseNewUi ? "튜토리얼 건너뛰기 (길게)" : "튜토리얼 건너뛰기"),
+            new HbKeyHint("T", "튜토리얼 건너뛰기 (길게)"),
             new HbKeyHint("Esc", "일시정지"),
         };
     }
@@ -207,13 +200,12 @@ public partial class GameManager
     {
         // 새 UI의 강화 창은 마우스로 누르지 않는다 (↑↓·휠로 고르고 Enter)
         // 새 UI에서는 이 커서 옆 안내를 띄우지 않는다 (키트의 아래 가운데 행동 안내가 대신한다, Tutorial.cs UpdateInteractPrompt)
-        return UseNewUi ? "<b>제출 · 강화 창 열기</b>\n<size=24><color=" + TcDim + ">화물을 창고에 넣고 Enter로 강화</color></size>" : BasePromptText;
+        return "<b>제출 · 강화 창 열기</b>\n<size=24><color=" + TcDim + ">화물을 창고에 넣고 Enter로 강화</color></size>";
     }
 
     // 튜토리얼 카드 글 (예전 UI: TutorialTexts 그대로)
     string HbTutorialText(int step)
     {
-        if (!UseNewUi) return TutorialTexts[step];
         switch (step)
         {
             case 0:
@@ -233,17 +225,16 @@ public partial class GameManager
     // 까닭은 Tutorial.cs TutorialNova 위 설명과 같고, 키 안내 부분은 원본과 같다
     string HbTutorialNova(int step)
     {
-        if (!UseNewUi) return TutorialNova[step];
         switch (step)
         {
             case 0:
                 string move = MoveKeysLabel();
-                return "먼저 몸부터 풀어 볼까요? " + move + (move == "WASD" ? "로" : " 키로") + " 걸어 보세요. 방향은 당신이 정하는 거예요.";
-            case 1: return "지도는 대충이에요. 정확한 자리는 스캔해야 보여요. " + KeyWith(KeyScan, "E", "를", "를") + " 누르면 펄스가 퍼지면서 매장지가 드러나요.";
-            case 2: return "지도대로 있네요. 누가 보냈든 우리 은인이에요. 광물 가까이 가서 " + KeyWith(KeyMine, "좌클릭", "을", "를") + " 누르고 있으면 캐요. 캔 건 화물칸에 쌓여요.";
+                return "몸부터 풀어 봐요, " + move + (move == "WASD" ? "로" : " 키로") + " 걸어 보세요. 방향은 당신이 정하는 거예요.";
+            case 1: return "지도는 대충이라 정확한 자리는 스캔해야 보여요. " + KeyWith(KeyScan, "E", "를", "를") + " 누르면 펄스가 퍼지면서 매장지가 드러나요.";
+            case 2: return "지도대로 있네요. 누가 보냈든 우리 은인이에요." + NovaNext + "광물 가까이 가서 " + KeyWith(KeyMine, "좌클릭", "을", "를") + " 누르고 있으면 캐요. 캔 건 화물칸에 쌓여요.";
             case 3: return "화물칸에 광석 다섯 개가 모이면 행성 중앙, 착륙 지점에서 " + KeyWith(KeyBuild, "B", "", "") + ". 거기에 기지를 세워요.";
             case 4: return "기지 근처에서 " + KeyWith(KeyInteract, "F", "", "") + ". 화물이 창고에 들어가고 강화 창이 열려요.";
-            case 5: return "강화 창에서 위아래로 고르고 Enter를 누르면 강화돼요. 엔진부터 올려 보죠. 집까지 먼 길이니까요.";
+            case 5: return "강화 창에서 위아래로 고르고 Enter를 누르면 강화돼요. 엔진부터 올려 보죠, 집까지 먼 길이니까요.";
             default: return TutorialNova[step];
         }
     }
@@ -265,7 +256,7 @@ public partial class GameManager
     string HbUpDesc(int i, string desc)
     {
         string s = ShortDesc(desc);
-        if (!UseNewUi || string.IsNullOrEmpty(s)) return s;
+        if (string.IsNullOrEmpty(s)) return s;
         if (i == (int)Balance.Up.Signal && s.StartsWith("R: ", System.StringComparison.Ordinal))
             s = KeyLabel(KeyArea, "R") + s.Substring(1);
         else if (i == (int)Balance.Up.Drone)

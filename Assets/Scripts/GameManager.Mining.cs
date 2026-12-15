@@ -67,8 +67,7 @@ public partial class GameManager
                 Sfx.Play("scan_fire");
                 // 새 UI는 화면 가장자리 연출과 끝난 뒤의 '스캔 완료' 카드가 있어 '스캔 중...' 카드를 띄우지 않는다:
                 // 띄우면 스캔할 때마다 카드가 두 장씩 쌓여 오른쪽 위가 알림으로 뒤덮인다
-                if (UseNewUi) HbUiKit.HomeboundUiBridge.OnScanFired();   // 새 UI: 화면 가장자리가 잠깐 어두워졌다 돌아온다
-                else ShowFeedback("스캔 중...");
+                HbUiKit.HomeboundUiBridge.OnScanFired();   // 새 UI: 화면 가장자리가 잠깐 어두워졌다 돌아온다
             }
         }
         // R: 광역 채굴 버프
@@ -104,15 +103,13 @@ public partial class GameManager
             if (scanFound > foundBefore)   // 한 프레임에 여러 개를 찾아도 한 번만
             {
                 // 새 UI: 같은 발견음을 찾을수록 반음씩 올려 낸다 (원본 소리 대신, 한 프레임에 한 번인 것은 같다)
-                if (UseNewUi) HbUiKit.HomeboundUiBridge.OnScanFound(foundPos + Vector3.up * 0.5f, scanFound);
-                else Sfx.Play("scan_find", 1f);
+                HbUiKit.HomeboundUiBridge.OnScanFound(foundPos + Vector3.up * 0.5f, scanFound);
             }
             if (scanT >= PingDuration)
             {
                 scanActive = false;
                 // 새 UI: 새로 찾은 수와 이미 보이던 수를 나눠 알린다 (광물이 보이는데 "근처에 자원이 없습니다"가 뜨던 문제)
-                if (UseNewUi) HbUiKit.HomeboundUiBridge.OnScanSummary(scanFound, HbScanAlreadyVisible());
-                else ShowFeedback(scanFound > 0 ? "스캔 완료: 자원 " + scanFound + "개 발견" : "스캔 완료: 근처에 자원이 없습니다");
+                HbUiKit.HomeboundUiBridge.OnScanSummary(scanFound, HbScanAlreadyVisible());
                 HbUiKit.HbAchievements.Report(AchOneScan, scanFound);   // 도전 과제 '눈 감고도' (최고 기록)
                 TryFindHarmonyLog(scanFound);   // 2·3회차: 행성마다 하모니 호 기록 조각 하나 (HarmonyLogs.cs)
             }
@@ -419,13 +416,7 @@ public partial class GameManager
                 if (!HbShakeOff) camPunch = Mathf.Min(1f, 0.55f + 0.12f * Mathf.Max(0, toolShown));
                 if (toolDef.drill) Sfx.Play("drill_hit", 1f, 0.06f);
                 else Sfx.Play(Random.value < 0.5f ? "rock_impact" : "rock_impact_b", Mathf.Min(1f, 0.75f + 0.08f * toolShown), 0.07f);
-                if (UseNewUi) HbMineHit(target);   // 새 UI: 광물 찌그러짐 + 약한 흔들림 + 칠수록 올라가는 타격음 (HbStaging.cs). 아래 두 줄을 대신한다
-                else
-                {
-                    shakeT = 0.16f;
-                    // 묵직하게 부서지는 소리와 짧게 깨지는 소리를 번갈아 써서 같은 소리 반복을 줄인다 (피치 흔들림도 크게)
-                    Sfx.Play(Random.value < 0.5f ? "pick_hit" : "pick_hit_b", 1f, 0.08f);
-                }
+                HbMineHit(target);   // 새 UI: 광물 찌그러짐 + 약한 흔들림 + 칠수록 올라가는 타격음 (HbStaging.cs)
             }
             else Sfx.Play("pick_miss", 0.7f);
         }

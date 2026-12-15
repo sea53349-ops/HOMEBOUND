@@ -19,8 +19,11 @@ foreach ($d in @("Runtime","Template")) {
 }
 if (-not $src) { Remove-Item $stub -Force -ErrorAction SilentlyContinue; "exit=1 (no sources found under $root)"; exit 1 }
 "[runtime]"
-& $dotnet $csc /nologo /target:library /nostdlib+ /define:ENABLE_LEGACY_INPUT_MANAGER /out:"$outRt" @refArgs $src $stub
+$rtOut=@(& $dotnet $csc /nologo /target:library /nostdlib+ /define:ENABLE_LEGACY_INPUT_MANAGER /out:"$outRt" @refArgs $src $stub)
 $rtCode=$LASTEXITCODE
+$rtOut
+# 경고 수 (CS0162 도달할 수 없는 코드 등). 0이 목표다
+"[runtime] warnings=" + @($rtOut|?{$_ -match ': warning CS'}).Count
 $edCode=0
 # 에디터 스크립트: asmdef가 없으므로 Assets 아래 모든 Editor 폴더가 Assembly-CSharp-Editor 하나로 묶인다
 $edSrc=@()
@@ -36,8 +39,10 @@ if ($edSrc.Count -gt 0) {
     $edRefs=$refs + @(Get-ChildItem "$u\Managed\UnityEngine" -Filter "UnityEditor.*Module.dll"|%{$_.FullName}) + @("$lib\UnityEditor.UI.dll", $outRt)
     $edRefArgs=$edRefs|?{Test-Path $_}|%{"/reference:`"$_`""}
     "[editor]"
-    & $dotnet $csc /nologo /target:library /nostdlib+ /define:ENABLE_LEGACY_INPUT_MANAGER /define:UNITY_EDITOR /out:"$outEd" @edRefArgs $edSrc
+    $edOut=@(& $dotnet $csc /nologo /target:library /nostdlib+ /define:ENABLE_LEGACY_INPUT_MANAGER /define:UNITY_EDITOR /out:"$outEd" @edRefArgs $edSrc)
     $edCode=$LASTEXITCODE
+    $edOut
+    "[editor] warnings=" + @($edOut|?{$_ -match ': warning CS'}).Count
   }
 }
 Remove-Item $stub,$outRt,$outEd -Force -ErrorAction SilentlyContinue

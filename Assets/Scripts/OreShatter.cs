@@ -301,6 +301,14 @@ public partial class GameManager
         if (shatterFlash != null) shatterFlash.enabled = false;
         shatterFlashT = -1f;
     }
+
+    // 컴포넌트가 꺼지면 코루틴이 끊긴다. shatterFlashT가 0 이상으로 남으면 다음 섬광이 코루틴을 다시 시작하지 않아
+    // 빛이 켜진 채 남는다: 끌 때 섬광 상태를 비운다 (GameManager에 OnDisable은 여기 하나)
+    void OnDisable()
+    {
+        shatterFlashT = -1f;
+        if (shatterFlash != null) shatterFlash.enabled = false;
+    }
 }
 
 // 파편 파티클이 만든 대체 재질을 오브젝트와 함께 해제한다

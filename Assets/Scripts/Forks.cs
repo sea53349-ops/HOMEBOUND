@@ -15,6 +15,7 @@ using UnityEngine;
 // 효과 수치는 Balance.Fork*, 효과를 곱하는 곳은 GameState (CargoCapAt, DepositAt, MineTime, ScanRadius, Submit, DrillAt, DroneDeliver, AddCargo),
 //   재생 채굴은 Prestige.ScheduleRegrow, 메아리 스캔은 아래 ForkScanEcho.
 // 카드 글: 제목 / 요약 한 줄(해요체) / 효과 1~2줄(숫자, 명사형) / 대가·조건 1줄(있으면). 숫자는 Balance 상수와 지금 수치를 그대로 끼워 넣는다.
+// 꼬리표(HbChoiceCard 세 번째 인자, 제목 위 금색 작은 글자)는 '한 줄 효과 키워드'다 ("스캔 대기 -50%"). 제목과 다른 별명을 붙이지 않는다
 // 강화를 사면 바로 뜬다. 고르지 않고 끄면 이어하기 뒤에 같은 규칙으로 다시 뜬다. 다른 키트 화면(오프라인 보상·회차 끝)이 떠 있으면 닫힌 뒤에 뜬다.
 public partial class GameManager
 {
@@ -60,17 +61,17 @@ public partial class GameManager
                     new HbChoiceCard("큰 화물칸",
                         ForkBody("한 번 나가서 더 오래 캐요.",
                             "· 화물 한도 " + ForkPct(Balance.ForkCargoMul) + "\n  지금 " + Balance.Format(cap) + " → " + Balance.Format(System.Math.Round(cap * Balance.ForkCargoMul))),
-                        "많이 싣기"),
+                        "화물 한도 " + ForkPct(Balance.ForkCargoMul)),
                     new HbChoiceCard("궤도 수송",
                         ForkBody("기지에 안 들르고 떠나도 손해가 없어요.",
                             "· 떠날 때 실은 화물에도 정제 적용\n  지금 정제 " + ForkMul(refine),
                             "조건 · 정제 장치를 올릴수록 커짐"),
-                        "떠나며 보관"),
+                        "떠날 때도 정제"),
                     new HbChoiceCard("자동 전송",
                         ForkBody("화물칸이 차도 돌아가지 않고 계속 캐요.",
                             "· 가득 차면 실은 광물 " + Mathf.RoundToInt((float)(Balance.ForkAutoSendShare * 100)) + "%를 창고로 바로 전송",
                             "대가 · 전송된 몫은 정제 없음"),
-                        "멈추지 않기") };
+                        "가득 차면 " + Mathf.RoundToInt((float)(Balance.ForkAutoSendShare * 100)) + "% 자동 전송") };
             }
             case Balance.ForkDig:
             {
@@ -80,15 +81,15 @@ public partial class GameManager
                     new HbChoiceCard("깊은 채굴",
                         ForkBody("같은 매장지에서 더 많이 캐요.",
                             "· 매장지 한 곳 채굴량 " + ForkPct(Balance.ForkDepositMul) + "\n  지금 " + Balance.Format(dep) + " → " + Balance.Format(System.Math.Round(dep * Balance.ForkDepositMul))),
-                        "많이 캐기"),
+                        "채굴량 " + ForkPct(Balance.ForkDepositMul)),
                     new HbChoiceCard("빠른 채굴",
                         ForkBody("빨리 캐고 다음 매장지로 넘어가요.",
                             "· 채굴 시간 " + ForkPct(Balance.ForkFastMineMul) + "\n  지금 " + ForkSec(mt) + " → " + ForkSec(Mathf.Max(0.03f, mt * Balance.ForkFastMineMul))),
-                        "빨리 캐기"),
+                        "채굴 시간 " + ForkPct(Balance.ForkFastMineMul)),
                     new HbChoiceCard("재생 채굴",
                         ForkBody("캔 자리가 빨리 다시 자라 가까운 곳만 돌며 캐요.",
                             "· 캔 매장지가 다시 자라는 시간\n  " + ForkSec(Balance.DepositRegrowSeconds) + " → " + ForkSec(Balance.DepositRegrowSeconds * Balance.ForkRegrowMul)),
-                        "한자리 돌기") };
+                        "다시 자라는 시간 " + ForkPct(Balance.ForkRegrowMul)) };
             }
             case Balance.ForkHazard:
                 return new[]
@@ -98,17 +99,17 @@ public partial class GameManager
                             "· 붉은 원 경고 " + Balance.ForkDodgeWarnMul.ToString("0.#") + "배 길게, 눈보라 감속 절반\n"
                                 + "· 원 바로 바깥에서 피하면 화물 " + ForkPct(1 + Balance.ForkDodgeGain) + " (재해 한 번에 " + Balance.ForkDodgeMaxPerHazard + "번까지)",
                             "조건 · 원 안에서 맞으면 평소대로 잃음"),
-                        "피하며 벌기"),
+                        "경고 " + Balance.ForkDodgeWarnMul.ToString("0.#") + "배 · 피하면 화물 " + ForkPct(1 + Balance.ForkDodgeGain)),
                     new HbChoiceCard("방호막 전개",
                         ForkBody("재해에 맞아도 크게 잃지 않아요.",
                             "· 잃는 화물 " + ForkPct(Balance.ForkShieldLossMul) + " (유성우 " + Mathf.RoundToInt((float)(Balance.MeteorCargoLoss * 100)) + "% → " + Mathf.RoundToInt((float)(Balance.MeteorCargoLoss * Balance.ForkShieldLossMul * 100)) + "%)\n"
                                 + "· 기지·탐사선 안전 구역 " + Balance.ForkShieldSafeMul.ToString("0.#") + "배"),
-                        "버티기"),
+                        "잃는 화물 " + ForkPct(Balance.ForkShieldLossMul)),
                     new HbChoiceCard("폭풍 채굴",
                         ForkBody("재해가 오면 오히려 밖으로 나가 캐요.",
                             "· 재해 중 매장지 채굴량 " + ForkPct(Balance.ForkStormYieldMul),
                             "대가 · 재해로 잃는 화물 " + ForkPct(Balance.ForkStormLossMul)),
-                        "폭풍 속으로"),
+                        "재해 중 채굴량 " + ForkPct(Balance.ForkStormYieldMul)),
                 };
             case Balance.ForkScan:
             {
@@ -121,17 +122,17 @@ public partial class GameManager
                         ForkBody("스캔을 두 배 자주 써요.",
                             "· 스캔 대기시간 " + ForkPct(Balance.ForkFocusCooldownMul) + "\n  지금 " + ForkSec(cd) + " → " + ForkSec(cd * Balance.ForkFocusCooldownMul) + crystal,
                             "대가 · 스캔 범위 " + ForkPct(Balance.ForkFocusRadiusMul)),
-                        "자주 스캔"),
+                        "스캔 대기 " + ForkPct(Balance.ForkFocusCooldownMul)),
                     new HbChoiceCard("넓은 스캔",
                         ForkBody("한 번 스캔으로 넓게 찾아 둬요.",
                             "· 스캔 범위 " + ForkPct(Balance.ForkWideRadiusMul) + "\n  지금 " + r.ToString("0") + "m → " + (r * Balance.ForkWideRadiusMul).ToString("0") + "m",
                             "대기시간은 그대로"),
-                        "넓게 스캔"),
+                        "스캔 범위 " + ForkPct(Balance.ForkWideRadiusMul)),
                     new HbChoiceCard("메아리 스캔",
                         ForkBody("스캔할 때마다 먼 광맥도 짚어 줘요.",
                             "· 범위 밖에서 가장 가까운 매장지 " + Balance.ForkEchoCount + "곳 추가 표시",
                             "범위·대기시간은 그대로"),
-                        "멀리 짚기") };
+                        "먼 매장지 " + Balance.ForkEchoCount + "곳 더 표시") };
             }
             default:
             {
@@ -142,17 +143,17 @@ public partial class GameManager
                         ForkBody("기지에서 " + KeyWith(KeyInteract, "F", "로", "로") + " 직접 내리면 더 많이 들어가요.",
                             "· 직접 제출 " + ForkPct(Balance.ForkSubmitMul) + "\n  정제 " + ForkMul(refine) + " → " + ForkMul(refine * Balance.ForkSubmitMul),
                             "조건 · 드론·시추에는 안 붙음"),
-                        "직접 제출"),
+                        "직접 제출 " + ForkPct(Balance.ForkSubmitMul)),
                     new HbChoiceCard("무인 기지",
                         ForkBody("멀리 있어도 기지가 더 벌어요.",
                             "· 시추 설비 생산량 " + ForkPct(Balance.ForkAutoMul) + "\n· 드론 운반량 " + ForkPct(Balance.ForkAutoMul),
                             "조건 · 시추·드론이 있어야 효과"),
-                        "자동 생산"),
+                        "시추·드론 " + ForkPct(Balance.ForkAutoMul)),
                     new HbChoiceCard("만선 정제",
                         ForkBody("화물칸을 꽉 채워 돌아오면 크게 벌어요.",
                             "· " + Mathf.RoundToInt((float)(Balance.ForkFullShare * 100)) + "% 이상 찬 채로 직접 제출 " + ForkPct(Balance.ForkFullSubmitMul),
                             "대가 · 덜 찼으면 정제만 받음"),
-                        "가득 싣고"),
+                        "가득 차면 제출 " + ForkMul(Balance.ForkFullSubmitMul)),
                 };
             }
         }
@@ -205,7 +206,7 @@ public partial class GameManager
         if (KitModalUp || runEndResuming) { forkHoldUntil = Time.unscaledTime + 0.6f; return; }
         if (Time.unscaledTime < forkHoldUntil) return;
         // 비행 중·일시정지 중에는 띄우지 않는다 (도착한 뒤에 나온다)
-        if (forkOpen || rewardOpen || expeditionOpen || traveling || paused || state.Data.rewardPending > 0) return;
+        if (forkOpen || expeditionOpen || traveling || paused || state.Data.rewardPending > 0) return;
         int k = state.ForkDue;
         if (k < 0) return;
         forkOpen = true;
@@ -225,10 +226,9 @@ public partial class GameManager
                 Sfx.Play("upgrade");
                 ShowFeedback("갈림길: " + cards[pick].title + " — 이번 탐사 동안 유지돼요");
                 GameLog.Write("갈림길 선택: " + ForkTitles[k] + " → " + cards[pick].title);
-                NovaSayNow(ForkNovaLines.TryGetValue(cards[pick].title, out var line) ? line : "기록해 둘게요. 이번 탐사는 이 방식으로 가요.", 3.5f);
-                bool keepCursor = !UseNewUi && upPanelOpen && AtBase();
-                Cursor.lockState = keepCursor ? CursorLockMode.None : CursorLockMode.Locked;
-                Cursor.visible = keepCursor;
+                NovaSayFirst(ForkNovaLines.TryGetValue(cards[pick].title, out var line) ? line : "기록해 둘게요. 이번 탐사는 이 방식으로 가요.", 3.5f);   // 줄을 비우지 않는다 (강화 직후 '다음 행성' 대사가 지워지지 않게)
+                Cursor.lockState = CursorLockMode.Locked;
+                Cursor.visible = false;
             });
     }
 
@@ -239,8 +239,7 @@ public partial class GameManager
         if (n == autoSendShown) return;
         autoSendShown = n;
         string amount = Balance.Format(state.AutoSentLast);
-        if (UseNewUi) HbToast.Show("자동 전송", "+" + amount + " 광물을 기지 창고로 보냈습니다 (정제 없음)", HbToastKind.Info);
-        else ShowFeedback("자동 전송: +" + amount + " → 기지 창고 (정제 없음)");
+        HbToast.Show("자동 전송", "+" + amount + " 광물을 기지 창고로 보냈습니다 (정제 없음)", HbToastKind.Info);
         Sfx.Play("collect");
         HbAchievements.Add(AchFullCargo);   // 가득 찬 순간이 자동 전송으로 바로 비워져도 '만선'은 센다
     }
@@ -251,8 +250,7 @@ public partial class GameManager
         if (!state.ForkIs(Balance.ForkScan, 3) || probe == null) return 0;
         int n = RevealNearest(scanOrigin, Balance.ForkEchoCount);
         if (n == 0) return 0;
-        if (UseNewUi) HbToast.Show("메아리 스캔", "먼 광맥 " + n + "곳을 더 찾았습니다. 빛 기둥을 따라가 보세요", HbToastKind.Info);
-        else ShowFeedback("메아리 스캔: 먼 광맥 " + n + "곳 표시");
+        HbToast.Show("메아리 스캔", "먼 광맥 " + n + "곳을 더 찾았습니다. 빛 기둥을 따라가 보세요", HbToastKind.Info);
         GameLog.Write("메아리 스캔: " + n + "곳");
         return n;
     }

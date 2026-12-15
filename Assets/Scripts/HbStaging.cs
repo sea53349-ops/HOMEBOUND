@@ -4,7 +4,7 @@ using HbUiKit;
 // 새 UI 2단계(연출 연결)와 5단계(튜토리얼 카드·오프닝 충돌).
 //  - 게임에서 일이 일어난 자리(채굴·스캔·제출·강화·건설·도착)가 여기의 Hb... 함수를 한 줄씩 부르고,
 //    여기서 다리(HomeboundUiBridge)의 On... 함수로 넘긴다. 수치·세이브는 건드리지 않는다 (보여 주기만 한다).
-//  - UseNewUi가 false면 이 파일의 함수는 모두 아무 일도 하지 않는다 (예전 연출 그대로).
+//  - 예전 UI 분기는 2026-12-15에 지웠다 (원문: Backup_Code/옛UI_2026-12-15/).
 //  - 시간을 멈추는 연출(HbScreenFx.HitStop)은 쓰지 않는다: 원본은 Time.timeScale 을 쓰지 않고 Time.deltaTime 으로
 //    채굴·재해·시추·이동·페이드를 모두 돌린다. 타격마다 시간을 늦추면 그만큼 게임 진행이 느려진다.
 public partial class GameManager
@@ -87,12 +87,11 @@ public partial class GameManager
     static Color HbOreColor(int ore) => OreGlow[Mathf.Clamp(ore, 0, OreGlow.Length - 1)];
 
     // 찌그러지는 0.12초 동안은 MineStep이 광물 크기를 덮어쓰지 않는다 (끝나면 다시 진행도에 맞춘다)
-    bool HbSquashing(Deposit t) => UseNewUi && t == hbSquashDep && Time.unscaledTime < hbSquashUntil;
+    bool HbSquashing(Deposit t) => t == hbSquashDep && Time.unscaledTime < hbSquashUntil;
 
     // 광물을 다 캐서 화물에 담은 뒤 (Harvest). true면 원본의 "+N (화물)" 알림 카드를 띄우지 않는다
     bool HbHarvested(Deposit d, double amount)
     {
-        if (!UseNewUi) return false;
         bool direct = d == hbDirectTarget;
         if (direct)
         {
@@ -106,7 +105,7 @@ public partial class GameManager
     // 화물칸이 가득 차서 캐지 못할 때 (채굴 키를 누르고 있는 동안 매 프레임 온다: 다리가 간격을 둔다)
     void HbCargoBlocked()
     {
-        if (UseNewUi) HomeboundUiBridge.OnMineBlockedByCargo();
+        HomeboundUiBridge.OnMineBlockedByCargo();
     }
 
     // ---------- 스캔 ----------
@@ -127,7 +126,6 @@ public partial class GameManager
 
     void HbSubmitBegin()
     {
-        if (!UseNewUi) return;
         var wh = state.Data.warehouse;
         if (hbWhBefore == null || hbWhBefore.Length != wh.Length) hbWhBefore = new double[wh.Length];
         System.Array.Copy(wh, hbWhBefore, wh.Length);
@@ -137,7 +135,7 @@ public partial class GameManager
     // fromPlayer: 기지에서 직접 제출(true) / 드론이 내려놓음(false)
     void HbSubmitEnd(bool fromPlayer)
     {
-        if (!UseNewUi || hbWhBefore == null) return;
+        if (hbWhBefore == null) return;
         var wh = state.Data.warehouse;
         var gains = new double[wh.Length];
         for (int k = 0; k < wh.Length && k < hbWhBefore.Length; k++) gains[k] = System.Math.Max(0, wh[k] - hbWhBefore[k]);
@@ -159,7 +157,7 @@ public partial class GameManager
 
     void HbBuyBegin(int idx)
     {
-        if (!UseNewUi || idx < 0 || idx >= Balance.Upgrades.Length) return;
+        if (idx < 0 || idx >= Balance.Upgrades.Length) return;
         hbBuyCost = state.Cost(idx);
         hbBuyOre = state.CostOre(idx);
         hbBuyUpperOre = state.NeedsUpper(idx) ? state.UpperOre(idx) : -1;
@@ -169,7 +167,6 @@ public partial class GameManager
 
     void HbBought(int idx)
     {
-        if (!UseNewUi) return;
         HomeboundUiBridge.OnSpent(hbBuyOre, hbBuyCost);
         if (hbBuyUpperOre >= 0) HomeboundUiBridge.OnSpent(hbBuyUpperOre, Balance.UpperAmount);
         // 산 강화의 새 레벨이 기지 위로 튀어 오른다 (숫자가 오르는 손맛)
@@ -185,7 +182,6 @@ public partial class GameManager
     // 기지·탐사선 모델이 다음 단계로 바뀌는 순간 (UpdateBase). 원본의 축포·섬광·고리 위에 얹는다
     void HbEvolveSwapped()
     {
-        if (!UseNewUi) return;
         HomeboundUiBridge.OnModelUpgraded(HbBaseFxPos());
         if (hbUnlockNote == null) return;
         ShowFeedback("새 항로: " + hbUnlockNote + "으로 가는 길이 열렸습니다");
@@ -241,13 +237,13 @@ public partial class GameManager
     float hbLookYaw0, hbLookPitch0, hbLookYaw1, hbLookPitch1;
     float hbLookDeadline;  // 실제 시간으로 이때가 지나면 무조건 끝낸다 (도중에 일시정지·이동으로 멈춰 있었던 경우)
 
-    bool HbLookBusy => UseNewUi && hbLookT >= 0f;
+    bool HbLookBusy => hbLookT >= 0f;
 
     void HbLookCancel() { hbLookT = -1f; }
 
     void HbBaseBuilt()
     {
-        if (!UseNewUi || probe == null) return;
+        if (probe == null) return;
         Vector3 at = HbBaseFxPos();
         HomeboundUiBridge.OnBaseBuilt(at);
         HbLookAt(at);
@@ -257,7 +253,7 @@ public partial class GameManager
     // 기지 건설과 튜토리얼 끝에 세워 둔 탐사선을 돌아볼 때 함께 쓴다 (Tutorial.cs UpdateTutHomeGoal)
     void HbLookAt(Vector3 at)
     {
-        if (!UseNewUi || probe == null) return;
+        if (probe == null) return;
         Vector3 to = at - (probe.position + Vector3.up * EyeHeight);
         if (to.sqrMagnitude < 0.01f) return;
         float yawTo = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg;
@@ -275,7 +271,7 @@ public partial class GameManager
     bool HbLookTick(float dt)
     {
         if (hbLookT < 0f) return false;
-        if (!UseNewUi || Time.unscaledTime > hbLookDeadline) { hbLookT = -1f; return false; }
+        if (Time.unscaledTime > hbLookDeadline) { hbLookT = -1f; return false; }
         hbLookT += dt;
         float k = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(hbLookT / Mathf.Max(0.01f, HbBuildLookTurn)));
         yaw = Mathf.Repeat(Mathf.LerpAngle(hbLookYaw0, hbLookYaw1, k), 360f);
@@ -290,7 +286,7 @@ public partial class GameManager
     // 가까이서 캘 때는 개수를 줄여 돌려준다. 예전 UI에서는 아무것도 바꾸지 않는다.
     int HbDebrisAim(ParticleSystem ps, Vector3 at, int count)
     {
-        if (!UseNewUi || ps == null || cam == null) return count;
+        if (ps == null || cam == null) return count;
         Vector3 away = at - cam.transform.position;
         away.y = 0f;
         float dist = away.magnitude;
@@ -310,7 +306,6 @@ public partial class GameManager
     // 충돌한 프레임에 한 번: 흰 번쩍임과 센 흔들림. 암전은 원본의 페이드(fadeImage) 하나로만 한다
     void HbOpeningImpact()
     {
-        if (!UseNewUi) return;
         hbOpeningImpact = true;
         HbScreenFx.Flash(Color.white, HbOpenFlashTime, HbOpenFlashPeak);
         HbScreenFx.Shake(HbOpenShake, HbOpenShakeTime);
@@ -325,7 +320,7 @@ public partial class GameManager
     // 오프닝이 끝나 행성 화면이 열리기 직전: 충돌까지 봤다면 화면이 밝아질 즈음 약한 여진
     void HbOpeningWake()
     {
-        if (!UseNewUi || !hbOpeningImpact) return;
+        if (!hbOpeningImpact) return;
         hbOpeningImpact = false;
         HbTween.Delay(0.35f, () => HbScreenFx.Shake(HbOpenWakeShake, 0.8f));
     }
@@ -353,7 +348,6 @@ public partial class GameManager
     // 탐사 화면에서 매 프레임. step = 세이브의 tutorialStep (TutorialDone이면 끝)
     void HbTutCardSync(int step)
     {
-        if (!UseNewUi) return;
         if (step >= TutorialDone)
         {
             if (!HbTutorial.IsActive) return;

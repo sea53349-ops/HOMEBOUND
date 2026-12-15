@@ -106,8 +106,7 @@ public partial class GameManager
     {
         // 두 줄: 이름·남은 시간·피하는 법 / 무슨 일이 일어나는지
         hazardBg = MakePanel(H, new Vector2(0, 322), new Vector2(900, 88), new Vector2(0.5f, 0.5f));
-        if (UseNewUi) { HbHolo.Sliced(hazardBg, HbHolo.Warn()); hazardBg.pixelsPerUnitMultiplier = 1.2f; }   // 새 UI: 홀로그램 경고 틀
-        else hazardBg.color = new Color(0.35f, 0.05f, 0.03f, 0.82f);
+        HbHolo.Sliced(hazardBg, HbHolo.Warn()); hazardBg.pixelsPerUnitMultiplier = 1.2f;   // 홀로그램 경고 틀
         hazardBg.raycastTarget = false;
         hazardBg.gameObject.SetActive(false);
         hazardText = MakeText(H, 24, TextAnchor.MiddleCenter);
@@ -259,7 +258,7 @@ public partial class GameManager
                 overlapDelay = Balance.HazardOverlapStagger;
             }
             bool firstTime = !state.Data.hazardSeen[kind];
-            hazardBig = firstTime || !UseNewUi;   // 예전 UI에는 작은 줄이 없어 늘 띠를 쓴다
+            hazardBig = firstTime;
             if (hazardBig)
             {
                 // 처음 만난 재해: 노바 대사(어떻게 피하나) + 위쪽 짧은 카드(무슨 일이 일어나나). 카드가 접히면 같은 자리의 경고 띠가 이어받는다
@@ -672,8 +671,7 @@ public partial class GameManager
             if (got > 0)
             {
                 Sfx.Play("collect", 0.7f);
-                if (UseNewUi) HbUiKit.HbWorldFx.FloatText(probe.position + Vector3.up * 1.6f, "회피 +" + Balance.Format(got), new Color(0.6f, 1f, 0.85f), 30);
-                else ShowFeedback("아슬아슬하게 피했습니다: 화물 +" + Balance.Format(got));
+                HbUiKit.HbWorldFx.FloatText(probe.position + Vector3.up * 1.6f, "회피 +" + Balance.Format(got), new Color(0.6f, 1f, 0.85f), 30);
             }
         }
         if (safe || d > s.radius || hazardHitCooldown > 0f) return;
@@ -704,7 +702,6 @@ public partial class GameManager
     void HazardHitFx(bool strong)
     {
         shakeT = Mathf.Max(shakeT, strong ? 0.22f : 0.16f);   // 1인칭 카메라 흔들림 (UpdateCamera)
-        if (!UseNewUi) return;
         // (제미나이 검수: 피격 테두리·흔들림이 거의 느껴지지 않았다 → 테두리 0.65까지, 0.4초에 빠지고, 흔들림 0.25초·진폭 0.18)
         HbUiKit.HbScreenFx.Shake(strong ? 0.18f : 0.13f, 0.25f);
         HbUiKit.HbScreenFx.Vignette(strong ? 0.65f : 0.5f, 0.05f, HazardHitRed);
@@ -851,8 +848,7 @@ public partial class GameManager
                     state.AddCargo(Mathf.Clamp(b.d.ore, 0, Balance.OreName.Length - 1), add);
                     SaveSoon();
                     Sfx.Play("collect", 0.8f);
-                    if (UseNewUi) HbUiKit.HbWorldFx.FloatText(b.d.pos + Vector3.up * 2.2f, label + " +" + Balance.Format(add), b.rare ? RarePillar : FrostPillar, 30);
-                    else ShowFeedback(label + " 보너스: 화물 +" + Balance.Format(add));
+                    HbUiKit.HbWorldFx.FloatText(b.d.pos + Vector3.up * 2.2f, label + " +" + Balance.Format(add), b.rare ? RarePillar : FrostPillar, 30);
                 }
                 else ShowFeedback("화물칸이 가득 차 " + label + " 보너스를 받지 못했습니다");
                 // 도전 과제 '서리 사냥꾼': 서리 매장지가 2개 이상일 때, 눈보라가 끝나기 전에(유예 제외) 모두 캐고 보너스를 실제로 받았다

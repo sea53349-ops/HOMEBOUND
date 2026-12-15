@@ -63,7 +63,7 @@ public partial class GameManager
         state.Data.starData += gain;
         state.Save();
         GameLog.Write("도전 과제 보상: " + n + "개 → 항성 데이터 +" + gain + (onLoad ? " (이어하기 때 몰아서)" : ""));
-        if (UseNewUi) HbToast.Show("도전 과제 보상", (onLoad ? "이 기록에서 아직 받지 않은 과제 " + n + "개 · " : "") + "항성 데이터 +" + Balance.Format(gain) + " · 연구에 쓸 수 있습니다", HbToastKind.Reward);
+        HbToast.Show("도전 과제 보상", (onLoad ? "이 기록에서 아직 받지 않은 과제 " + n + "개 · " : "") + "항성 데이터 +" + Balance.Format(gain) + " · 연구에 쓸 수 있습니다", HbToastKind.Reward);
         if (expeditionOpen && expeditionPanel != null) RefreshExpeditionUI();
         return n;
     }

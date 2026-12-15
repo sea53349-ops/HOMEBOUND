@@ -17,18 +17,56 @@ public partial class GameManager
     int loadingTipIdx;
     RectTransform titleBgRt;
 
+    // 로딩 팁: 두 문장까지. 앞 네 개(0~3)는 키 이름이 들어 있어 HbInput.cs HbLoadingTip이 바꾼 키로 다시 적는다 (번호를 바꾸면 거기도 함께)
     static readonly string[] LoadingTips =
     {
-        "E 스캔으로 숨은 광물을 찾아요. 찾은 광물은 계속 보이지만, 크리스탈 행성에선 잠깐만 보여요. 다시 자란 매장지는 다시 스캔해요.",
-        "'광역 채굴'을 강화하면 R로 주변 광물을 한꺼번에 캘 수 있어요.",
+        "E 스캔으로 숨은 광물을 찾아요. 한 번 찾은 광물은 계속 보여요.",
+        "'광역 채굴'을 사 두면 R로 주변 광물을 한꺼번에 캘 수 있어요.",
         "화물칸이 차면 기지로 돌아가 F로 제출해요. 드론이 있으면 밖에서도 돼요.",
         "강화 창은 방향키나 마우스 휠로 고르고, Enter나 클릭으로 강화해요.",
+        "크리스탈 행성에선 찾은 광물이 잠깐만 보여요. 보일 때 얼른 캐요.",           // CrystalRule.cs
+        "캐낸 매장지는 시간이 지나면 다시 자라요. 다시 자란 곳은 다시 스캔해야 보여요.",   // Prestige.cs
         "화물칸·정제·채집·시추 강화는 10레벨마다 효과가 두 배로 뛰어요.",   // GameState.Milestone을 곱하는 네 가지
         "항성 데이터는 다음 탐사 전체를 강하게 해요. 많이 캘수록 많이 받아요.",
         "탐사를 거듭할수록 광물이 단단하고 커져요. 채굴 팔을 미리 올려 두세요.",
-        "기지·탐사선을 강화할 때마다 이번 탐사의 갈림길을 하나 골라요.",
+        "기지·탐사선 강화를 1·2·3번째로 할 때마다 갈림길을 골라요. 고른 길은 그 탐사 동안 유지돼요.",   // GameState.ForkStep
         "지구까지 가는 길은 멀어요. 그래도 연료는 거짓말을 안 해요.",
     };
+    // 팁마다 보여 줄 최소 회차 (LoadingTips와 같은 순서). 세이브 칸 가운데 가장 앞선 회차와 비교해, 아직 겪지 않은 규칙은 미리 말하지 않는다.
+    // 크리스탈 숨김·다시 자란 매장지·항성 데이터·단단해지는 광물은 2회차부터(Balance.CrystalHideFromRun), 광역 채굴은 3회차부터(강화 minExpedition)
+    static readonly int[] LoadingTipMinRun = { 1, 3, 1, 1, Balance.CrystalHideFromRun, 2, 1, 2, 2, 1, 1 };
+    int loadingTipRun = 1;   // 로딩 화면을 만들 때 세이브 칸에서 읽는다
+
+    // 세이브 칸 가운데 가장 앞선 회차 (세이브가 없으면 1). 로딩 화면은 칸을 고르기 전에 뜨므로 파일을 직접 읽는다
+    static int LoadingTipRunFromSaves()
+    {
+        int best = 1;
+        for (int s = 1; s <= GameState.SlotCount; s++)
+        {
+            try
+            {
+                string p = GameState.SlotPath(s);
+                if (!System.IO.File.Exists(p)) p += ".bak";
+                if (!System.IO.File.Exists(p)) continue;
+                var d = JsonUtility.FromJson<SaveData>(System.IO.File.ReadAllText(p));
+                if (d != null) best = Mathf.Max(best, d.expedition);
+            }
+            catch (System.Exception) { }   // 읽지 못한 칸은 건너뛴다 (팁만 고르는 데 쓴다)
+        }
+        return best;
+    }
+
+    // from 다음부터 지금 회차에 보여 줄 수 있는 팁 번호 (한 바퀴 돌아 없으면 0)
+    int NextLoadingTip(int from)
+    {
+        int n = LoadingTips.Length;
+        for (int k = 1; k <= n; k++)
+        {
+            int i = ((from + k) % n + n) % n;
+            if (i >= LoadingTipMinRun.Length || LoadingTipMinRun[i] <= loadingTipRun) return i;
+        }
+        return 0;
+    }
 
     // 타이틀 화면 (BuildMenus에서 부른다). 메뉴 버튼은 BuildMenus가 menuParent 아래에 만든다.
     Transform BuildTitleLayout(Transform canvas)
@@ -187,7 +225,8 @@ public partial class GameManager
         loadingTip.color = HbUiKit.HbTheme.Text;
         AddReadable(loadingTip);
         Place(loadingTip.rectTransform, new Vector2(136, 72), new Vector2(1300, 72), new Vector2(0f, 0f));
-        loadingTipIdx = Random.Range(0, LoadingTips.Length);
+        loadingTipRun = LoadingTipRunFromSaves();
+        loadingTipIdx = NextLoadingTip(Random.Range(0, LoadingTips.Length) - 1);
         loadingTip.text = LoadingTipLine(loadingTipIdx);   // 새 UI: 바꾼 키 이름으로 (HbInput.cs)
 
         // 진행 바: 화면 폭 전체의 얇은 선
@@ -240,7 +279,7 @@ public partial class GameManager
         if (loadingTipT > 3.5f)
         {
             loadingTipT = 0f;
-            loadingTipIdx = (loadingTipIdx + 1) % LoadingTips.Length;
+            loadingTipIdx = NextLoadingTip(loadingTipIdx);
             loadingTip.text = LoadingTipLine(loadingTipIdx);
         }
 

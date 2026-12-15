@@ -14,9 +14,9 @@ public partial class GameManager
 
     static readonly string[] HarmonyLogLines =
     {
-        "[하모니 호 기록 1] 대원 넷. 연료 계산이 틀렸다. 이 성계에서 보충하기로 한다.",
+        "[하모니 호 기록 1] 대원 넷, 연료 계산이 틀렸다. 이 성계에서 보충하기로 한다.",
         "[하모니 호 기록 2] 금빛 광석이 촉매가 된다. 우리가 처음 알아냈다는 데 의미를 둔다.",
-        "[하모니 호 기록 3] 보라 결정으로 코어를 채웠다. 반쯤. 지구는 아직 멀다.",
+        "[하모니 호 기록 3] 보라 결정으로 코어를 반쯤 채웠다. 지구는 아직 멀다.",
         "[하모니 호 기록 4] 엔진이 견디지 못했다. 이 엔진으로는 지구까지 못 간다.",
         "[하모니 호 기록 5] 남은 대원 둘. 누가 같은 실수를 하지 않게 지도를 그린다.",
         "[하모니 호 기록 6] 네 행성의 광맥을 모두 적었다. 청색, 금빛, 보라, 용암.",
@@ -26,7 +26,7 @@ public partial class GameManager
 
     static readonly string[] HarmonyNovaLines =
     {
-        "우리보다 먼저 온 탐사선이 있었네요. 하모니 호…? 처음 듣는 이름이에요.",
+        "우리보다 먼저 온 탐사선이 있었네요. 하모니 호… 처음 듣는 이름이에요.",
         "우리랑 똑같은 걸 캤어요. 이상하게 반갑네요.",
         "반쯤에서 멈춘 기록이에요. 그다음이 왠지 신경 쓰여요.",
         "지구까지 못 간다니… 이 사람들, 그다음엔 어디로 갔을까요?",
@@ -64,8 +64,7 @@ public partial class GameManager
         state.Save();
         int n = HarmonyLogsFound;
         GameLog.Write("하모니 호 기록 조각 " + (idx + 1) + " 발견 (" + n + "/" + HarmonyLogCount + ")");
-        if (UseNewUi) HbToast.Show("신호 수신 · 기록 조각 " + n + " / " + HarmonyLogCount, "스캔에 옛 탐사선의 기록이 함께 잡혔습니다", HbToastKind.Reward);
-        else ShowFeedback("하모니 호 기록 조각 " + n + " / " + HarmonyLogCount);
+        HbToast.Show("신호 수신 · 기록 조각 " + n + " / " + HarmonyLogCount, "스캔에 옛 탐사선의 기록이 함께 잡혔습니다", HbToastKind.Reward);
         Sfx.Play("scan_find");
         NovaEnqueueAs(HarmonyLogSpeaker, HarmonyLogLines[idx]);
         NovaEnqueue(HarmonyNovaLines[idx]);

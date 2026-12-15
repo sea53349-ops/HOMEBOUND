@@ -875,6 +875,22 @@ public class GameState
     // ---------- 프레스티지 ----------
     public double StarDataGain => Balance.StarDataFor(Data.mined);
 
+    // 세이브 이관 (형식 2 전, 정밀 착륙 칸이 '긴 정박'이던 세이브): 최대를 넘은 레벨을 최대로 내리고
+    // 넘은 레벨들의 값(지금 정밀 착륙 비용 곡선 Balance.PerkCost 기준)을 항성 데이터로 돌려준다. 돌려준 양을 돌려준다.
+    // 옛 '긴 정박' 비용 곡선은 커밋에 남아 있지 않아 지금 곡선으로 셈한다. 형식 2 이상 세이브는 건드리지 않는다
+    public static double RefundLandingOverflow(SaveData d)
+    {
+        if (d == null || d.saveVersion >= 2 || d.perks == null || Balance.PerkLanding >= d.perks.Length) return 0;
+        int max = Balance.Perks[Balance.PerkLanding].maxLevel;
+        int lv = d.perks[Balance.PerkLanding];
+        if (max <= 0 || lv <= max) return 0;
+        double refund = 0;
+        for (int l = max; l < lv; l++) refund += Balance.PerkCost(Balance.PerkLanding, l);
+        d.perks[Balance.PerkLanding] = max;
+        d.starData += refund;
+        return refund;
+    }
+
     public bool CanBuyPerk(int k) => k >= 0 && k < Data.perks.Length && !Balance.PerkMaxed(k, Data.perks[k]) && Data.starData >= Balance.PerkCost(k, Data.perks[k]);
 
     public bool BuyPerk(int k)
@@ -884,6 +900,23 @@ public class GameState
         Data.perks[k]++;
         return true;
     }
+
+    // 이어하기 때 회차 끝 화면을 어디부터 다시 띄우는가 (Idle.ResumeAfterLoad → Prestige.ResumeRunEnd). 세이브 값만 보는 순수 함수
+    //   runEndStep 1: 기록 화면부터 (기록 → 보상 → 연구) · 2: 보상 카드부터 · 3: 연구·출발 창만 · 그 밖: 없음(바로 탐사)
+    public enum RunEndResume { None = 0, Summary = 1, Reward = 2, Research = 3 }
+    public static RunEndResume RunEndResumeOf(SaveData d)
+    {
+        if (d == null) return RunEndResume.None;
+        switch (d.runEndStep)
+        {
+            case 1: return RunEndResume.Summary;
+            case 2: return RunEndResume.Reward;
+            case 3: return RunEndResume.Research;
+            default: return RunEndResume.None;
+        }
+    }
+    // 마지막 엔딩(미지의 행성 → 지구)을 막 본 뒤의 회차 끝 화면인가 (기록 화면 제목 '귀향', 연구 창의 무한 모드 안내)
+    public static bool RunEndIsFinal(SaveData d) => d != null && d.finalSeen && d.runEndRun == Balance.FinalExpedition;
 
     // 회차 보상 유물: 고르는 순간 이미 새 회차라 바로 적용한다 (RunEnd.cs). 한 회차에 하나
     public void ApplyRelic(int r)
@@ -1091,7 +1124,10 @@ public class GameState
             Data.runStartLevels[evoIdx] = Data.levels[evoIdx];
         Data.runRewards = FixLength(Data.runRewards, Balance.Perks.Length);
         Data.runEndForks = FixLength(Data.runEndForks, Balance.ForkCount);
-        for (int k = 0; k < Data.perks.Length; k++)   // 최대가 있는 연구(정밀 착륙)는 최대로 자른다 (이 칸이 '긴 정박'이던 세이브는 최대 6)
+        // 정밀 착륙 칸이 '긴 정박'(최대 6)이던 세이브(형식 2 전): 최대를 넘은 레벨만큼 항성 데이터를 돌려준다 (그다음 줄에서 최대로 자른다)
+        double landingRefund = RefundLandingOverflow(Data);
+        if (landingRefund > 0) Debug.Log("세이브 이관: 정밀 착륙 최대 초과분 항성 데이터 +" + landingRefund + " 환급");
+        for (int k = 0; k < Data.perks.Length; k++)   // 최대가 있는 연구(정밀 착륙)는 최대로 자른다
             if (Balance.Perks[k].maxLevel > 0 && Data.perks[k] > Balance.Perks[k].maxLevel) Data.perks[k] = Balance.Perks[k].maxLevel;
         if (Data.runEndStep < 0 || Data.runEndStep > 3) Data.runEndStep = 0;
         if (Data.expedition < 1) Data.expedition = 1;

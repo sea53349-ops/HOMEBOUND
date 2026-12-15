@@ -36,7 +36,7 @@ public partial class GameManager
         if (d.runEndRun > Balance.FinalExpedition && d.freeRuns > 0)
             stats.Add(new HbStat("무한 모드 기록", (d.runEndFreeBest ? "최단 기록 경신! " : "") + "최단 " + Clock(d.freeBestSeconds) + "  ·  최고 데이터 " + Balance.Format(d.freeBestGain) + "  ·  " + d.freeRuns + "번째"));
         // 제목에 회차 숫자를 쓰지 않는다. 마지막 엔딩은 미지의 행성을 거쳐 돌아왔다
-        bool final = d.finalSeen && d.runEndRun == Balance.FinalExpedition;
+        bool final = GameState.RunEndIsFinal(d);
         HbSummary.Show(final ? "귀향" : "탐사 완료", final ? "미지의 행성을 지나 지구 도착" : "지구 도착", stats.ToArray(), () =>
         {
             HbSummary.Hide();

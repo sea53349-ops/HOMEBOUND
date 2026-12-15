@@ -226,6 +226,7 @@ namespace HbUiKit
         void PushFast(GameManager g)
         {
             PushFuel(g.HbFuel01);
+            PushDrone(g);
 
             // 광물 칸 = 기지 창고 보유량
             for (int i = 0; i < 4; i++)
@@ -258,7 +259,18 @@ namespace HbUiKit
             }
         }
 
-        // ── 연료가 오르는 까닭: 원인이 된 자리에서 연료 막대로 작은 빛이 날아갑니다 ──
+        // 드론 재사용 대기 표시 (화물 패널 오른쪽 작은 아이콘, HbDroneBadge). 매 프레임: 바뀐 부분만 다시 그린다.
+        // 상태는 Drone.cs 의 Hb... 값을 읽기만 한다 (게임 규칙 코드는 키트를 부르지 않는다)
+        static string DroneKey;   // 준비 상태에 붙는 상호작용 키 글자 (키를 바꾸면 BuildKeyTexts 가 새로 적는다)
+
+        static void PushDrone(GameManager g)
+        {
+            int mode = g.HbDroneMode;
+            if (mode == 1 && DroneKey == null) DroneKey = GameManager.KeyLabel(GameManager.KeyInteract, "F");
+            HbDroneBadge.Set((HbDroneState)mode, g.HbDroneCharge01, g.HbDroneLeft, DroneKey);
+        }
+
+        // ── 연료가 오르는 까닭:원인이 된 자리에서 연료 막대로 작은 빛이 날아갑니다 ──
         // 연료 값(GameState.FuelProgress)은 광물을 캘 때(단계 목표), 강화를 살 때, 기지를 세울 때 오릅니다. 제출만으로는 오르지 않습니다.
         // 그래서 '마지막으로 일어난 일의 자리'를 기억해 두었다가, 퍼센트 숫자가 실제로 오를 때에만 그 자리에서 날립니다.
         // 1%보다 작게 오를 때는 막대만 조용히 움직이고, 날아가는 동안 더 오른 값은 닿을 때 한꺼번에 올립니다(묶음).
@@ -459,6 +471,7 @@ namespace HbUiKit
                 new HbKeyHint(HbKeys.KeyName(LegendKey), "안내 접기")
             };
             LegendFolded = new[] { new HbKeyHint(HbKeys.KeyName(LegendKey), "조작 안내") };
+            DroneKey = GameManager.KeyLabel(GameManager.KeyInteract, "F");
         }
 
         // 지금 할 수 있는 행동 하나만 크게 보여 줍니다. 조건은 원본의 판정을 그대로 씁니다.

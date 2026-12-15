@@ -18,7 +18,7 @@ public partial class GameManager
     void ResumeAfterLoad(double away)
     {
         PayPendingAchievements(true);   // 이 세이브가 아직 받지 않은 도전 과제 보상 (다른 칸·패치 전 달성분, Achievements.cs)
-        if (state.Data.runEndStep > 0) { ResumeRunEnd(away); return; }   // 오프라인 보상은 연구 창을 닫은 뒤 (Prestige.CloseExpeditionScreen)
+        if (GameState.RunEndResumeOf(state.Data) != GameState.RunEndResume.None) { ResumeRunEnd(away); return; }   // 오프라인 보상은 연구 창을 닫은 뒤 (Prestige.CloseExpeditionScreen)
         if (!OfferOfflineReward(away) && state.Data.rewardPending > 0) OpenRewardPanel();
     }
 
@@ -70,7 +70,7 @@ public partial class GameManager
     // 매 프레임: 지금 행성 기지 위에 쌓인 양을 띄우고, 기지에 오면 받는 연출을 한다
     void UpdateBasePile()
     {
-        if (!UseNewUi || planetIndex < 0 || planetIndex >= basePile.Length) return;
+        if (planetIndex < 0 || planetIndex >= basePile.Length) return;
         double pile = basePile[planetIndex];
         if (pile > 0 && AtBase())
         {

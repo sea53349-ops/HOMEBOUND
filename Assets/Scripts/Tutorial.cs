@@ -24,19 +24,19 @@ public partial class GameManager
     // 새 UI 쪽 같은 대사는 HbInput.cs HbTutorialNova 에 있다 (두 곳을 함께 고친다)
     static readonly string[] TutorialNova =
     {
-        "먼저 몸부터 풀어 볼까요? WASD로 걸어 보세요. 방향은 당신이 정하는 거예요.",
-        "지도는 대충이에요. 정확한 자리는 스캔해야 보여요. E를 누르면 펄스가 퍼지면서 매장지가 드러나요.",
-        "지도대로 있네요. 누가 보냈든 우리 은인이에요. 광물 가까이 가서 좌클릭을 누르고 있으면 캐요. 캔 건 화물칸에 쌓여요.",
+        "몸부터 풀어 봐요, WASD로 걸어 보세요. 방향은 당신이 정하는 거예요.",
+        "지도는 대충이라 정확한 자리는 스캔해야 보여요. E를 누르면 펄스가 퍼지면서 매장지가 드러나요.",
+        "지도대로 있네요. 누가 보냈든 우리 은인이에요." + NovaNext + "광물 가까이 가서 좌클릭을 누르고 있으면 캐요. 캔 건 화물칸에 쌓여요.",
         "화물칸에 광석 다섯 개가 모이면 행성 중앙, 착륙 지점에서 B. 거기에 기지를 세워요.",
         "기지 근처에서 F. 화물이 창고에 들어가고 강화 창이 열려요.",
-        "강화 창에서 칸을 누르면 바로 강화돼요. 엔진부터 올려 보죠. 집까지 먼 길이니까요.",
+        "강화 창에서 칸을 누르면 바로 강화돼요. 엔진부터 올려 보죠, 집까지 먼 길이니까요.",
     };
     // 튜토리얼 마지막 말은 귀환 약속이다. 엔딩의 "자, 진짜 집으로 가요. 같이요."와
     // 마지막 "같이 와 줘서 고마워요."가 이 줄을 받는다 (키트 튜토리얼 카드의 기본 맺음말 "지구까지, 같이 가요."와도 같은 말)
-    const string TutorialEndNova = "좋아요, 감 잡았죠? 연료가 100%까지 차면 집에 가요. 지구까지, 같이 가요.";
+    const string TutorialEndNova = "좋아요, 연료가 100%까지 차면 집에 가요. 지구까지, 같이 가요.";
     // '신호'는 엔딩에서 하모니 호의 신호탑을 가리키는 말이라 여기서는 '통신'이라 부른다.
     // 거리는 착륙 지점(BaseOrigin)에서 재고, 기지를 세우기 전(0~2단계)에도 뜨므로 '기지' 대신 '착륙 지점'이라 부른다
-    const string TutorialFarNova = "잠깐만요, 거기까지는 아직 통신이 약해요. 착륙 지점 근처로 돌아와 주세요. 튜토리얼이 끝나면 마음껏 가도 돼요.";
+    const string TutorialFarNova = "잠깐만요, 거기까지는 아직 통신이 약해요. 착륙 지점 근처로 돌아와 주세요, 튜토리얼이 끝나면 마음껏 가도 돼요.";
     const float TutFarDist = 40f;     // 기지(착륙 지점)에서 이 거리를 넘으면 노바가 말린다
     const float TutNearDist = 28f;    // 이 거리 안으로 돌아오면 다시 말릴 수 있게 된다
     bool tutFarWarned;
@@ -85,7 +85,6 @@ public partial class GameManager
     GameObject interactRoot;
     bool interactShown;
     Text interactLabel;
-    int interactKind = -1;   // 지금 띄운 안내 (종류 × 1000 + 드론 남은 초). UpdateInteractPrompt
     const string BasePromptText = "<b>제출 · 강화 창 열기</b>\n<size=17><color=#9fb4c8>화물을 창고에 넣고 마우스로 강화</color></size>";
     const string ShipPromptText = "<b>행성 이동</b>\n<size=17><color=#9fb4c8>행성 목록을 열고 숫자 키로 고르세요</color></size>";
 
@@ -147,7 +146,6 @@ public partial class GameManager
     // 그래서 물체를 세운 원기둥(가로 반경은 실제 폭의 80%)으로 보고, 카메라가 그 안에 있으면 맞지 않는 것으로 친다.
     const float AimMaxDist = 40f;
     readonly System.Collections.Generic.List<MeshRenderer> aimMeshBuf = new System.Collections.Generic.List<MeshRenderer>();
-    Canvas interactCanvas;   // 안내 글 위치를 화면 크기에 맞추는 데 쓴다
     bool AimHitsMeshes(Transform root)
     {
         if (root == null || cam == null) return false;
@@ -249,41 +247,14 @@ public partial class GameManager
         bool drone = free && !onBase && !onShip && here && hasCargo && !AtBase() && state.HasDrone && !droneBusy;
         bool lookBase = free && !onBase && !onShip && here && hasCargo && AtBase();
         bool show = onBase || onShip || drone || lookBase;
-        if (UseNewUi)
-        {
-            // 새 UI: 커서 옆 옛 안내는 끄고, 키트의 아래 가운데 행동 안내 한 곳에서 띄운다 (HomeboundUiBridge.PushPrompts).
-            // 큰 안내 카드·말풍선과 화면 가운데에서 겹치지 않는다. 드론 남은 초는 매초 안내가 다시 튀지 않게 적지 않는다
-            if (interactShown) { interactShown = false; HbUiKit.HbUI.SetShown(interactRoot, false); }
-            hbInteractHint = !show ? null
-                : onBase ? "제출 · 강화 창"
-                : onShip ? "행성 이동 목록"
-                : drone ? (droneTimer > 0f ? "드론 준비 중" : "드론 호출 · 화물을 창고로")
-                : "기지를 바라보고 제출";
-            return;
-        }
-        if (show != interactShown) { interactShown = show; HbUiKit.HbUI.SetShown(interactRoot, show); }   // 서서히 사라진다
-        if (!show) return;
-        int kind = onBase ? 0 : onShip ? 1 : drone ? 2 : 3;
-        int wait = kind == 2 ? Mathf.CeilToInt(Mathf.Max(0f, droneTimer)) : 0;
-        int key = kind * 1000 + Mathf.Min(wait, 999);
-        if (key != interactKind)
-        {
-            interactKind = key;
-            interactLabel.text = kind == 0 ? HbBasePromptText()
-                : kind == 1 ? ShipPromptText
-                : kind == 2 ? (wait > 0 ? "<b>드론 준비 중 · " + wait + "초</b>\n<size=17><color=#9fb4c8>준비되면 화물을 기지 창고로 보냅니다</color></size>"
-                                        : "<b>드론 호출</b>\n<size=17><color=#9fb4c8>화물을 기지 창고로 보냅니다</color></size>")
-                : "<b>기지를 바라보세요</b>\n<size=17><color=#9fb4c8>기지에 조준점을 맞추고 누르면 제출</color></size>";
-        }
-        Vector3 m = Cursor.lockState == CursorLockMode.Locked
-            ? new Vector3(Screen.width * 0.5f, Screen.height * 0.5f, 0f) : Input.mousePosition;
-        // 여백은 1080p 기준 값이라 화면 배율을 곱한다 (그대로 쓰면 1080p가 아닐 때 위치가 어긋난다)
-        // 옛 hud는 새 UI에서 하위 캔버스(키트 HUD 아래 정렬)라, scaleFactor는 루트 캔버스에서 읽는다
-        if (interactCanvas == null) { var c = interactRoot.GetComponentInParent<Canvas>(); interactCanvas = c != null ? c.rootCanvas : null; }
-        float sf = interactCanvas != null ? interactCanvas.scaleFactor : 1f;
-        m.x = Mathf.Min(m.x + 26f * sf, Screen.width - 330f * sf);
-        m.y = Mathf.Min(m.y + 22f * sf, Screen.height - 36f * sf);
-        interactRoot.transform.position = m;
+        // 커서 옆 옛 안내는 끄고, 키트의 아래 가운데 행동 안내 한 곳에서 띄운다 (HomeboundUiBridge.PushPrompts).
+        // 큰 안내 카드·말풍선과 화면 가운데에서 겹치지 않는다. 드론 남은 초는 매초 안내가 다시 튀지 않게 적지 않는다
+        if (interactShown) { interactShown = false; HbUiKit.HbUI.SetShown(interactRoot, false); }
+        hbInteractHint = !show ? null
+            : onBase ? "제출 · 강화 창"
+            : onShip ? "행성 이동 목록"
+            : drone ? (droneTimer > 0f ? "드론 준비 중" : "드론 호출 · 화물을 창고로")
+            : "기지를 바라보고 제출";
     }
 
     // 1회차에 두 번째 행성이 열리면 한 번만: 1·2·3·4 키로 행성을 바로 넘어간다는 것을 알려 준다
@@ -423,17 +394,6 @@ public partial class GameManager
     // n == null: 내려 두었던 카드를 그대로 다시 띄운다
     void BigCardShow(BigNotice n)
     {
-        if (!UseNewUi)
-        {
-            if (n != null)
-            {
-                hopText.text = n.text;
-                hopBg.rectTransform.sizeDelta = new Vector2(Mathf.Clamp(hopText.preferredWidth + 80f, 760f, 1100f), 210f);
-            }
-            HbUiKit.HbUI.FadeShow(hopBg.gameObject);
-            HbUiKit.HbUI.FadeShow(hopText.gameObject);
-            return;
-        }
         HbNoticeEnsure();
         if (n == null) n = bigCur;   // 다시 띄울 때도 다시 배치한다 (글자 크기 설정이 바뀌어 카드를 새로 만들었을 수 있다)
         if (n != null) HbNoticeLayout(n);
@@ -442,12 +402,6 @@ public partial class GameManager
 
     void BigCardHide(bool instant)
     {
-        if (!UseNewUi)
-        {
-            if (instant) { hopBg.gameObject.SetActive(false); hopText.gameObject.SetActive(false); }
-            else { HbUiKit.HbUI.FadeHide(hopBg.gameObject); HbUiKit.HbUI.FadeHide(hopText.gameObject); }
-            return;
-        }
         if (hbNotice == null) return;
         if (instant) hbNotice.rt.gameObject.SetActive(false);
         else HbUiKit.HbUI.FadeHide(hbNotice.rt.gameObject);
@@ -552,13 +506,7 @@ public partial class GameManager
             d.tutorialVer = 1;
             if (TutorialProgressed()) d.tutorialStep = TutorialDone;
         }
-        // 새 UI: 건너뛰기는 안내 카드가 받는다 (T를 1초 누르고 있기: 실수로 한 번 눌러 넘기지 않게. HbStaging.cs HbTutCardFinished)
-        if (!UseNewUi && d.tutorialStep < TutorialDone && Input.GetKeyDown(KeyCode.T))
-        {
-            d.tutorialStep = TutorialDone;
-            ShowFeedback("튜토리얼을 건너뛰었습니다");
-            tutHomePending = true;   // 건너뛰어도 귀환 약속('집으로 가는 길')은 보여 준다
-        }
+        // 건너뛰기는 안내 카드가 받는다 (T를 1초 누르고 있기: 실수로 한 번 눌러 넘기지 않게. HbStaging.cs HbTutCardFinished)
         if (d.tutorialStep >= TutorialDone)
         {
             if (tutBg != null && tutBg.gameObject.activeSelf) { tutBg.gameObject.SetActive(false); tutText.gameObject.SetActive(false); }
@@ -589,9 +537,7 @@ public partial class GameManager
                 // 강화를 바로 사면 아직 못 한 5단계 안내가 약속 뒤에 뒤늦게 나오므로 버린다
                 tutNovaPending = null;
                 NovaEnqueue(TutorialEndNova);
-                // 예전 UI: 무엇을 모으는지(귀환 연료)까지 알림으로 적는다.
-                // 새 UI: 같은 말을 노바 맺음말과 '집으로 가는 길' 배너가 하므로 알림 카드는 띄우지 않는다 (같은 안내 세 번 → 두 번)
-                if (!UseNewUi) ShowFeedback("튜토리얼 끝! 행성을 돌며 광물을 모아 귀환 연료를 채우세요");
+                // 무엇을 모으는지는 노바 맺음말과 '집으로 가는 길' 배너가 말하므로 알림 카드는 띄우지 않는다 (같은 안내 세 번 → 두 번)
                 HbTutCardSync(step);   // 새 UI: 마지막 단계에 체크 표시를 하고 카드가 닫힌다
                 tutHomePending = true;   // 강화 창이 닫히면 '집으로 가는 길' (UpdateTutHomeGoal)
                 tutHomeWait = 0f;
@@ -617,10 +563,10 @@ public partial class GameManager
             tutText.text = "<color=#ffd76a><size=32><b>튜토리얼 " + (step + 1) + "/" + TutorialDone + " · " + TutorialTitles[step] + "</b></size></color>\n"
                 + HbTutorialText(step) + "\n<size=18><color=#9fb4c8>T: 튜토리얼 건너뛰기</color></size>";
             // 새 UI: 왼쪽 목표 패널과 오른쪽 알림 카드 사이에 들어가게 폭을 조금 줄인다
-            tutBg.rectTransform.sizeDelta = new Vector2(Mathf.Clamp(tutText.preferredWidth + 80f, 640f, UseNewUi ? 960f : 1100f), 150f);
+            tutBg.rectTransform.sizeDelta = new Vector2(Mathf.Clamp(tutText.preferredWidth + 80f, 640f, 960f), 150f);
             // 새 UI: 긴 글 카드 대신 키트의 한 줄 안내 카드(키 그림 + 할 일)를 쓴다. 단계 값과 대사는 위 코드 그대로다
-            tutBg.gameObject.SetActive(!UseNewUi);
-            tutText.gameObject.SetActive(!UseNewUi);
+            tutBg.gameObject.SetActive(false);
+            tutText.gameObject.SetActive(false);
         }
         HbTutCardSync(step);   // 새 UI: 안내 카드를 세이브의 단계에 맞춘다 (HbStaging.cs)
     }
@@ -644,9 +590,7 @@ public partial class GameManager
         if (tutHomeQuiet < TutHomeGap && tutHomeWait < TutHomeMaxWait) return;
         tutHomePending = false;
         if (state.Data.expedition != 1) return;   // 2회차부터 목표는 '지구에 보낼 에너지'라 이 약속과 맞지 않는다
-        if (UseNewUi) HbUiKit.HomeboundUiBridge.OnHomeGoal();   // 큰 제목 배너 + 귀환 연료 칸 튀기기 (다른 배너가 떠 있으면 차례를 기다린다)
-        else ShowBigNotice("<size=26><color=#9fe8ff>목표: 연료 100%</color></size>\n<size=44><b>집으로 가는 길</b></size>\n"
-            + "<size=24><color=#9fb4c8>행성을 돌며 광물을 모아 연료를 채우면 탐사선으로 지구에 갑니다</color></size>", 6f);
+        HbUiKit.HomeboundUiBridge.OnHomeGoal();   // 큰 제목 배너 + 귀환 연료 칸 튀기기 (다른 배너가 떠 있으면 차례를 기다린다)
         if (parkedProbe == null) return;
         Bounds ship = RendererBounds(parkedProbe);
         Vector3 shipTop = new Vector3(ship.center.x, ship.max.y, ship.center.z);
@@ -693,7 +637,6 @@ public partial class GameManager
         "상호작용 (기지·탐사선)", "인벤토리", "기지 건설", "행성 이동 (탐사선 목록)", "메뉴",
     };
     GameObject keyGuideRoot;
-    float keyGuideT;
 
     // 키캡 하나: 글자 길이에 맞춰 폭을 늘린다
     RectTransform MakeKeycap(Transform parent, string label, float h)
@@ -773,21 +716,7 @@ public partial class GameManager
     void UpdateKeyGuide()
     {
         if (keyGuideRoot == null) return;
-        // 새 UI: 조작 키 표를 띄우지 않는다 (오른쪽 아래 조작 범례와 상황별 키 안내가 대신한다).
-        // keyGuideShown은 건드리지 않으므로, 스위치를 끄면 아직 보지 않은 세이브에서는 한 번 뜬다
-        if (UseNewUi) { if (keyGuideRoot.activeSelf) keyGuideRoot.SetActive(false); return; }
-        var d = state.Data;
-        if (!d.keyGuideShown)
-        {
-            d.keyGuideShown = true;
-            if (d.tutorialVer >= 1 && d.tutorialStep >= TutorialDone) return;
-            if (TutorialProgressed()) return;
-            keyGuideRoot.SetActive(true);
-            keyGuideT = 20f;
-        }
-        if (!keyGuideRoot.activeSelf) return;
-        keyGuideT -= Time.deltaTime;
-        if (keyGuideT <= 0f || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))
-            keyGuideRoot.SetActive(false);
+        // 조작 키 표를 띄우지 않는다 (오른쪽 아래 조작 범례와 상황별 키 안내가 대신한다). keyGuideShown은 건드리지 않는다
+        if (keyGuideRoot.activeSelf) keyGuideRoot.SetActive(false);
     }
 }

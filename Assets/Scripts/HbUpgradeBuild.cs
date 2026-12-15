@@ -453,7 +453,7 @@ public partial class GameManager
 
     string HbConvLockNote(int from)
     {
-        if (!state.ConvertOpenInRun) return Balance.ConvertFromRun + "회차부터";
+        if (!state.ConvertOpenInRun) return "다음 탐사부터";   // 화면에 회차 숫자를 적지 않는다
         return Balance.Planets[System.Array.FindIndex(Balance.Planets, p => p.ore == from + 1)].name + "을 열면";
     }
 
@@ -553,7 +553,7 @@ public partial class GameManager
             return;
         }
         double paid = gain * Balance.ConvertRatio;
-        if (UseNewUi) HomeboundUiBridge.OnSpent(from, paid);   // 보유량 칸 아래 "-N" (강화 구매와 같은 표시)
+        HomeboundUiBridge.OnSpent(from, paid);   // 보유량 칸 아래 "-N" (강화 구매와 같은 표시)
         ShowFeedbackAs("변환: " + OreShort(from) + " " + HbNum(paid) + " → " + OreShort(from + 1) + " +" + HbNum(gain), HbToastKind.Info);
         Sfx.Play("upgrade", 0.7f);
         GameLog.Write("광물 변환: " + Balance.OreName[from] + " " + paid + " → " + Balance.OreName[from + 1] + " " + gain);
@@ -669,7 +669,7 @@ public partial class GameManager
     {
         if (!hbResearchFromBuild) return;
         hbResearchFromBuild = false;
-        if (UseNewUi && AtBase()) OpenUpgradePanel(true);
+        if (AtBase()) OpenUpgradePanel(true);
     }
 
     // 키보드: ↑↓ 로 칸을 고르고 Enter 로 강화 (휠도 같다)

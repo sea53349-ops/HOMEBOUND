@@ -195,7 +195,7 @@ public partial class GameManager
         StartCoroutine(Fade(1f, 0f, 2.2f));
         Sfx.Play("land", 0.8f);
         Sfx.PlayScore("unknown_amb", 1f, UnknownAmbFadeIn, true);   // 미지의 행성 앰비언스 (걷는 내내 반복)
-        NovaSayNow("착륙 완료. …여기예요. 지도에 없는 그 행성.", 1.8f);
+        NovaSayNow("착륙 완료… 여기예요, 지도에 없는 그 행성.", 1.8f);
         for (float t = 0f; t < 5f; t += Time.deltaTime)
         {
             float k = Mathf.SmoothStep(0f, 1f, t / 5f);
@@ -206,16 +206,16 @@ public partial class GameManager
         }
         string[] countWord = { "한", "두", "세", "네", "다섯", "여섯", "일곱", "여덟" };
         string nWord = towerN >= 1 && towerN <= countWord.Length ? countWord[towerN - 1] : towerN.ToString();
-        NovaEnqueue("저 커다란 탑들 보이세요? 신호는 저기서 나와요. 누가 세운 거예요. 우리보다 먼저요.");
-        NovaEnqueue("탑 " + nWord + " 개가 다 꺼지기 직전이에요. 걸어가서 하나씩 다시 켜 봐요. 위쪽 화살표가 가까운 탑을 가리켜요.");
+        NovaEnqueue("저 커다란 탑들 보이세요? 신호는 저기서 나와요." + NovaNext + "하모니 호가 세운 탑이에요. 기록 속 이름 없는 행성이 바로 여기였어요.");
+        NovaEnqueue("탑 " + nWord + " 개가 다 꺼지기 직전이에요. 걸어가서 하나씩 다시 켜 봐요." + NovaNext + "금빛 화살표가 가까운 탑을 가리켜요.");
 
         // 2) 걸어 다니며 신호탑을 켠다 → 다 켜면 잔해에서 기록을 연다
         string[] towerLines =
         {
             "하나 켜졌어요! 신호가 조금 또렷해졌어요.",
-            "둘! 두 신호가 같은 곳을 가리켜요. 이제 하나 남았어요.",
+            "둘! 두 신호가 같은 곳을 가리켜요, 이제 하나 남았어요.",
         };
-        const string lastTowerLine = "다 켜졌어요! 신호가 한 곳으로 모여요. 저 빛 기둥, 저기로 가 봐요.";
+        const string lastTowerLine = "다 켜졌어요! 신호가 모이는 저 빛 기둥으로 가 봐요.";
         string moveKeys = KeyLabel(HbKeys.Forward, "W") + KeyLabel(HbKeys.Left, "A") + KeyLabel(HbKeys.Back, "S") + KeyLabel(HbKeys.Right, "D");
 
         int lit = 0;
@@ -380,7 +380,7 @@ public partial class GameManager
                 unknownHintBoost = 10f;
                 string side = Mathf.Abs(rel) < 45f ? "앞" : Mathf.Abs(rel) > 135f ? "뒤" : rel > 0f ? "오른쪽" : "왼쪽";
                 string what = allLit ? "빛 기둥" : "켤 탑";
-                NovaSayNow("길 잃었어요? 다음 " + what + "은 " + side + " 쪽으로 " + Mathf.RoundToInt(goalD) + "m쯤이에요. 화살표를 따라가요.", 3.4f);
+                NovaSayNow("길 잃었어요? 다음 " + what + "은 " + side + " 쪽으로 " + Mathf.RoundToInt(goalD) + "m쯤이니 화살표를 따라가요.", 3.4f);
             }
 
             UpdateUnknownFx();
@@ -405,7 +405,7 @@ public partial class GameManager
         // 하모니 호 정사: 성계에서 연료를 절반쯤 모았지만 엔진이 망가져 지구엔 못 가고, 남은 연료로 성계 바깥 이 행성까지만 와서
         // 연료 0%로 비상 착륙했다. 그 전에 광물 지도를 신호로 보냈다. 고장·지도·성계 바깥으로 간 이야기는 기록 조각 4·7·8(HarmonyLogs.cs)이
         // 이미 했으므로, 여기서는 그 뒤(착륙, 연료 0%, 마지막 기록, 지도를 누가 받아 주기를)만 잇는다. 화자는 노바가 아니라 기록 장치다
-        NovaSayNowAs(HarmonyLogSpeaker, "하모니 호, 마지막 기록. 성계 바깥 이름 없는 행성에 비상 착륙했다. 연료 0%.", 2.8f);
+        NovaSayNowAs(HarmonyLogSpeaker, "하모니 호, 마지막 기록. 성계 바깥 이름 없는 행성에 연료 0%로 비상 착륙했다.", 2.8f);
         NovaEnqueueAs(HarmonyLogSpeaker, "더는 날 수 없다. 남은 전력은 모두 신호탑에 돌린다.");
         NovaEnqueueAs(HarmonyLogSpeaker, "보낸 지도가 누군가에게 닿았기를. 그 사람은 꼭 집에 돌아가기를.");
         NovaEnqueue("…그 광물 지도, 우리가 처음 불시착했을 때 받은 그 데이터예요. 우리를 살린 게 이 사람들이었어요.");
@@ -512,24 +512,7 @@ public partial class GameManager
         Sfx.Duck(UnknownFinalDuck, UnknownFinalDuckHold, 0.12f, UnknownFinalDuckRelease);
         unknownShakeLeft = UnknownFinalShakeTime;
         var col = new Color(0.75f, 1f, 0.98f);
-        if (UseNewUi) { HbUiKit.HbScreenFx.Flash(col, UnknownFinalFlashTime, UnknownFinalFlashPeak); yield break; }
-        // 옛 UI: 화면 전체 판 하나를 잠깐 띄운다 (무대 정리 때 unknownOwned와 함께 지워진다)
-        if (uiCanvas == null) yield break;
-        var go = new GameObject("UnknownFlash", typeof(RectTransform), typeof(Image));
-        go.transform.SetParent(uiCanvas.transform, false);
-        unknownOwned.Add(go);
-        var img = go.GetComponent<Image>();
-        img.raycastTarget = false;
-        Stretch(img.rectTransform);
-        if (fadeImage != null && fadeImage.transform.parent == go.transform.parent) go.transform.SetSiblingIndex(fadeImage.transform.GetSiblingIndex());   // 검은 페이드 아래
-        for (float t = 0f; t < UnknownFinalFlashTime; t += Time.deltaTime)
-        {
-            if (img == null) yield break;
-            float k = t / UnknownFinalFlashTime;
-            img.color = new Color(col.r, col.g, col.b, UnknownFinalFlashPeak * (1f - k) * (1f - k));
-            yield return null;
-        }
-        if (go != null) Destroy(go);
+        HbUiKit.HbScreenFx.Flash(col, UnknownFinalFlashTime, UnknownFinalFlashPeak);
     }
 
     IEnumerator RevealUnknownWreckLater(float delay)

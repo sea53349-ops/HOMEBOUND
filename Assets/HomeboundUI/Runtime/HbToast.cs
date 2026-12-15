@@ -32,6 +32,28 @@ namespace HbUiKit
         static readonly List<Entry> entries = new List<Entry>();
         static RectTransform host;
 
+        /// <summary>마지막으로 알림을 띄운 시각 (Time.unscaledTime).</summary>
+        public static float LastShownAt = -99f;
+
+        // ShowAfterQuiet로 미뤄 둔 알림 (Tick이 때가 되면 띄운다)
+        sealed class Pending { public string caption, body; public HbToastKind kind; public System.Action onShow; public float due; }
+        static readonly List<Pending> pending = new List<Pending>();
+
+        /// <summary>방금(gap초 안에) 다른 알림이 떴으면 gap초 뒤에 띄웁니다 (한 프레임에 알림이 겹쳐 읽히지 않게). onShow는 실제로 띄울 때 부릅니다.</summary>
+        public static void ShowAfterQuiet(string caption, string body, HbToastKind kind, float gap = 1.5f, System.Action onShow = null)
+        {
+            float now = Time.unscaledTime;
+            if (now - LastShownAt >= gap && pending.Count == 0)
+            {
+                Show(caption, body, kind);
+                if (onShow != null) onShow();
+                return;
+            }
+            Ensure();
+            float after = Mathf.Max(LastShownAt + gap, pending.Count > 0 ? pending[pending.Count - 1].due + gap : 0f);
+            pending.Add(new Pending { caption = caption, body = body, kind = kind, onShow = onShow, due = after });
+        }
+
         static void Ensure()
         {
             // HUD가 새로 만들어졌다면(HbHud.Rebuild) 알림 자리도 새 HUD 위에 다시 만듭니다.
@@ -47,6 +69,7 @@ namespace HbUiKit
         public static void Show(string caption, string body, HbToastKind kind = HbToastKind.Info, Sprite icon = null)
         {
             Ensure();
+            LastShownAt = Time.unscaledTime;
             string key = caption + "\u0001" + body;
             // 같은 알림이 연달아 오면 새로 만들지 않고 시간을 늘립니다.
             if (entries.Count > 0 && !entries[0].closing && entries[0].key == key)
@@ -133,6 +156,13 @@ namespace HbUiKit
         static void Tick(float dt)
         {
             if (host == null) return;
+            if (pending.Count > 0 && Time.unscaledTime >= pending[0].due)
+            {
+                var p = pending[0];
+                pending.RemoveAt(0);
+                Show(p.caption, p.body, p.kind);
+                if (p.onShow != null) p.onShow();
+            }
             float target = 0f;
             float lerp = 1f - Mathf.Exp(-dt * 14f);
             for (int i = 0; i < entries.Count; i++)

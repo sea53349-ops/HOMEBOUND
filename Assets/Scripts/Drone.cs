@@ -165,6 +165,15 @@ public partial class GameManager
     bool DroneCanUse() => state.HasDrone && mode == Mode.Planet && probe != null && state.IsBaseBuilt(planetIndex);
     bool DroneReady() => DroneCanUse() && !droneBusy && droneTimer <= 0f;
 
+    // 새 UI 드론 표시(HomeboundUiBridge.PushDrone → HbDroneBadge)가 읽는 값. 규칙은 바꾸지 않고 읽기만 한다.
+    //   0 숨김(드론 없음·이 행성에 기지 없음) · 1 준비 · 2 운반 중·재사용 대기 · 3 재해로 출격 금지 · 4 재해 중 기지 대기
+    internal int HbDroneMode => !DroneCanUse() ? 0
+                              : droneSheltered ? 4
+                              : DroneGrounded && !droneBusy ? 3
+                              : droneBusy || droneTimer > 0f ? 2 : 1;
+    internal float HbDroneLeft => Mathf.Max(0f, droneTimer);   // 남은 재사용 시간(초)
+    internal float HbDroneCharge01 => 1f - Mathf.Clamp01(droneTimer / Mathf.Max(0.01f, state.DroneInterval));   // 0 막 출발 → 1 준비
+
     // 기지 밖에서 F: 드론이 화물을 전부 싣고 기지 창고로 옮긴다. 출발하면 재사용 대기시간(Lv1 30초, Lv2 10초)이 시작된다.
     // 출발했으면 true. 못 가면 이유를 알려 주고 false.
     bool TrySendDrone(bool quiet = false)

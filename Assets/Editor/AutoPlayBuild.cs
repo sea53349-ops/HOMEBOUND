@@ -184,6 +184,24 @@ public static class AutoPlayBuild
             ok &= Check("옛 세이브 불러오기: 회차 끝 화면 없음", lg.Data.runEndStep == 0);
             ok &= Check("옛 세이브 불러오기: 연구 칸 " + Balance.Perks.Length + "개", lg.Data.perks.Length == Balance.Perks.Length && Balance.Perks.Length == 5);
             ok &= Check("옛 세이브 불러오기: 창고 값 보존", lg.Data.warehouse[0] == 5 && lg.Data.expedition == 2);
+
+            // 세이브 이관: 정밀 착륙 칸이 '긴 정박'(최대 6)이던 세이브(형식 2 전)는 최대(5)를 넘은 레벨만큼 항성 데이터를 돌려받는다
+            int land = Balance.PerkLanding, landMax = Balance.Perks[land].maxLevel;
+            double refund6 = Balance.PerkCost(land, landMax);   // Lv5 → Lv6 한 레벨 값
+            File.WriteAllText(GameState.SlotPath(1), "{\"saveVersion\":1,\"expedition\":2,\"starData\":10,\"starDataTotal\":40,\"perks\":[0,0,0,0," + (landMax + 1) + "]}");
+            var mg = new GameState(); mg.LoadSlot(1);
+            ok &= Check("이관: 형식 1 · 정밀 착륙 Lv" + (landMax + 1) + " → Lv" + landMax + " + 항성 데이터 " + refund6 + " 환급",
+                mg.Data.perks[land] == landMax && Math.Abs(mg.Data.starData - (10 + refund6)) < 1e-9 && mg.Data.starDataTotal == 40 && mg.Data.saveVersion == SaveData.CurrentVersion);
+            File.WriteAllText(GameState.SlotPath(1), "{\"expedition\":2,\"starData\":0,\"perks\":[0,0,0,0," + (landMax + 3) + "]}");
+            var mg0 = new GameState(); mg0.LoadSlot(1);
+            double refund3 = 0; for (int l = landMax; l < landMax + 3; l++) refund3 += Balance.PerkCost(land, l);
+            ok &= Check("이관: 형식 0(필드 없음)도 넘친 세 레벨 모두 환급", mg0.Data.perks[land] == landMax && Math.Abs(mg0.Data.starData - refund3) < 1e-9);
+            File.WriteAllText(GameState.SlotPath(1), "{\"saveVersion\":1,\"starData\":7,\"perks\":[0,0,0,0," + landMax + "]}");
+            var mgOk = new GameState(); mgOk.LoadSlot(1);
+            ok &= Check("이관: 최대를 넘지 않았으면 환급 없음", mgOk.Data.perks[land] == landMax && mgOk.Data.starData == 7);
+            File.WriteAllText(GameState.SlotPath(1), "{\"saveVersion\":2,\"starData\":7,\"perks\":[0,0,0,0," + (landMax + 1) + "]}");
+            var mg2 = new GameState(); mg2.LoadSlot(1);
+            ok &= Check("이관: 형식 2 세이브는 환급 없이 최대로만 자름", mg2.Data.perks[land] == landMax && mg2.Data.starData == 7);
         }
         catch (Exception e)
         {
@@ -270,6 +288,79 @@ public static class AutoPlayBuild
                 ok &= Check("상한 축소: 일반 강화(" + Balance.Upgrades[fixedIdx].name + ")는 최대 레벨로", cap.Data.levels[fixedIdx] == Balance.Upgrades[fixedIdx].maxLevel);
             else
                 Debug.Log("[AutoPlayBuild] 참고: 무한이 아닌 일반 강화가 없어 최대 레벨 맞추기는 확인하지 않음");
+
+            // 5) 회차 끝 재개 흐름: 회차를 끝낸 세이브를 runEndStep 1·2·3과 엔딩 뒤(finalSeen)로 저장하고 불러와 어디부터 다시 띄우는지 본다
+            var re = new GameState();
+            re.ResetData();
+            re.Data.expedition = 1;
+            re.Data.runSeconds = 900;
+            re.CompleteExpedition();   // runEndStep = 1, 2회차
+            ok &= Check("회차 끝: 끝낸 직후 runEndStep 1 · 2회차", re.Data.runEndStep == 1 && re.Data.expedition == 2 && re.Data.runEndRun == 1);
+            var want = new[] { GameState.RunEndResume.None, GameState.RunEndResume.Summary, GameState.RunEndResume.Reward, GameState.RunEndResume.Research };
+            for (int step = 0; step <= 3; step++)
+            {
+                re.Data.runEndStep = step;
+                File.WriteAllText(path, JsonUtility.ToJson(re.Data));
+                var rl = new GameState();
+                rl.LoadSlot(1);
+                ok &= Check("회차 끝 재개: runEndStep " + step + " → " + want[step], rl.Data.runEndStep == step && GameState.RunEndResumeOf(rl.Data) == want[step]
+                    && rl.Data.expedition == 2 && rl.Data.runEndSeconds == 900 && !GameState.RunEndIsFinal(rl.Data));
+            }
+            re.Data.runEndStep = 9;   // 범위 밖 값은 불러올 때 0(없음)으로
+            File.WriteAllText(path, JsonUtility.ToJson(re.Data));
+            var rbad = new GameState(); rbad.LoadSlot(1);
+            ok &= Check("회차 끝 재개: 범위 밖 단계는 없음으로", rbad.Data.runEndStep == 0 && GameState.RunEndResumeOf(rbad.Data) == GameState.RunEndResume.None);
+
+            // 엔딩 뒤: 마지막 회차(FinalEnding)는 결과 창 없이 finalSeen과 회차 넘기기를 한 번에 저장한다 → 이어하기 때 기록 화면('귀향')부터
+            var fe = new GameState();
+            fe.ResetData();
+            fe.Data.expedition = Balance.FinalExpedition;
+            fe.Data.finalSeen = true;
+            fe.CompleteExpedition();
+            File.WriteAllText(path, JsonUtility.ToJson(fe.Data));
+            var fl = new GameState(); fl.LoadSlot(1);
+            ok &= Check("엔딩 뒤 이어하기: 기록 화면부터 · '귀향' · 무한 모드 회차", GameState.RunEndResumeOf(fl.Data) == GameState.RunEndResume.Summary
+                && GameState.RunEndIsFinal(fl.Data) && fl.Data.finalSeen && fl.Data.expedition == Balance.FinalExpedition + 1 && fl.IsFreeRun);
+            fl.Data.runEndStep = 0;   // 회차 끝 화면을 다 거친 뒤 저장 → 다음 이어하기는 바로 탐사
+            File.WriteAllText(path, JsonUtility.ToJson(fl.Data));
+            var fl2 = new GameState(); fl2.LoadSlot(1);
+            ok &= Check("엔딩 뒤 이어하기: 화면을 다 거친 뒤에는 바로 탐사, 엔딩 기록 유지", GameState.RunEndResumeOf(fl2.Data) == GameState.RunEndResume.None && fl2.Data.finalSeen);
+
+            // 갈림길 대기(ForkDue): 회차 끝 화면을 다 거친 새 회차를 저장·불러온 뒤에도 강화 1번째에 '나르는 방식'이 열린다
+            var fd = new GameState();
+            fd.ResetData();
+            fd.Data.expedition = 2;
+            fd.Data.runStartLevels = (int[])fd.Data.levels.Clone();
+            File.WriteAllText(path, JsonUtility.ToJson(fd.Data));
+            var fdl = new GameState(); fdl.LoadSlot(1);
+            ok &= Check("갈림길 대기: 불러온 직후 강화 전에는 없음", fdl.ForkDue < 0);
+            fdl.Data.levels[evolve]++;
+            File.WriteAllText(path, JsonUtility.ToJson(fdl.Data));
+            var fdl2 = new GameState(); fdl2.LoadSlot(1);
+            ok &= Check("갈림길 대기: 강화 1번 한 세이브를 불러오면 '나르는 방식'", fdl2.ForkDue == Balance.ForkHaul);
+
+            // 회차 보상 유물: 보상 카드(runEndStep 2)에서 유물을 고르고 저장 → 불러와도 유물이 남고 다시 받을 수 없다
+            var rr = new GameState();
+            rr.ResetData();
+            rr.Data.expedition = 2;
+            rr.Data.runEndStep = 2;
+            rr.Data.runStartLevels = (int[])rr.Data.levels.Clone();
+            rr.ApplyRelic(Balance.RelicEarlyFork);
+            rr.Data.runEndStep = 3;
+            File.WriteAllText(path, JsonUtility.ToJson(rr.Data));
+            var rrl = new GameState(); rrl.LoadSlot(1);
+            ok &= Check("유물 선견: 저장·불러오기 뒤에도 남고, 출발하자마자 '나르는 방식'", rrl.Data.relicRun == Balance.RelicEarlyFork + 1 && rrl.ForkDue == Balance.ForkHaul
+                && GameState.RunEndResumeOf(rrl.Data) == GameState.RunEndResume.Research);
+            rrl.ApplyRelic(Balance.RelicCargo);
+            ok &= Check("유물: 불러온 뒤에도 한 회차에 하나", rrl.Data.relicRun == Balance.RelicEarlyFork + 1);
+            var rc = new GameState();
+            rc.ResetData();
+            int cargoIdx = (int)Balance.Up.Cargo;
+            int cargoLv = rc.Data.levels[cargoIdx];
+            rc.ApplyRelic(Balance.RelicCargo);
+            File.WriteAllText(path, JsonUtility.ToJson(rc.Data));
+            var rcl = new GameState(); rcl.LoadSlot(1);
+            ok &= Check("유물 확장 모듈: 화물칸 강화 +1이 저장·불러오기 뒤에도 남음", rcl.Data.levels[cargoIdx] == cargoLv + 1 && rcl.Data.relicRun == Balance.RelicCargo + 1);
         }
         catch (Exception e)
         {

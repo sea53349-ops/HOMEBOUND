@@ -75,7 +75,7 @@ public partial class GameManager
         scanActive = true; scanT = 0f; scanOrigin = probe.position; scanRadiusMax = r; scanFound = 0;
         SpawnPing(probe.position, r);
         Sfx.Play("scan_fire");
-        if (UseNewUi) HbUiKit.HomeboundUiBridge.OnScanFired();
+        HbUiKit.HomeboundUiBridge.OnScanFired();
         yield return FxRec(3.2f);
 
         // 2) 가까이 다가가 채굴: 타격 불꽃 → 깨짐·빛 조각 → 수집 빛 (약 3초)

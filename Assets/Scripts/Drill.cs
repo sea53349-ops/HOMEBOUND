@@ -48,7 +48,6 @@ public partial class GameManager
         }
         if (sb.Length == 0) return;
         string line = sb.ToString();
-        if (UseNewUi) HbUiKit.HbToast.Show("기지 생산 · 1분", line, HbUiKit.HbToastKind.Reward);
-        else ShowFeedback("기지 생산 (1분): " + line);
+        HbUiKit.HbToast.Show("기지 생산 · 1분", line, HbUiKit.HbToastKind.Reward);
     }
 }

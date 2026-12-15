@@ -404,7 +404,8 @@ public static class Balance
     // ---------- 오프라인 보상 (Idle.cs) ----------
     // 게임을 끈 동안에도 시추 설비가 돈 것으로 친다: 최대 2시간, 켜 있을 때 생산량의 절반
     // 지금은 끈다 (2026-12-15 결정: 길게 켜 두고 하는 게임이 아니다). 코드·세이브 필드(lastSeenUtc)는 남겨 두고 이 스위치로만 막는다
-    public const bool OfflineRewardEnabled = false;
+    // static readonly: 상수면 꺼진 쪽 코드가 '도달할 수 없는 코드'(CS0162) 경고가 된다. 값은 같다
+    public static readonly bool OfflineRewardEnabled = false;
     public const double IdleCapSeconds = 7200, IdleMinSeconds = 60, IdleRate = 0.5;
 
     // ---------- 행성 규칙 (CrystalRule.cs) ----------

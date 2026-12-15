@@ -6,7 +6,7 @@ using HbUiKit;
 // 새 UI 키트(Assets/HomeboundUI)와 게임을 잇는 자리.
 //  - 다리 스크립트(HomeboundUiBridge.cs)는 별도 클래스라 GameManager의 private 값을 볼 수 없다.
 //    여기의 Hb... 함수·프로퍼티가 그 값을 읽기 전용으로 내준다 (게임 규칙과 세이브는 건드리지 않는다).
-//  - UseNewUi가 false면 이 파일의 함수는 모두 아무 일도 하지 않고, 예전 UI가 그대로 돈다.
+//  - 예전 UI 분기(UseNewUi == false 경로)는 2026-12-15에 지웠다. 원문은 Backup_Code/옛UI_2026-12-15/.
 public partial class GameManager
 {
     // 새 UI 전체 스위치. 게임을 켜기 전에 정한다 (실행 중에 바꾸는 값이 아니다).
@@ -29,7 +29,6 @@ public partial class GameManager
     // BuildUI·BuildMenus가 끝난 뒤 한 번 (Awake)
     void HbAfterBuildUi()
     {
-        if (!UseNewUi) return;
 
         // 새 HUD가 대신하는 조각만 끈다. hud 루트는 강화 창·이동 목록·조준점·채굴 고리·재해 띠·튜토리얼의 부모라 그대로 둔다.
         // 아래 오브젝트는 게임 코드가 다시 켜지 않는다 (글자·색만 바꾼다). StageText() 호출은 단계 상승 소리 때문에 그대로 돈다.
@@ -117,7 +116,6 @@ public partial class GameManager
     // 세이브를 불러온 직후, 새 게임 직후, 다음 회차 출발 직후: HUD를 조용히 새로 그린다
     void HbGameLoaded()
     {
-        if (!UseNewUi) return;
         hbNovaLine = null;   // HUD를 새로 만들면 키트 말풍선도 사라진다: 말하던 대사는 다음 프레임에 다시 띄운다
         HbStagingReset();    // 연출용 기억(다녀온 행성, 돌아보기, 새 항로 알림)을 비운다 (HbStaging.cs)
         HomeboundUiBridge.OnGameLoaded();
@@ -129,9 +127,8 @@ public partial class GameManager
     // 그 창들이 열리면 메뉴를 내려, 한 번 누른 키를 메뉴와 창이 함께 받는 일이 없게 한다.
     void HbTitleSync()
     {
-        if (!UseNewUi) return;
         bool want = inTitle && worldReady && (loadingPanel == null || !loadingPanel.activeSelf)
-                    && slotMode == SlotMode.None && !settingsOpen && !HbSettings.IsVisible && !HbAchievements.IsVisible;
+                    && slotMode == SlotMode.None && !HbSettings.IsVisible && !HbAchievements.IsVisible;
         if (want == HbTitleMenu.IsVisible) return;
         if (!want) { HbTitleMenu.Hide(0.12f); return; }
 
@@ -156,7 +153,7 @@ public partial class GameManager
 
     void HbTitleHide()
     {
-        if (UseNewUi && HbTitleMenu.IsVisible) HbTitleMenu.Hide(0f);
+        if (HbTitleMenu.IsVisible) HbTitleMenu.Hide(0f);
     }
 
     // ---------- NOVA 대사: 큐와 시간은 Story.cs가 그대로 맡고, 그리는 곳만 고른다 ----------
@@ -168,8 +165,8 @@ public partial class GameManager
     // 떠 있는 동안에는 말풍선이 가려진다. 그때는 예전 대화 상자(원본 캔버스 맨 위)에 그린다.
     bool HbNovaOnKit()
     {
-        return UseNewUi && hud != null && hud.activeSelf
-            && !traveling && !endingFlight && !openingPlaying && !rewardOpen && !expeditionOpen
+        return hud != null && hud.activeSelf
+            && !traveling && !endingFlight && !openingPlaying && !expeditionOpen
             && (fadeImage == null || fadeImage.color.a < 0.35f);
     }
 
@@ -197,7 +194,7 @@ public partial class GameManager
     {
         if (novaBoxRt == null) return;
         float y = 138f;
-        if (UseNewUi && hbTravelBand)
+        if (hbTravelBand)
         {
             float h = uiCanvas != null ? ((RectTransform)uiCanvas.transform).rect.height : 1080f;
             y = Mathf.Max(300f, h - NovaH2 - 64f);
@@ -211,7 +208,6 @@ public partial class GameManager
 
     void HbTravelBegin(string label, string tip)
     {
-        if (!UseNewUi) return;
         hbTravelBand = true;
         HomeboundUiBridge.OnTravelStart(label, tip);
     }
@@ -232,7 +228,6 @@ public partial class GameManager
     // 행성에 내려 화면이 열리는 순간: 큰 제목
     void HbTravelLanded(int p)
     {
-        if (!UseNewUi) return;
         // 이번에 켠 뒤로 처음 온 행성이면 길게(약한 착륙 흔들림 포함), 다시 온 행성이면 짧게 (HbStaging.cs)
         HomeboundUiBridge.OnTravelArrived(Balance.Planets[p].name, Balance.Planets[p].desc, HbFirstVisit(p));
     }
@@ -244,14 +239,14 @@ public partial class GameManager
 
     // 지금 탐사 화면(조작 가능한 상태)인가. 원본이 hud를 켜고 끄는 것을 그대로 따른다
     internal bool HbExploring => !inTitle && worldReady && hud != null && hud.activeSelf && !paused
-                                 && !traveling && !endingFlight && !expeditionOpen && !rewardOpen && !openingPlaying && !forkOpen && !KitModalUp
-                                 && !settingsOpen && !HbSettings.IsVisible && slotMode == SlotMode.None;
+                                 && !traveling && !endingFlight && !expeditionOpen && !openingPlaying && !forkOpen && !KitModalUp
+                                 && !HbSettings.IsVisible && slotMode == SlotMode.None;
 
     internal bool HbInTitle => inTitle;
 
     // 화면을 덮는 창(모달)이 하나라도 떠 있는가. 다리의 ShowWhenNoModal이 이 값이 false가 될 때까지 다음 창을 미룬다.
     // 갈림길·오프라인 보상·회차 기록·도전 과제(KitModalUp), 원본 보상·다음 탐사 창, 일시정지·설정·칸 선택, 강화 창·이동 목록
-    internal bool HbModalUp => forkOpen || rewardOpen || expeditionOpen || KitModalUp || paused || settingsOpen
+    internal bool HbModalUp => forkOpen || expeditionOpen || KitModalUp || paused
                                || HbSettings.IsVisible || HbPause.IsVisible || slotMode != SlotMode.None
                                || upPanelOpen || travelPanelOpen || hbBuildShown;
     internal bool HbBusyScene => traveling || endingFlight || openingPlaying;
@@ -292,7 +287,6 @@ public partial class GameManager
     // 알림 종류를 부르는 쪽이 정한다 (문구 낱말로 짐작하지 않는다). caption이 없으면 종류의 기본 제목(알림·확인·보상)
     void ShowFeedbackAs(string msg, HbToastKind kind, string caption = null)
     {
-        if (!UseNewUi) { ShowFeedback(msg); return; }
         feedbackTimer = 2.5f;   // 원본 ShowFeedback과 같다 (시추 알림이 이 값을 보고 차례를 기다린다)
         HomeboundUiBridge.Feedback(msg, kind, caption);
     }
@@ -300,7 +294,7 @@ public partial class GameManager
     // 강화 창·이동 목록이 떠 있는가. 이때 생긴 큰 제목 배너(단계 완료·귀환 준비)는 창이 닫힌 뒤에 띄운다 (HomeboundUiBridge)
     internal bool HbPanelUp => upPanelOpen || travelPanelOpen;
     // 화면을 덮는 창이 떠 있는가 (일시정지·설정·칸 선택·보상 고르기·다음 탐사). 이때는 큰 제목 배너를 바로 내린다: 배너가 창 위에 그려지기 때문
-    internal bool HbOverlayUp => inTitle || paused || rewardOpen || expeditionOpen || settingsOpen || HbSettings.IsVisible || forkOpen || KitModalUp
+    internal bool HbOverlayUp => inTitle || paused || expeditionOpen || HbSettings.IsVisible || forkOpen || KitModalUp
                                  || HbPause.IsVisible || slotMode != SlotMode.None;
     internal int HbRun => state.Data.expedition;
     internal int HbPlanetIndex => planetIndex;

@@ -5,12 +5,12 @@ using HbUiKit;
 // 새 UI 3단계: 키트의 일시정지(HbPause)·설정(HbSettings)·강화 창(HbUpgradePanel)을 게임에 잇는 자리.
 //  - 게임을 멈추고 푸는 일, 저장, 구매는 모두 원본 함수가 한다 (PauseGame/ResumeGame, OpenSlotPicker, QuitGame, BuyUpgrade).
 //    여기서는 화면만 키트 것으로 바꾼다. 원본은 Time.timeScale 을 쓰지 않으므로 키트도 시간을 멈추지 않는다.
-//  - UseNewUi가 false면 이 파일의 함수는 불리지 않거나 아무 일도 하지 않는다.
+//  - 예전 UI 분기는 2026-12-15에 지웠다 (원문: Backup_Code/옛UI_2026-12-15/).
 public partial class GameManager
 {
     // ---------- 시작 ----------
 
-    // 다리를 만든 직후 한 번 (HbAfterBuildUi, UseNewUi일 때만). LoadSettings()가 먼저 돌아 예전 설정 값이 읽혀 있다
+    // 다리를 만든 직후 한 번 (HbAfterBuildUi). LoadSettings()가 먼저 돌아 예전 설정 값이 읽혀 있다
     void HbMenusInit()
     {
         // 일시정지 화면의 글자. 원본의 종료 경로는 모두 저장한다 (QuitGame, OnApplicationQuit).
@@ -51,16 +51,16 @@ public partial class GameManager
 
     // ---------- 설정 ----------
 
-    bool HbSettingsUp => UseNewUi && HbSettings.IsVisible;
+    bool HbSettingsUp => HbSettings.IsVisible;
 
-    // 마우스 시점 감도. 예전 UI: 설정 창의 값 그대로. 새 UI: 기본 감도 × 키트 설정의 배수 (곱하는 곳은 여기 한 곳)
-    static float HbLookSens => UseNewUi ? SensDefault * HbSettings.MouseSensitivity : MouseSens;
+    // 마우스 시점 감도: 기본 감도 × 키트 설정의 배수 (곱하는 곳은 여기 한 곳)
+    static float HbLookSens => SensDefault * HbSettings.MouseSensitivity;
 
     // 새 UI 설정의 '화면 흔들림'을 껐는가 (원본의 카메라 흔들림에도 적용한다)
-    static bool HbShakeOff => UseNewUi && !HbSettings.ShakeEnabled;
+    static bool HbShakeOff => !HbSettings.ShakeEnabled;
 
     // 원본이 카메라 위치를 직접 흔드는 곳(오프닝 추락, 이륙 컷신)에 곱하는 값. 예전 UI에서는 늘 1
-    static float HbShakeMul => UseNewUi ? HbScreenFx.ShakeScale : 1f;
+    static float HbShakeMul => HbScreenFx.ShakeScale;
 
     void HbSettingsOpen()
     {
@@ -110,7 +110,6 @@ public partial class GameManager
     // Esc 한 번에 화면이 하나만 뜨고, 닫는 Esc가 같은 프레임에 다시 열지 않게 두 조건을 함께 본다
     bool HbEscTaken()
     {
-        if (!UseNewUi) return false;
         return HbPause.IsVisible || HbSettings.IsVisible || HbKeys.IsVisible || Time.frameCount == hbMenuClosedFrame;
     }
 
@@ -144,7 +143,7 @@ public partial class GameManager
     // 일시정지 중 매 프레임 (Update). 키트 일시정지 화면이 내려가 있고 다른 창도 없으면 다시 띄운다
     void HbPauseSync()
     {
-        if (!UseNewUi || !paused || inTitle) return;
+        if (!paused || inTitle) return;
         HbPauseTableRefresh();   // 조작 키를 바꾸고 돌아왔으면 조작법 표를 다시 그린다 (HbInput.cs)
         if (slotMode != SlotMode.None || HbPause.IsVisible || HbSettings.IsVisible || HbKeys.IsVisible) return;
         HbPauseShow();
@@ -153,7 +152,6 @@ public partial class GameManager
     // ResumeGame·ReturnToTitle이 부른다 (여러 번 불러도 된다)
     void HbPauseHide()
     {
-        if (!UseNewUi) return;
         hbMenuClosedFrame = Time.frameCount;
         hbMineWait = true;   // '계속하기'를 누른 마우스 버튼이 곧바로 채굴로 이어지지 않게 (HbInput.cs)
         if (HbSettings.IsVisible) HbSettings.Hide();   // 조작 키 바꾸기 화면도 함께 닫힌다
@@ -197,7 +195,7 @@ public partial class GameManager
     // 일시정지·보상 창·이동·타이틀처럼 탐사 화면이 아닐 때는 내린다. 값이 바뀐 때에만 다시 그린다
     internal void HbUpgradeSync()
     {
-        bool want = UseNewUi && HbExploring && UpgradePanelVisible();
+        bool want = HbExploring && UpgradePanelVisible();
         if (!want)
         {
             if (hbUpShown) { hbUpShown = false; HbBuildHide(); }

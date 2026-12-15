@@ -28,10 +28,11 @@ public partial class GameManager
         bool tools = Array.IndexOf(Environment.GetCommandLineArgs(), "-toolshots") >= 0;   // 채굴 도구만 찍는다
         bool ending = EndingShotsRequested();   // 엔딩 무대의 하모니 호만 찍는다 (EndingShots.cs)
         bool fx = FxClipRequested();   // 이펙트 짧은 영상 프레임 (FxClip.cs)
-        uiShotDir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "Screenshots", tools ? "tools" : ending ? "ending" : fx ? "fxclip" : "ui"));
+        bool drone = Array.IndexOf(Environment.GetCommandLineArgs(), "-droneshots") >= 0;   // 드론 표시 4상태 × 화면비 3종만 찍는다
+        uiShotDir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "Screenshots", tools ? "tools" : ending ? "ending" : fx ? "fxclip" : drone ? "drone" : "ui"));
         Directory.CreateDirectory(uiShotDir);
         foreach (var f in Directory.GetFiles(uiShotDir, "*.png")) File.Delete(f);
-        StartCoroutine(tools ? ToolShotsRun() : ending ? EndingShotsRun() : fx ? FxClipRun() : UiShotsRun());
+        StartCoroutine(tools ? ToolShotsRun() : ending ? EndingShotsRun() : fx ? FxClipRun() : drone ? DroneShotsRun() : UiShotsRun());
     }
 
     IEnumerator Shot(string name, float settle = 0.6f)
@@ -235,10 +236,9 @@ public partial class GameManager
         Application.Quit();
     }
 
-    // 뒤 단계에서 추가한 화면(키트 일시정지·설정·조작 키 바꾸기·강화 창)을 찍는 자리. 새 UI일 때만 찍는다
+    // 뒤 단계에서 추가한 화면(키트 일시정지·설정·조작 키 바꾸기·강화 창)을 찍는 자리. 
     IEnumerator UiShotsExtra()
     {
-        if (!UseNewUi) yield break;
         var d = state.Data;
 
         // 키트 일시정지 (조작법 표 포함)
@@ -594,7 +594,6 @@ public partial class GameManager
     // 창 모드로 바꾸므로 모니터보다 큰 해상도는 운영체제가 줄일 수 있다 (로그에 실제 크기를 적는다)
     IEnumerator UiShotsAspects()
     {
-        if (!UseNewUi) yield break;
         int w0 = Screen.width, h0 = Screen.height;
         FullScreenMode m0 = Screen.fullScreenMode;
         var sizes = new[] { new Vector2Int(1600, 1000), new Vector2Int(1920, 822) };   // 16:10, 21:9 (모니터 1920x1080 안에 들어가는 크기)
@@ -656,6 +655,80 @@ public partial class GameManager
         yield return new WaitForSeconds(0.5f);
     }
 
+    // 드론 재사용 대기 표시(HbDroneBadge): 준비 · 운반/재사용 대기 · 재해로 출격 금지 · 재해 중 기지 대기를 16:9, 16:10, 21:9에서 찍는다
+    //   Build\HOMEBOUND.exe -uishots -droneshots → Screenshots/drone
+    IEnumerator DroneShotsRun()
+    {
+        float waited = 0f;
+        while (!worldReady && waited < 120f) { waited += Time.deltaTime; yield return null; }
+        yield return new WaitForSeconds(2f);
+        GameState.Slot = 1;
+        state.ResetData();
+        var d = state.Data;
+        d.tutorialVer = 1; d.tutorialStep = 6;
+        d.keyGuideShown = true; d.hopHintShown = true;
+        state.AddCargo(0, Balance.BaseBuildCost);
+        state.TryBuildBase(0);
+        d.warehouse[0] = 1840; d.warehouse[1] = 35;
+        d.levels[(int)Balance.Up.Drone] = 1;
+        ResetRunSession();
+        EnterPlanet(0);
+        StartGame();
+        HbGameLoaded();
+        UiShotsSettleForks();
+        yield return new WaitForSeconds(0.3f);
+        UiShotsSettleForks();
+        ClearNova();
+
+        int w0 = Screen.width, h0 = Screen.height;
+        FullScreenMode m0 = Screen.fullScreenMode;
+        var sizes = new[] { new Vector2Int(w0, h0), new Vector2Int(1600, 1000), new Vector2Int(1920, 822) };
+        string[] tags = { "169", "1610", "219" };
+        for (int a = 0; a < sizes.Length; a++)
+        {
+            if (a > 0) { Screen.SetResolution(sizes[a].x, sizes[a].y, FullScreenMode.Windowed); yield return new WaitForSeconds(1.0f); }
+            GameLog.Write("드론 캡처 화면비 " + tags[a] + ": 실제 " + Screen.width + "x" + Screen.height);
+            probe.position = new Vector3(40f, SurfaceY(40f, 10f) + 0.5f, 10f);
+            ResetHazard();
+            CancelDrone();
+
+            // 1) 준비: 재사용 대기 시간이 끝났다
+            droneTimer = 0f;
+            yield return Shot(tags[a] + "_drone_1_ready", 1.5f);
+            HbFontAudit(tags[a] + "_drone_1_ready");
+
+            // 2) 운반 중 · 재사용 대기: 화물을 실어 보낸 직후
+            state.AddCargo(0, 30);
+            TrySendDrone(true);
+            yield return Shot(tags[a] + "_drone_2_cooldown", 2.0f);
+            HbFontAudit(tags[a] + "_drone_2_cooldown");
+            CancelDrone();
+
+            // 3) 재해 경고 중 출격 금지
+            droneTimer = 0f;
+            hazardPhase = HazardPhase.Idle; hazardWait = 0.01f;
+            yield return new WaitForSeconds(0.3f);
+            hazardT = 60f;   // 경고 단계를 붙잡아 둔다
+            yield return Shot(tags[a] + "_drone_3_grounded", 1.2f);
+            HbFontAudit(tags[a] + "_drone_3_grounded");
+
+            // 4) 재해 중 기지 대기: 경고 중에 기지에 닿은 드론
+            state.AddCargo(0, 30);
+            StartDroneTrip();
+            droneT = 0.999f;
+            hazardT = 60f;
+            yield return Shot(tags[a] + "_drone_4_sheltered", 1.2f);
+            HbFontAudit(tags[a] + "_drone_4_sheltered");
+            ResetHazard();
+            CancelDrone();
+            ClearNova();
+        }
+        Screen.SetResolution(w0, h0, m0);
+        yield return new WaitForSeconds(0.5f);
+        GameLog.Write("드론 캡처 끝");
+        Application.Quit();
+    }
+
     // 카메라가 한 지점을 보게 한다 (캡처용)
     void UiShotsFace(Vector3 at)
     {
@@ -668,7 +741,6 @@ public partial class GameManager
     // 키트 화면이 남아 있으면 모두 닫는다
     void HbUiShotsCloseOverlays()
     {
-        if (!UseNewUi) return;
         if (HbSettings.IsVisible) HbSettings.Hide();   // 조작 키 바꾸기 화면도 함께 닫힌다
         if (paused) ResumeGame();
         if (HbPause.IsVisible) HbPause.Hide();

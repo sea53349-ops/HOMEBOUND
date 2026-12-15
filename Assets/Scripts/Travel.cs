@@ -275,7 +275,7 @@ public partial class GameManager
 
         travelLabel.text = label ?? (Balance.Planets[p].name + "으로 비행 중...");
         travelLabel.color = new Color(0.85f, 0.93f, 1f, 0f);
-        travelLabel.gameObject.SetActive(!UseNewUi);
+        travelLabel.gameObject.SetActive(false);
         // 새 UI: 비행 문구는 키트의 아래 띠(목적지 + 진행 막대)가 대신한다. 3D 비행 장면은 그대로다
         string tip = label == null ? Balance.Planets[p].desc : null;
         if (quickTrip) tip = KeyLabel(KeyInteract, "F") + " / " + KeyLabel(KeyJump, "Space") + " 건너뛰기";
@@ -599,12 +599,9 @@ public partial class GameManager
     void TravelHidePlanetUi()
     {
         if (hud != null) hud.SetActive(false);
-        if (UseNewUi)
-        {
-            HbUiKit.HbHud.SetVisible(false, 0.12f);   // 다리도 비행 중(HbExploring=false)이면 숨기지만 0.25초 늦다
-            HbUiKit.HbToast.ClearAll();
-            HbUiKit.HbScreenFx.BannerHide();
-        }
+        HbUiKit.HbHud.SetVisible(false, 0.12f);   // 다리도 비행 중(HbExploring=false)이면 숨기지만 0.25초 늦다
+        HbUiKit.HbToast.ClearAll();
+        HbUiKit.HbScreenFx.BannerHide();
         if (bigCur != null && !bigHidden) { bigHidden = true; BigCardHide(true); }   // 큰 안내 카드: 남은 시간을 멈추고 내린다 (도착 뒤 다시 뜬다)
         if (hazardPhase != HazardPhase.Idle) ResetHazard();   // 재해 원·낙하물·경고 띠
         HbOreMarksClear();
