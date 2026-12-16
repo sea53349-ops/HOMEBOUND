@@ -53,6 +53,7 @@ import math, sys, json, statistics
 
 P = dict(
     goal_mul=[1, 14, 200, 800],       # Balance.ExpeditionGoalMul (예전 1/18/120/1000)
+    final_run_mul=[1, 2, 2],          # Balance.FinalStageGoalRunMul (마지막 용암 단계만, 표를 넘은 회차는 1)
     cost_mul=[0.9, 30, 160, 450],     # Balance.ExpeditionCostMul (예전 1/30/160/450, 그 전 1/20/130/700)
     stage=[200, 1200, 1600, 1500],    # Balance.Stages[].oreAmount (예전 200/1200/3000/600)
     free_stage=[4, 1.3, 1, 1],        # Balance.FreeRunStageMul (무한 모드 단계별 목표 배율)
@@ -324,6 +325,7 @@ def convert(s):
 def stage_goal(s, i):
     m = P['free_stage'][i] if s.run > len(P['goal_mul']) else 1
     if s.relic == 5 and i < len(RELIC_SHORTCUT): m *= RELIC_SHORTCUT[i]   # 유물 '지름길 항로'
+    if i == 3 and s.run <= len(P['final_run_mul']): m *= P['final_run_mul'][s.run - 1]   # 마지막(용암) 단계 회차 배율
     return round(P['stage'][i] * goal_scale(s.run) * m)
 
 def cur_stage(s):
@@ -560,7 +562,8 @@ elif MODE == 'forks':
             rows, tot = play_avg(prio, fk)
             tots.append(tot)
             cells = ' | '.join(f"{m:4.1f} {b:2d} {gx:3.0f}s {gm:2.0f}s" for m, b, gx, gm, *_ in rows)
-            ok = rows[0][0] > rows[1][0] > rows[2][0] and max(r[2] for r in rows) <= 180
+            # 2026-12-16: 용암 단계 배율 뒤 '정제 먼저'의 3회차가 2회차보다 조금 길 수 있다 (Balance.FinalStageGoalRunMul)
+            ok = rows[0][0] > rows[1][0] and rows[2][0] <= rows[1][0] + 2.5 and max(r[2] for r in rows) <= 180
             bad += not ok
             nev = '; '.join(f"{i+1}:{','.join(r[4])}" for i, r in enumerate(rows) if r[4])
             extra.append(rows)

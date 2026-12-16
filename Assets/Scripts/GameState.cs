@@ -471,7 +471,9 @@ public class GameState
     // 무한 모드(표를 넘은 회차)는 단계마다 FreeRunStageMul을 더 곱한다 (1단계가 0.1~0.3분 만에 끝나던 문제)
     public double StageGoal(int s) => Math.Round(Balance.Stages[s].oreAmount * ExpScale
         * (FreeRuns(Balance.ExpeditionGoalMul) > 0 ? Balance.FreeRunStageMul[Mathf.Clamp(s, 0, Balance.FreeRunStageMul.Length - 1)] : 1)
-        * (HasRelic(Balance.RelicShortcut) && s >= 0 && s < Balance.RelicShortcutGoalMul.Length ? Balance.RelicShortcutGoalMul[s] : 1));   // 유물 '지름길 항로'
+        * (HasRelic(Balance.RelicShortcut) && s >= 0 && s < Balance.RelicShortcutGoalMul.Length ? Balance.RelicShortcutGoalMul[s] : 1)   // 유물 '지름길 항로'
+        * (s == Balance.Stages.Length - 1 && Data.expedition >= 1 && Data.expedition <= Balance.FinalStageGoalRunMul.Length
+            ? Balance.FinalStageGoalRunMul[Data.expedition - 1] : 1));   // 마지막(용암) 단계 회차 배율 (무한 모드는 1)
     // 마지막 단계의 용암 결정 채굴 목표 (직접 캔 양만 센다. 시추 설비는 넣지 않는다)
     int FinalStage => Balance.Stages.Length - 1;
     public bool FinalOreMet => Balance.Stages[FinalStage].ore < 0 || Data.mined[Balance.Stages[FinalStage].ore] >= StageGoal(FinalStage);
