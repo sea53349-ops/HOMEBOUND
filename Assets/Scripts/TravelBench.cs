@@ -28,6 +28,76 @@ public partial class GameManager
         Hb.StartCoroutine(Hb.TravelBenchRun());
     }
 
+    // 귀환 이륙·엔딩 시작 멈칫함 측정 (-travelbench -endbench): 1회차 귀환(지구 모델 읽기 → 이륙 → 지구 비행)과
+    // 마지막 회차 엔딩 시작(미지의 행성 모델 읽기 → 이륙 → 비행 → 무대 시작 8초)을 돌리며 100ms 넘는 프레임과 메모리를 적는다
+    IEnumerator EndBenchWatch(string tag, Func<bool> done, float maxTime)
+    {
+        int spikes = 0; float worst = 0f, t = 0f;
+        yield return null;
+        while (!done() && t < maxTime)
+        {
+            yield return null;
+            float ms = Time.unscaledDeltaTime * 1000f;
+            t += Time.unscaledDeltaTime;
+            if (ms > 100f) { spikes++; GameLog.Write("[ENDBENCH] " + tag + " " + t.ToString("0.0") + "초 프레임 " + ms.ToString("0") + "ms"); }
+            worst = Mathf.Max(worst, ms);
+        }
+        GameLog.Write("[ENDBENCH] " + tag + " 끝: " + t.ToString("0.0") + "초, 100ms 넘는 프레임 " + spikes + "개, 최악 " + worst.ToString("0") + "ms, 메모리 "
+            + (UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong() >> 20) + "MB");
+    }
+    IEnumerator EndBenchRun()
+    {
+        // 2회차 끝 상태: 강화는 회차 최대, 기지/탐사선 강화 6, 네 행성 모두 기지 (큰 기지·높은 단계 탐사선에서 재야 실제와 같다)
+        var bd = state.Data;
+        bd.expedition = 2;
+        for (int i = 0; i < bd.levels.Length; i++)
+            if (!Balance.IsRemoved(i) && i != (int)Balance.Up.BaseEvolve && i != (int)Balance.Up.Drone) bd.levels[i] = Balance.RunLevelCapFor(i, 2);
+        bd.levels[(int)Balance.Up.BaseEvolve] = Balance.EvolveCapAt(2);
+        for (int bp = 0; bp < Balance.Planets.Length; bp++) { state.AddCargo(0, Balance.BaseBuildCost * 1000); state.TryBuildBase(bp); }
+        for (int i = 0; i < bd.cargo.Length; i++) bd.cargo[i] = 0;
+        EnterPlanet(3);
+        yield return new WaitForSeconds(4f);
+        GameLog.Write("[ENDBENCH] 2회차 끝 상태: 탐사선 단계 " + state.ProbeTier + ", 기지 단계 " + state.VisualTier(3) + ", 시작 메모리 " + (UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong() >> 20) + "MB");
+        // 1) 1회차 귀환
+        // 같은 귀환을 세 번 되풀이한다: 메모리가 번마다 늘면 새는 것이다
+        bool fin = false;
+        for (int rep = 1; rep <= 3; rep++)
+        {
+            ClearNova();
+            fin = false;
+            StartCoroutine(EndBenchWrap(EndingSequence(), () => fin = true));
+            yield return EndBenchWatch("귀환 " + rep, () => fin, 90f);
+            yield return new WaitForSeconds(1f);
+            // 결과 창은 닫기만 한다 (CloseExpeditionScreen은 다음 회차로 넘겨 버린다: 같은 2회차 귀환을 되풀이해야 한다)
+            expeditionOpen = false;
+            if (expeditionPanel != null) expeditionPanel.SetActive(false);
+            state.Data.expedition = 2;
+            endingFlight = false; traveling = false;
+            EnterPlanet(3); ClearFade();
+            yield return new WaitForSeconds(3f);
+            yield return Resources.UnloadUnusedAssets();
+            System.GC.Collect();
+            yield return null;
+            GameLog.Write("[ENDBENCH] 귀환 " + rep + " 뒤 용암 행성으로 돌아와 정리한 메모리 " + (UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong() >> 20) + "MB");
+        }
+        // 2) 마지막 회차 엔딩 시작
+        state.Data.expedition = Balance.FinalExpedition; state.Data.finalSeen = false;
+        if (expeditionOpen) CloseExpeditionScreen();
+        state.Data.expedition = Balance.FinalExpedition; state.Data.finalSeen = false;
+        endingFlight = false; traveling = false;
+        EnterPlanet(3); ClearFade();
+        yield return new WaitForSeconds(3f);
+        ClearNova();
+        StartCoroutine(EndingSequence());
+        float until = -1f;
+        yield return EndBenchWatch("엔딩", () =>
+        {
+            if (until < 0f && unknownRoot != null) until = Time.unscaledTime + 8f;
+            return until > 0f && Time.unscaledTime > until;
+        }, 120f);
+    }
+    IEnumerator EndBenchWrap(IEnumerator inner, Action after) { yield return inner; after(); }
+
     IEnumerator TravelBenchRun()
     {
         float waited = 0f;
@@ -46,6 +116,7 @@ public partial class GameManager
         yield return new WaitForSeconds(3f);
 
         if (Array.IndexOf(Environment.GetCommandLineArgs(), "-aimcheck") >= 0) { yield return AimCheckRun(); Application.Quit(); yield break; }
+        if (Array.IndexOf(Environment.GetCommandLineArgs(), "-endbench") >= 0) { yield return EndBenchRun(); Application.Quit(); yield break; }
 
         int[] route = { 1, 2, 3, 0, 1, 2, 3, 0 };
         int spikes = 0;

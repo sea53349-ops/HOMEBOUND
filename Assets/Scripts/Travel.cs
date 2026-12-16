@@ -153,7 +153,9 @@ public partial class GameManager
         float cruiseTime = quickTrip ? TravelTimeRepeat : TravelTime;
         if (!endingLeg) Sfx.Play("takeoff");
         Sfx.StopAmbience();
-        if (planetOverride == null) { PrewarmGround(p); PrebakeAimMeshes(); }   // 목적지 지표 텍스처를 비행하는 동안 미리 만든다 (착륙 프레임 멈춤 방지, GroundPrewarm.cs)
+        // 엔딩 비행(지구·미지의 행성)도 끝에 EnterPlanet(p)로 암석 행성 땅을 만든다: 미리 만들지 않아 도착 프레임이 517~533ms 멈췄다 (-travelbench -endbench)
+        PrewarmGround(p);
+        if (planetOverride == null) PrebakeAimMeshes();   // 목적지 지표 텍스처를 비행하는 동안 미리 만든다 (착륙 프레임 멈춤 방지, GroundPrewarm.cs)
 
         // 일반 행성 이동: 세워 둔 탐사선이 화염을 뿜으며 떠오르는 짧은 장면 (처음 가는 행성이면 조금 길게).
         // 엔딩 비행(이미 LiftoffSequence로 이륙했다)과 검은 화면에서 시작하는 비행은 건너뛴다. 끝 무렵 검게 닫힌다

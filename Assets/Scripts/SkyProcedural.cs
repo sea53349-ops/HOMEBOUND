@@ -86,6 +86,8 @@ public partial class GameManager
     }
 
     // 성공하면 true. 셰이더를 못 찾으면 예전 파노라마 그림으로 돌아간다
+    // 행성 옆의 작은 위성: 반쯤 깎인 잿빛 덩어리라 정체 모를 물체로 보였다 (2026-12-16 사용자 요청으로 끔)
+    const bool ShowSkyMoon = false;
     bool ApplyProceduralSky(Balance.PlanetDef def, bool space)
     {
         if (proceduralSkyShader == null)
@@ -127,7 +129,7 @@ public partial class GameManager
         skyMat.SetColor("_PlanetColorB", s.planetB);
         skyMat.SetColor("_PlanetRim", s.planetRim);
         skyMat.SetVector("_MoonDir", s.moonDir);
-        skyMat.SetFloat("_MoonRadius", s.moonRadius);
+        skyMat.SetFloat("_MoonRadius", ShowSkyMoon ? s.moonRadius : 0f);   // 0이면 셰이더가 위성을 그리지 않는다
         skyMat.SetFloat("_Seed", s.seed);
 
         RenderSettings.skybox = skyMat;
