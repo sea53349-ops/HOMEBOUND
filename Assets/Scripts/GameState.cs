@@ -820,7 +820,7 @@ public class GameState
     //   Lv8을 넘은 레벨은 RefineGrowthHigh만큼만 오른다 (정제가 비용보다 빨리 커지지 않게)
     public double RefineAt(int refine, int lava) => Math.Pow(Balance.RefineGrowth, Math.Min(refine, Balance.HighLevelFrom))
         * Math.Pow(Balance.RefineGrowthHigh, Math.Max(0, refine - Balance.HighLevelFrom)) * Milestone(refine) * PerkBonus(1) * RewardBonus(2);
-    // 매장지 1곳 채굴량: 기본 6 × 1.35^채집 증폭 레벨 × 10레벨마다 ×2 × 연구·보상·항성 데이터 배율
+    // 매장지 1곳 채굴량 (10레벨 ×2는 붙지 않는다)
     //   기본 양(회차별 3·6·9…) × (1 + 채굴 팔 레벨) × (1 + 채집 증폭 25% × 레벨) × 연구·보상·항성 데이터
     public double DepositAmount => DepositAt(Level(Balance.Up.Collect));
     public double DepositAt(int lv) => DepositAt(lv, Level(Balance.Up.Mining));

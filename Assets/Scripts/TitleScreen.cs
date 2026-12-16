@@ -26,16 +26,17 @@ public partial class GameManager
         "강화 창은 방향키나 마우스 휠로 고르고, Enter나 클릭으로 강화해요.",
         "크리스탈 행성에선 찾은 광물이 잠깐만 보여요. 보일 때 얼른 캐요.",           // CrystalRule.cs
         "캐낸 매장지는 시간이 지나면 다시 자라요. 다시 자란 곳은 다시 스캔해야 보여요.",   // Prestige.cs
-        "화물칸·정제·채집·시추 강화는 10레벨마다 효과가 두 배로 뛰어요.",   // GameState.Milestone을 곱하는 네 가지
+        "화물칸·정제·시추 강화는 10레벨마다 효과가 두 배로 뛰어요.",   // GameState.Milestone을 곱하는 세 가지 (채집 증폭은 이제 레벨마다 +25%라 빠졌다). 1회차 최대 Lv8이라 2회차부터
         "항성 데이터는 다음 탐사 전체를 강하게 해요. 많이 캘수록 많이 받아요.",
-        "탐사를 거듭할수록 광물이 단단하고 커져요. 채굴 팔을 미리 올려 두세요.",
+        "탐사를 거듭할수록 광물이 단단해지지만 한 곳에서 나오는 양도 늘어요. 채굴 팔을 미리 올려 두세요.",   // Balance.RunHardness, BaseYield
         "기지·탐사선 강화를 1·2·3번째로 할 때마다 갈림길을 골라요. 고른 길은 그 탐사 동안 유지돼요.",   // GameState.ForkStep
         "지구까지 가는 길은 멀어요. 그래도 연료는 거짓말을 안 해요.",
         "E 스캔으로 숨은 광물을 찾아요. 찾은 광물은 계속 보이지만 크리스탈 행성에선 금방 숨어요.",   // 0번의 크리스탈 숨김 뒤 판 (CrystalRule.cs)
     };
     // 팁마다 보여 줄 최소 회차 (LoadingTips와 같은 순서). 세이브 칸 가운데 가장 앞선 회차와 비교해, 아직 겪지 않은 규칙은 미리 말하지 않는다.
-    // 크리스탈 숨김·다시 자란 매장지·항성 데이터·단단해지는 광물은 2회차부터(Balance.CrystalHideFromRun), 광역 채굴은 3회차부터(강화 minExpedition)
-    static readonly int[] LoadingTipMinRun = { 1, 3, 1, 1, Balance.CrystalHideFromRun, 2, 1, 2, 2, 1, 1, Balance.CrystalHideFromRun };
+    // 크리스탈 숨김·항성 데이터·단단해지는 광물은 2회차부터(Balance.CrystalHideFromRun), 광역 채굴은 3회차부터(강화 minExpedition).
+    // 매장지는 1회차부터 다시 자란다(Prestige.ScheduleRegrow). 10레벨 두 배는 1회차 최대가 Lv8이라 2회차부터(Balance.RunLevelCap)
+    static readonly int[] LoadingTipMinRun = { 1, 3, 1, 1, Balance.CrystalHideFromRun, 1, 2, 2, 2, 1, 1, Balance.CrystalHideFromRun };
     // 팁마다 보여 줄 최대 회차 (0 = 끝까지). 0번 "한 번 찾은 광물은 계속 보여요"는 크리스탈 숨김 규칙 전까지만, 그 뒤는 11번이 맡는다
     static readonly int[] LoadingTipMaxRun = { Balance.CrystalHideFromRun - 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
     int loadingTipRun = 1;   // 로딩 화면을 만들 때 세이브 칸에서 읽는다
