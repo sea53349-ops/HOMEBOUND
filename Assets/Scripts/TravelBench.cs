@@ -45,6 +45,8 @@ public partial class GameManager
         UiShotsSettleForks();
         yield return new WaitForSeconds(3f);
 
+        if (Array.IndexOf(Environment.GetCommandLineArgs(), "-aimcheck") >= 0) { yield return AimCheckRun(); Application.Quit(); yield break; }
+
         int[] route = { 1, 2, 3, 0, 1, 2, 3, 0 };
         int spikes = 0;
         float worst = 0f;
@@ -73,5 +75,52 @@ public partial class GameManager
         GameLog.Write("[TRAVELBENCH] 끝: 이동 " + route.Length + "번, 100ms 넘는 프레임 " + spikes + "개, 최악 " + worst.ToString("0") + "ms");
         yield return new WaitForSeconds(0.5f);
         Application.Quit();
+    }
+
+    // 기지 조준 진단 (-travelbench -aimcheck, 7차 4번): 기지 단계 0~3을 세우고, 기지 둘레 8방향 × 제출 거리 안 여러 거리에서
+    // 기지 가운데를 보는 수평 시선(봇처럼 기지 중심 + 2.2m를 보는 시선 포함)과 아래위 시선 중 기지에 맞는 비율을 적는다
+    IEnumerator AimCheckRun()
+    {
+        var d = state.Data;
+        d.baseBuilt[0] = true;
+        Cursor.lockState = CursorLockMode.Locked;
+        for (int tier = 0; tier <= 3; tier++)
+        {
+            d.levels[(int)Balance.Up.BaseEvolve] = tier;
+            RefreshEvolveVisuals();
+            yield return null; yield return null;
+            var rs = baseRoot != null ? baseRoot.GetComponentsInChildren<Renderer>() : new Renderer[0];
+            Bounds bb = rs.Length > 0 ? rs[0].bounds : new Bounds();
+            foreach (var r in rs) bb.Encapsulate(r.bounds);
+            int botHit = 0, botTotal = 0, pitchHit = 0, pitchTotal = 0, reachOk = 0, reachTotal = 0;
+            var sb = new System.Text.StringBuilder();
+            for (int a = 0; a < 8; a++)
+            {
+                float ang = a * 45f * Mathf.Deg2Rad;
+                Vector3 dir = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+                for (float dist = BaseApproachR + 0.5f; dist <= BaseReach - 0.3f; dist += 1f)
+                {
+                    Vector3 pos = BaseOrigin + dir * dist;
+                    if (Blocked(pos.x, pos.z)) continue;
+                    probe.position = new Vector3(pos.x, SurfaceY(pos.x, pos.z) + 0.5f, pos.z);
+                    Vector3 eye = probe.position + Vector3.up * EyeHeight;
+                    Vector3 aimAt = BaseOrigin + Vector3.up * 2.2f;
+                    yaw = Mathf.Atan2(BaseOrigin.x - eye.x, BaseOrigin.z - eye.z) * Mathf.Rad2Deg;
+                    pitch = Mathf.Atan2(eye.y - aimAt.y, new Vector2(aimAt.x - eye.x, aimAt.z - eye.z).magnitude) * Mathf.Rad2Deg;
+                    shakeT = 0f; camPunch = 0f;
+                    UpdateCamera(); aimFrame = -1;
+                    botTotal++; if (AimTarget() == 1) botHit++;
+                    reachTotal++; if (BaseTargeted() && !AimingAtParked()) reachOk++;
+                    for (float pt = -40f; pt <= 20f; pt += 5f)
+                    {
+                        pitch = pt; UpdateCamera(); aimFrame = -1;
+                        pitchTotal++; if (AimTarget() == 1) pitchHit++;
+                    }
+                }
+            }
+            GameLog.Write("[AIMCHECK] 기지 단계 " + tier + ": 크기 " + bb.size.x.ToString("0.0") + "×" + bb.size.y.ToString("0.0") + "×" + bb.size.z.ToString("0.0")
+                + "m, 제출 거리 " + BaseApproachR.ToString("0.0") + "~" + BaseReach.ToString("0.0") + "m, 봇 시선(중심+2.2m) 맞음 " + botHit + "/" + botTotal
+                + ", 수직 시선 -40~+20도 맞음 " + pitchHit + "/" + pitchTotal + ", F로 기지 창이 열리는 자리 " + reachOk + "/" + reachTotal);
+        }
     }
 }

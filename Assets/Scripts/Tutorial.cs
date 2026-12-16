@@ -13,7 +13,7 @@ public partial class GameManager
         "<b>E</b>를 누르면 주변의 광물 매장지가 드러납니다.",
         "광물 가까이 가서 <b>좌클릭</b>을 누르고 있으면 캐져요. 캔 광석은 화물칸에 쌓입니다.",
         "행성 중앙(착륙 지점)에서 <b>B</b>를 누르세요. 같은 행성 광석 5개가 필요합니다.",
-        "기지 근처에서 기지에 커서를 맞추고 <b>F</b>를 누르면 화물이 창고에 들어가고 강화 창이 열립니다.",
+        "기지 근처에서 <b>F</b>를 누르면 화물이 창고에 들어가고 강화 창이 열립니다.",
         "강화 창에서 칸을 <b>클릭</b>하거나 <b>↑↓</b>로 고르고 <b>Enter</b>로 강화하세요.",
     };
     // 단계 대사: 노바가 말하며 단계를 알려 준다 (카드 문구와 같은 행동을 가리킨다)
@@ -231,18 +231,18 @@ public partial class GameManager
 
     bool AimingAtBase() => AimTarget() == 1;
     bool AimingAtParked() => parkedProbe != null && AimTarget() == 2;
-    bool BaseTargeted() => AtBase() && AimingAtBase();
+    bool BaseTargeted() => AtBase();   // 제출 거리 안이면 시선과 상관없이 기지가 F의 대상이다 (탐사선 조준이 먼저, HandleBaseInput)
 
-    // 기지 근처에서, 커서가 기지 위에 있을 때만 보이고, 커서를 따라간다 (화면 밖으로 나가지 않게 가장자리에서 멈춘다)
+    // 기지 제출 거리 안·탐사선 조준·드론·하모니 잔해일 때 F가 하는 일을 아래 가운데 행동 안내에 띄운다
     void UpdateInteractPrompt()
     {
         if (interactRoot == null) return;
         // F 하나가 상황에 따라 세 가지 일을 한다 (HandleBaseInput): 지금 F가 하는 일을 조준점 옆에 늘 보여 준다
-        //   0 기지를 조준: 제출·강화 창 / 1 탐사선을 조준: 행성 이동 / 2 기지 밖에서 화물이 있고 드론이 있음: 드론 호출 (준비 중이면 남은 초)
+        //   0 기지 제출 거리 안: 제출·강화 창 / 1 탐사선을 조준: 행성 이동 / 2 기지 밖에서 화물이 있고 드론이 있음: 드론 호출 (준비 중이면 남은 초)
         //   3 기지 곁이지만 기지를 보지 않고 화물이 있음: 기지를 바라보라는 안내
         bool free = mode == Mode.Planet && probe != null && !traveling && !endingFlight && !upPanelOpen && !travelPanelOpen;
-        bool onBase = free && BaseTargeted();
-        bool onShip = free && !onBase && AimingAtParked();
+        bool onShip = free && AimingAtParked();   // 탐사선 조준이 먼저 (HandleBaseInput과 같은 순서)
+        bool onBase = free && !onShip && BaseTargeted();
         bool hasCargo = state.CargoTotal > 0;
         bool here = state.IsBaseBuilt(planetIndex);
         bool drone = free && !onBase && !onShip && here && hasCargo && !AtBase() && state.HasDrone && !droneBusy;

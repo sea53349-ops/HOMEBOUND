@@ -61,8 +61,10 @@ public partial class GameManager
                 ShowFeedback("이 행성엔 아직 기지가 없습니다. 착륙 지점에서 " + KeyWith(KeyBuild, "B", "로", "로") + " 탐사기지를 세우세요 (" + Balance.OreName[Balance.Planets[planetIndex].ore] + " " + Balance.BaseBuildCost + "개)");
             else if (!AtBase()) TrySendDrone();   // 기지 밖: 드론으로 화물을 창고에 보낸다 (드론이 없으면 안내만)
             else if (upPanelOpen) OpenUpgradePanel(false);   // 강화 창이 열려 있으면 F는 창을 닫는다
-            else if (AimingAtBase()) { if (state.CargoTotal > 0) SubmitCargo(); OpenUpgradePanel(true); }   // 기지에 커서를 맞췄을 때만: 화물을 넣고 강화 창을 연다
-            else ShowFeedback("탐사기지에 커서를 맞추고 " + KeyWith(KeyInteract, "F", "를", "를") + " 누르세요");
+            // 기지 제출 거리 안이면 어디를 보든 화물을 넣고 강화 창을 연다 (탐사선을 조준했을 때만 위에서 행성 목록).
+            // 예전에는 기지에 커서를 맞춰야 했는데, 1단계 기지(높이 4.5m, 가운데가 빈 낮은 모델)는 제출 거리 안에서 기지 쪽을 봐도
+            // 맞는 시선이 20~41%뿐이었다 (7차 4번, -travelbench -aimcheck)
+            else { if (state.CargoTotal > 0) SubmitCargo(); OpenUpgradePanel(true); }
         }
         if (KeyDown(KeyBuild, KeyCode.B)) TryBuildBase();
     }
