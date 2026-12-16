@@ -316,6 +316,37 @@ public partial class GameManager
     float probeAirT;                       // 땅에서 뜬 뒤 흐른 시간 (0이면 땅 위)
     const float JumpLandMinAir = 0.15f;    // 이보다 짧게 떠 있었으면 착지 소리를 내지 않는다
 
+    int moveSlideSide;   // 장애물을 정면으로 밀 때 비켜 가는 쪽 (+1/-1). 같은 쪽을 계속 써서 좌우로 떨지 않게
+
+    // 막힌 걸음을 벽을 따라 미끄러지게 바꾼다. 예전에는 x 또는 z 축으로만 미끄러져, 상자를 거의 정면으로 밀면 그 자리에 섰다
+    // (기지 쪽으로 똑바로 걸으면 매장지의 22~49%에서 멈췄다. 7차 3번, ReturnPathCheck.cs로 측정).
+    // 축 미끄러짐이 걸음의 40%도 못 가면 진행 방향을 30·60·90도 틀어 장애물 옆을 따라 간다 (90도 = 벽과 나란히. 뒤로 가는 방향은 쓰지 않는다).
+    // 기지 쪽으로 똑바로 걸을 때 멈추는 매장지: 암석 156 → 59, 얼음 97 → 58, 용암 244 → 130 (배치 덤프로 모의, 7차 3번).
+    // 남는 것은 상자 두 개가 겹친 'ㄱ'자 안쪽 구석이라 뒤로 돌아 나와야 한다: 귀환 화살표가 그 길을 가리킨다 (ReturnFlow.cs)
+    Vector3 SlideMove(Vector3 cur, Vector3 p, ref int side)
+    {
+        if (!Blocked(p.x, p.z) || Blocked(cur.x, cur.z)) return p;
+        Vector3 d = new Vector3(p.x - cur.x, 0f, p.z - cur.z);
+        float len = d.magnitude;
+        Vector3 best = cur;
+        float gain = 0f;
+        if (!Blocked(p.x, cur.z)) { best = new Vector3(p.x, cur.y, cur.z); gain = Mathf.Abs(d.x); }
+        if (!Blocked(cur.x, p.z) && Mathf.Abs(d.z) > gain) { best = new Vector3(cur.x, cur.y, p.z); gain = Mathf.Abs(d.z); }
+        if (gain >= len * 0.4f || len < 1e-5f) return best;
+        if (side == 0) side = 1;
+        for (int a = 30; a <= 90; a += 30)
+            for (int k = 0; k < 2; k++)
+            {
+                int sgn = k == 0 ? side : -side;
+                Vector3 rd = Quaternion.Euler(0f, sgn * a, 0f) * d;
+                Vector3 c = new Vector3(cur.x + rd.x, cur.y, cur.z + rd.z);
+                if (Blocked(c.x, c.z)) continue;
+                side = sgn;
+                return c;
+            }
+        return best;
+    }
+
     void MoveProbe(float dt, float half)
     {
         Vector2 input = MoveKeys();   // 예전 UI: WASD. 새 UI: 설정에서 바꾼 이동 키 (HbInput.cs)
@@ -333,16 +364,9 @@ public partial class GameManager
         p.x = flat.x;
         p.z = flat.y;
 
-        // 바위·소품·기지 안으로 들어갈 수 없다. 막히면 벽을 따라 미끄러진다.
+        // 바위·소품·기지 안으로 들어갈 수 없다. 막히면 벽을 따라 미끄러진다 (SlideMove).
         // 이미 막힌 곳에 서 있으면(텔레포트 직후 기지 안 등) 빠져나올 수 있게 막지 않는다
-        if (Blocked(p.x, p.z) && !Blocked(cur.x, cur.z))
-        {
-            bool canX = !Blocked(p.x, cur.z);
-            bool canZ = !Blocked(cur.x, p.z);
-            if (canX) p = new Vector3(p.x, cur.y, cur.z);
-            else if (canZ) p = new Vector3(cur.x, cur.y, p.z);
-            else p = cur;
-        }
+        p = SlideMove(cur, p, ref moveSlideSide);
         if (KeyDown(KeyJump, KeyCode.Space) && probeJumpY <= 0f && !upPanelOpen) { probeJumpVel = ProbeJumpSpeed; Sfx.Play("jump"); }
         probeJumpVel -= ProbeGravity * dt;
         probeJumpY += probeJumpVel * dt;

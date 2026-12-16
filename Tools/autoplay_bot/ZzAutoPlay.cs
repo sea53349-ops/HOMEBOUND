@@ -388,7 +388,10 @@ public partial class GameManager
             float dist = ZzFlat(p, g);
             if (dist > zzArrive)
             {
-                Vector3 dir = new Vector3(g.x - p.x, 0f, g.z - p.z).normalized;
+                // 기지로 갈 때는 게임의 길 지도(ReturnFlow.cs, 귀환 화살표와 같은 길)를 따라간다
+                Vector3 steerTo = g;
+                if (ZzFlat(g, BaseOrigin) < BaseReach + 6f && ZzFlat(p, BaseOrigin) > BaseReach + 4f) steerTo = ReturnFlowTarget(p);
+                Vector3 dir = new Vector3(steerTo.x - p.x, 0f, steerTo.z - p.z).normalized;
                 if (zzDetourT > 0f) { zzDetourT -= dt; dir = zzDetourDir; }
                 float wy = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
                 yaw = Mathf.MoveTowardsAngle(yaw, wy, 420f * dt);

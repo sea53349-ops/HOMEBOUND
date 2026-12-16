@@ -48,7 +48,14 @@ public partial class GameManager
         if (returnArrows == null) CreateReturnArrows();
         SetReturnArrowsActive(true);
 
+        // 기지를 일직선으로 가리키지 않고 바위·소품을 돌아가는 길을 가리킨다 (ReturnFlow.cs). 기지가 가까우면 일직선
         Vector3 dir = toBase.normalized;
+        if (toBase.magnitude > BaseReach + 4f)
+        {
+            Vector3 way = ReturnFlowTarget(probe.position) - probe.position;
+            way.y = 0f;
+            if (way.sqrMagnitude > 0.04f) dir = way.normalized;
+        }
         // 땅에 눕힌 평면 판을 기지 방향(yaw)으로만 돌린다. 기울이지 않으므로 어느 시점에서도 찌그러지지 않는다.
         // 판의 로컬 X축(이미지의 화살촉 방향)이 dir을 가리키도록 yaw를 맞춘다.
         float yaw = Mathf.Atan2(-dir.z, dir.x) * Mathf.Rad2Deg;

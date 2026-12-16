@@ -412,6 +412,7 @@ public partial class GameManager
         SpawnAmbientParticles(p);
         yield return null;
         SpawnPlanetFx(p);
+        if (planetOverride == null && state.IsBaseBuilt(p)) { yield return null; EnsureReturnFlow(); }   // 귀환 화살표의 길 지도 (24~32ms, ReturnFlow.cs)
         // 행성을 만든 프레임(0.2~0.5초)과 그 뒤 첫 그리기(텍스처·메시 올리기, 입자 미리 채우기)는 화면이 검은 동안 지나가게 두 프레임 기다린다.
         // 바로 페이드를 시작하면 멈춘 화면이 반쯤 밝아진 채로 보이고, 착륙 고리도 검은 화면 뒤에서 이미 반쯤 퍼진다
         yield return null;
