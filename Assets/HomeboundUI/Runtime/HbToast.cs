@@ -202,7 +202,8 @@ namespace HbUiKit
             HbTween.KillOwner(e);
             if (e.group == null) return; // 이미 파괴된 카드
             float a0 = e.group.alpha;
-            HbTween.Run(0.25f, k => { e.group.alpha = a0 * (1f - k); e.slide = 0.5f * k; e.keep = 1f - k; }, () =>
+            // 먼저 다 사라진 뒤에 자리를 내준다: 함께 줄이면 아래 카드가 반쯤 보이는 닫히는 카드 위로 올라와 글자가 겹쳐 보였다 (7차 아트 점검, 눈보라 캡처)
+            HbTween.Run(0.36f, k => { float f = Mathf.Clamp01(k / 0.55f); e.group.alpha = a0 * (1f - f); e.slide = 0.5f * f; e.keep = 1f - Mathf.Clamp01((k - 0.55f) / 0.45f); }, () =>
             {
                 entries.Remove(e);
                 if (e.rt != null) HbUI.Kill(e.rt.gameObject);

@@ -8,6 +8,9 @@ public partial class GameManager
 {
     const float UnknownArrowShowDist = 14f;   // 목표에서 이 거리(m)까지는 보이지 않는다 (F로 켜는 자리 근처)
     const float UnknownArrowFullDist = 40f;   // 이 거리(m) 이상이면 완전히 진하다
+    // 발밑 2.6m에 2.2m짜리를 그리면 눈높이 1.6m에서 화면 아래를 거의 다 덮고 노바 대사창을 가렸다 (7차 아트 점검).
+    //  6m 앞(시선 아래 약 15도, 화면 아래 3분의 1 위쪽)에 1.7m로, 가장 진해도 75%
+    const float UnknownArrowAhead = 6f, UnknownArrowLen = 1.7f, UnknownArrowAlpha = 0.75f;
 
     Transform unknownGroundArrow;
     MeshRenderer unknownArrowRend;
@@ -46,7 +49,7 @@ public partial class GameManager
             unknownOwned.Add(mat);
             var go = new GameObject("UnknownArrow");
             go.transform.SetParent(unknownRoot, true);
-            go.transform.localScale = new Vector3(ReturnMarkerLength, ReturnMarkerLength * (tex.height / (float)tex.width), 1f);
+            go.transform.localScale = new Vector3(UnknownArrowLen, UnknownArrowLen * (tex.height / (float)tex.width), 1f);
             go.AddComponent<MeshFilter>().sharedMesh = QuadMesh();
             unknownArrowRend = go.AddComponent<MeshRenderer>();
             unknownArrowRend.sharedMaterial = mat;
@@ -62,14 +65,14 @@ public partial class GameManager
 
         Vector3 dir = to.normalized;
         float yaw = Mathf.Atan2(-dir.z, dir.x) * Mathf.Rad2Deg;   // 판의 로컬 X(화살촉)가 목표를 향하게 (ReturnMarker와 같다)
-        Vector3 center = unknownPlayer.position + dir * (ReturnMarkerStart + 0.6f);
-        Vector3 back = center - dir * (ReturnMarkerLength * 0.5f), front = center + dir * (ReturnMarkerLength * 0.5f);
+        Vector3 center = unknownPlayer.position + dir * UnknownArrowAhead;
+        Vector3 back = center - dir * (UnknownArrowLen * 0.5f), front = center + dir * (UnknownArrowLen * 0.5f);
         float y = Mathf.Max(UnknownFloorY(back.x, back.z), Mathf.Max(UnknownFloorY(center.x, center.z), UnknownFloorY(front.x, front.z))) + ReturnMarkerLift;
         unknownGroundArrow.position = new Vector3(center.x, y, center.z);
         unknownGroundArrow.rotation = Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(90f, 0f, 0f);
 
         float pulse = 0.75f + 0.25f * Mathf.Sin(Time.time * 3f);
-        unknownArrowMpb.SetColor("_Color", new Color(1f, 1f, 1f, pulse * fade));
+        unknownArrowMpb.SetColor("_Color", new Color(1f, 1f, 1f, pulse * fade * UnknownArrowAlpha));
         unknownArrowRend.SetPropertyBlock(unknownArrowMpb);
     }
 }

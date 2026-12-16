@@ -466,16 +466,44 @@ public partial class GameManager
     }
 
     // 목표까지 걷는다. 다 왔으면 true. 조작할 수 없게 되면(모달·비행) false
+    // 목표 자리가 장애물(세워 둔 탐사선·잔해·바위) 안이면 가장 가까운 빈 자리로 옮긴다. 그 안에 서려다 시간을 다 썼다 (7차 마지막 오토플레이)
+    Vector3 ZzFreeNear(Vector3 g)
+    {
+        float lim = Balance.Planets[planetIndex].half - 2f;
+        if (!Blocked(g.x, g.z) && new Vector2(g.x, g.z).magnitude < lim) return g;
+        for (float r = 0.5f; r <= 8f; r += 0.5f)
+        {
+            Vector3 best = g; float bd = float.MaxValue;
+            for (int a = 0; a < 16; a++)
+            {
+                float ang = a * Mathf.PI / 8f;
+                Vector3 q = g + new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * r;
+                if (Blocked(q.x, q.z) || new Vector2(q.x, q.z).magnitude >= lim) continue;
+                float d = ZzFlat(q, probe.position);
+                if (d < bd) { bd = d; best = q; }
+            }
+            if (bd < float.MaxValue) return best;
+        }
+        return g;
+    }
+
     IEnumerator ZzWalk(Vector3 goal, float arrive, float timeout, string what, Action<bool> done)
     {
+        goal = ZzFreeNear(goal);
+        // 먼 목표는 걸어서 걸리는 시간만큼 기다린다 (눈보라 감속 몫 포함)
+        timeout = Mathf.Max(timeout, ZzFlat(probe.position, goal) / Mathf.Max(1f, state.MoveSpeed) * 2.5f + 6f);
         zzGoal = goal; zzArrive = arrive; zzLookAt = null;
         zzStuckPos = probe.position; zzStuckT = 0f; zzStuckCount = 0; zzDetourT = 0f;
-        float t = 0f;
+        float t = 0f, stallT = 0f, bestD = float.MaxValue;
         bool ok = false;
         while (true)
         {
             if (!ZzCanControl()) break;
-            if (ZzFlat(probe.position, goal) <= arrive && !zzDodging) { ok = true; break; }
+            float dNow = ZzFlat(probe.position, goal);
+            if (dNow <= arrive && !zzDodging) { ok = true; break; }
+            // 목표 바로 곁(도착 거리 + 1.5m)에서 2초 동안 더 가까워지지 못하면 닿은 것으로 본다 (장애물 모서리에 붙은 자리)
+            if (dNow < bestD - 0.05f) { bestD = dNow; stallT = 0f; } else stallT += Time.deltaTime;
+            if (dNow <= arrive + 1.5f && stallT > 2f && !zzDodging) { ok = true; break; }
             t += Time.deltaTime;
             if (t > timeout)
             {

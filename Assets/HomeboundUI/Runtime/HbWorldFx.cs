@@ -80,6 +80,9 @@ namespace HbUiKit
         //   위: 연료 패널(Margin + 66)과 광물 패널 아래 + 간격 → 130. 아래: 행성 이동 바·키 안내 위 → 200.
         //   양옆: 화면 밖으로 나가지 않게만 (광물 옆에서 뜬 "+N"이 광물에서 멀어지지 않게)
         const float SafeTop = 130f, SafeBottom = 200f, SafeSide = HbTheme.Margin, Rise = 80f;
+        /// <summary>화면 위에서 더 비워 둘 높이(px). 게임이 위쪽에 큰 띠(재해 경고)를 띄운 동안 그 아래 끝까지를 적는다 (0 = 없음).
+        /// 예전: 강화 이름 "화물칸 Lv 2"가 경고 띠 뒤에 비쳐 띠 글자와 겹쳐 보였다</summary>
+        public static float TopReserve;
 
         /// <summary>화면 좌표(픽셀) 기준 버전.</summary>
         public static void FloatTextScreen(Vector2 screenPos, string text, Color color, int size = 28)
@@ -99,7 +102,7 @@ namespace HbUiKit
                 // 떠오른 끝(위로 Rise, 튀는 크기 1.2배)까지 안쪽에 머물게 시작점을 당긴다. 예전: 기지 위 7m의 강화 이름이 연료 막대 위로 올라가 화면 위 끝에서 잘렸다
                 Rect area = HbHud.FxLayer.rect;
                 float halfH = Mathf.Ceil(t.preferredHeight) * 0.6f, halfW = Mathf.Ceil(t.preferredWidth) * 0.6f;
-                float top = area.yMax - SafeTop - Rise - halfH, bottom = area.yMin + SafeBottom + halfH;
+                float top = area.yMax - Mathf.Max(SafeTop, TopReserve) - Rise - halfH, bottom = area.yMin + SafeBottom + halfH;
                 float left = area.xMin + SafeSide + halfW, right = area.xMax - SafeSide - halfW;
                 if (top >= bottom) start.y = Mathf.Clamp(start.y, bottom, top);
                 start.x = left <= right ? Mathf.Clamp(start.x, left, right) : (area.xMin + area.xMax) * 0.5f;

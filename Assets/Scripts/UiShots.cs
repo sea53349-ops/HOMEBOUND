@@ -73,6 +73,7 @@ public partial class GameManager
         for (int k = 0; k < Balance.MiningTools.Length; k++)
         {
             d.levels[(int)Balance.Up.Mining] = Balance.MiningTools[k].minLevel;
+            d.levels[(int)Balance.Up.Cargo] = 16;   // 높은 레벨 도구는 한 번에 화물칸(30)을 채워 채굴이 멈추고 도구가 내려가 찍히지 않았다
             for (int i = 0; i < d.cargo.Length; i++) d.cargo[i] = 0;
             // 도구마다 아직 남은 광물 앞에 선다 (높은 레벨 도구는 금방 다 캐 버린다)
             Deposit near = null;

@@ -432,12 +432,15 @@ namespace HbUiKit
             int mask = g.HbEndingReady ? 1 << n : 0;
             for (int i = 0; i < n; i++) if (g.HbPlanetUnlocked(i)) mask |= 1 << i;
             int cur = g.HbPlanetIndex;
+            // 잠금 안내('기지·탐사선 Lv N 강화로 열림')는 기지 곁에서만: 들판에서는 채굴 안내·단축바와 화면 아래에 세 줄로 쌓였다 (7차 아트·디자인 점검)
+            bool near = g.HbNearBase;
+            if (near) mask |= 1 << 30;
             if (mask == pMask && cur == pIndex) return;
             pMask = mask; pIndex = cur;
             var planets = new HbPlanet[n + 1];
             for (int i = 0; i < n; i++)
-                planets[i] = new HbPlanet(g.HbPlanetName(i), g.HbPlanetUnlocked(i), "기지·탐사선 Lv " + i + " 강화로 열림");
-            planets[n] = new HbPlanet("지구", g.HbEndingReady, "귀환 조건 미달");
+                planets[i] = new HbPlanet(g.HbPlanetName(i), g.HbPlanetUnlocked(i), near ? "기지·탐사선 Lv " + i + " 강화로 열림" : null);
+            planets[n] = new HbPlanet("지구", g.HbEndingReady, near ? "귀환 조건 미달" : null);
             HbHud.SetPlanets(planets, cur);
         }
 
@@ -984,8 +987,10 @@ namespace HbUiKit
         public static void OnScanSummary(int newFound, int alreadyVisible)
         {
             if (instance == null) return;
+            // 찾았을 때는 알림 카드 대신 조준점 아래에 잠깐 떠오르는 글자: 스캔마다 카드가 쌓여 오른쪽 위가 늘 두세 장으로 붐볐다 (7차 아트·디자인 점검).
+            //   드러난 광물의 빛·고리가 이미 보이므로 수만 짧게 알린다. 못 찾았을 때만 카드로 다음 할 일을 알린다
             if (newFound > 0)
-                HbToast.Show("스캔 완료", "자원 " + newFound + "곳을 새로 찾았습니다", HbToastKind.Info);
+                HbWorldFx.FloatTextScreen(new Vector2(Screen.width * 0.5f, Screen.height * 0.42f), "광물 " + newFound + "곳 발견", HbTheme.Accent, 30);
             else if (alreadyVisible > 0)
                 HbToast.Show("스캔 완료", "새로 찾은 자원은 없습니다 · 보이는 " + alreadyVisible + "곳을 캐세요", HbToastKind.Info);
             else

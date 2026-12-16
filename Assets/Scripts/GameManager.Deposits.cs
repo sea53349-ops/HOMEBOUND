@@ -119,6 +119,10 @@ public partial class GameManager
 
     const float BlockProbeR = 0.4f;    // 탐사선 반경 여유
     const float BlockShrink = 0.7f;    // 바위 모양은 상자보다 작으니 상자 범위를 70%로 줄여 판정한다
+    // 눈높이보다 큰 바위·기둥은 80%: 70%면 모델 겉면에 0.3m까지 붙어 화면이 바위 겉면으로 가득 찼다
+    //   (용암 바위의 붉은 균열이 화면 전체를 덮어 '용암 소용돌이'처럼 보였다, 7차 아트 점검). Blocked·칸 지도·시야 검사가 모두 이 값을 쓴다
+    const float BlockShrinkTall = 0.8f, TallObstacleH = 2.5f;
+    static float ShrinkOf(Bounds b) => b.size.y > TallObstacleH ? BlockShrinkTall : BlockShrink;
 
     // 탐사선이 들어갈 수 없는 곳인지 (탐사선 반경 1.2m 여유). 세운 기지 중심도 막는다.
     bool Blocked(float x, float z)
@@ -140,7 +144,7 @@ public partial class GameManager
 
     // 바위·소품 하나(상자)가 이 자리를 막는지
     static bool ObstacleBlocks(Bounds b, float x, float z) =>
-        Mathf.Abs(x - b.center.x) < b.extents.x * BlockShrink + BlockProbeR && Mathf.Abs(z - b.center.z) < b.extents.z * BlockShrink + BlockProbeR;
+        Mathf.Abs(x - b.center.x) < b.extents.x * ShrinkOf(b) + BlockProbeR && Mathf.Abs(z - b.center.z) < b.extents.z * ShrinkOf(b) + BlockProbeR;
 
     // 매장지가 어떤 바위·소품과도 겹치지 않는지 (여유 1.5m)
     bool ClearOfObstacles(Vector3 p)

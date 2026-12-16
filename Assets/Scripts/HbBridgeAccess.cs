@@ -313,6 +313,8 @@ public partial class GameManager
     // 귀환 연료(에너지) 0~1: 화면 값은 FuelPercent()와 같은 규칙 (귀환 준비 전에는 99%에서 멈춘다)
     internal float HbFuel01 => EndingReady() ? 1f : Mathf.Clamp((float)state.FuelProgress, 0f, 0.99f);
     internal bool HbEndingReady => EndingReady();
+    // 기지 곁(강화·이동을 정하는 자리)인가: 행성 이동 바의 잠금 안내는 이때만 보인다 (HomeboundUiBridge.PushPlanets)
+    internal bool HbNearBase => probe != null && state.IsBaseBuilt(planetIndex) && AtBase();
 
     internal double HbWarehouse(int ore) => ore >= 0 && ore < state.Data.warehouse.Length ? state.Data.warehouse[ore] : 0;
     internal double HbCargoTotal => state.CargoTotal;

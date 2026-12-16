@@ -428,12 +428,15 @@ public partial class GameManager
             int shortOre;
             double lack = can ? 0 : HbUpShort(i, out shortOre);
             // 상태 표: 살 수 있음 / 모자란 양 (위 광물이 모자라면 그 광물 이름도)
+            //   가격과 같은 광물이 모자라면 빨간 가격이 이미 말한다: "6 부족 / 7"처럼 숫자를 두 번 쓰지 않는다 (모자란 양은 아래 설명 패널의 '필요·보유'에)
+            //   위 광물(변환·단계 광물)이 모자랄 때만 그 이름과 양을 적는다 (7차 아트·디자인 점검)
             if (can) hbBuildTag[k].text = "<color=" + TcGood + ">강화 가능</color>";
             else
             {
                 HbUpShort(i, out shortOre);
-                string what = shortOre != state.CostOre(i) ? OreShort(shortOre) + " " : "";
-                hbBuildTag[k].text = "<color=" + TcBad + ">" + what + HbNum(lack) + " 부족</color>";
+                hbBuildTag[k].text = shortOre != state.CostOre(i)
+                    ? "<color=" + TcBad + ">" + OreShort(shortOre) + " " + HbNum(lack) + " 부족</color>"
+                    : "";
             }
             hbBuildCost[k].text = "<color=" + (can ? TcText : TcBad) + ">" + HbNum(state.Cost(i)) + "</color>";
             int ore = state.CostOre(i);
@@ -699,11 +702,15 @@ public partial class GameManager
         // 시추는 지금 서 있는 행성의 기지만 그 행성 광물을 쌓는다 (GameState.DrillTick)
         bool hereBase = planetIndex >= 0 && planetIndex < Balance.Planets.Length && state.IsBaseBuilt(planetIndex);
         double perMin = hereBase ? state.DrillPerMinute : 0;
+        // 시추 설비가 없으면 자동 생산 줄을 비운다: 예전에는 늘 같은 안내 문장이 창 맨 위를 차지했다 (설명은 시추 설비 칸에 있다)
         string prod = perMin > 0
             ? "<color=" + TcDim + ">자동 생산</color>  지금 1분에 <color=" + TcGood + ">+" + HbNum(perMin) + " " + Balance.OreName[Balance.Planets[planetIndex].ore] + "</color>  <color=" + TcDim + ">(이 행성 기지)</color>"
             : state.HasDrill
                 ? "<color=" + TcDim + ">자동 생산  이 행성에 기지가 없어 시추가 멈춰 있어요</color>"
-                : "<color=" + TcDim + ">자동 생산  시추 설비를 강화하면 이 행성 기지가 스스로 캡니다</color>";
-        return prod + "\n<color=" + TcDim + ">갈림길</color>  " + ForkSummary();
+                : "";
+        bool anyFork = false;
+        if (state.Data.forks != null) foreach (int f in state.Data.forks) if (f > 0) { anyFork = true; break; }
+        string forks = anyFork ? "<color=" + TcDim + ">갈림길</color>  " + ForkSummary() : "";
+        return prod.Length > 0 && forks.Length > 0 ? prod + "\n" + forks : prod + forks;
     }
 }

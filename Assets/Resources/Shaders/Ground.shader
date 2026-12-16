@@ -85,8 +85,16 @@ Shader "Homebound/Ground"
                 mixT = smoothstep(0.38, 0.62, tex2D(_NoiseTex, uv * 0.37).r) * _AntiTile;
 
             fixed3 c = lerp(tex2D(_MainTex, uv).rgb, tex2D(_MainTex, uv2).rgb, mixT) * _Color.rgb;
-            c *= tex2D(_DetailAlbedoMap, IN.uv_DetailAlbedoMap).rgb * 2.0;
-            fixed3 g = tex2D(_GrainTex, IN.uv_GrainTex).rgb * 2.0;
+            // 디테일(약 10m 주기)과 잔자갈(2.4m 주기)도 같은 방식으로 돌린 사본과 섞는다: 얼음·크리스탈처럼 그림이 매끈한 땅에서
+            // 두 무늬의 둥근 얼룩이 일정한 간격으로 줄지어 물방울 무늬처럼 보였다 (7차 아트 점검). 섞는 잡음은 각자 다른 크기로 (같이 바뀌면 경계가 보인다)
+            float2 ud = IN.uv_DetailAlbedoMap;
+            float2 ud2 = float2(ud.x * sn + ud.y * cs, -ud.x * cs + ud.y * sn) * 0.73 + float2(0.21, 0.53);
+            half mixD = _AntiTile > 0.001 ? smoothstep(0.3, 0.7, tex2D(_NoiseTex, uv * 1.13 + 0.5).r) : 0;
+            c *= lerp(tex2D(_DetailAlbedoMap, ud).rgb, tex2D(_DetailAlbedoMap, ud2).rgb, mixD) * 2.0;
+            float2 ugc = IN.uv_GrainTex;
+            float2 ugc2 = float2(ugc.x * cs - ugc.y * sn, ugc.x * sn + ugc.y * cs) * 0.83 + float2(0.61, 0.17);
+            half mixG = _AntiTile > 0.001 ? smoothstep(0.3, 0.7, tex2D(_NoiseTex, uv * 3.7 + 0.25).r) : 0;
+            fixed3 g = lerp(tex2D(_GrainTex, ugc).rgb, tex2D(_GrainTex, ugc2).rgb, mixG) * 2.0;
             // 잔자갈 무늬는 2.4m마다 반복되므로 먼 언덕에서는 격자처럼 보인다: 가까운 곳에만 입히고 멀어질수록 흐리게
             float camDist = distance(IN.worldPos, _WorldSpaceCameraPos);
             half fade = saturate((_GrainFar - camDist) / max(_GrainFar - _GrainNear, 0.01));

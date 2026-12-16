@@ -787,8 +787,28 @@ public partial class GameManager
         dir.y = 0f;
         if (dir.sqrMagnitude < 0.01f) dir = Vector3.back;
         dir.Normalize();
-        Vector3 side = Quaternion.Euler(0f, 35f, 0f) * dir;
-        Vector3 low = center + side * (size * 1.6f + 5f);
+        // 카메라 자리: 35도 옆을 먼저, 막혔으면 다른 각도. 자리와 탐사선 사이(시선)에 기지 몸체·바위가 없어야 한다
+        //   예전: 탐사선이 기지 곁에 서 있으면 35도 자리가 기지 모델 속이라 이륙 첫 장면이 기지 벽으로 가득 찼다 (7차 아트 점검, 2회차 이륙)
+        float camDist = size * 1.6f + 5f;
+        Vector3 low = center + Quaternion.Euler(0f, 35f, 0f) * dir * camDist;
+        foreach (float ang in new[] { 35f, -35f, 70f, -70f, 110f, -110f, 150f, -150f, 0f, 180f })
+        {
+            Vector3 cand = center + Quaternion.Euler(0f, ang, 0f) * dir * camDist;
+            bool clear = true;
+            for (int k = 0; k <= 8 && clear; k++)
+            {
+                Vector3 q = Vector3.Lerp(cand, center, k / 8f * 0.75f);   // 탐사선 자기 상자 앞까지만
+                if (BaseBodyBlocks(q.x, q.z, 1f)) clear = false;
+                else for (int oi = 0; oi < obstacles.Count; oi++)
+                {
+                    if (oi == parkedObstacle) continue;   // 탐사선 자신
+                    var ob = obstacles[oi];
+                    if (Mathf.Abs(q.x - ob.center.x) < ob.extents.x + 0.5f && Mathf.Abs(q.z - ob.center.z) < ob.extents.z + 0.5f && ob.max.y > SurfaceY(q.x, q.z) + 1f)
+                    { clear = false; break; }
+                }
+            }
+            if (clear) { low = cand; break; }
+        }
         low.y = SurfaceY(low.x, low.z) + 1.2f;
         Vector3 camFrom = cam.transform.position;
         Quaternion rotFrom = cam.transform.rotation;

@@ -627,7 +627,7 @@ public partial class GameManager
         {
             if (i == parkedObstacle) continue;   // 세워 둔 탐사선 자신 (바라보는 대상)
             var o = obstacles[i];
-            Bounds os = new Bounds(o.center, o.size * BlockShrink);   // 바위 모양은 상자보다 작다 (Blocked와 같은 비율)
+            Bounds os = new Bounds(o.center, o.size * ShrinkOf(o));   // 바위 모양은 상자보다 작다 (Blocked와 같은 비율)
             if (os.Contains(target)) continue;
             if (os.IntersectRay(ray, out float ho) && ho < len) return false;
         }

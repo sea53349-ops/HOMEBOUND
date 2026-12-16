@@ -168,6 +168,25 @@ namespace HbUiKit
             HbUI.Place(skipText.rectTransform, HbUI.BR, HbUI.BR, new Vector2(-24f, 10f), new Vector2(360f, 20f));
         }
 
+        /// <summary>지금 단계 카드의 키와 문구만 바꿉니다 (단계는 그대로, 움직임 없이). 같은 단계라도 상황에 따라 할 일이 다를 때 씁니다.</summary>
+        public static void SetCurrent(string key, string action)
+        {
+            if (!active || waiting || steps == null || index >= steps.Length || card == null) return;
+            var s = steps[index];
+            if (s.key == key && s.action == action) return;
+            s.key = key; s.action = action; steps[index] = s;   // 구조체라 되돌려 넣는다
+            HbUI.Clear(keyHolder);
+            float kw = 0f;
+            if (!string.IsNullOrEmpty(key))
+            {
+                var k = HbUI.KeyCap(keyHolder, key, 38f, out kw);
+                HbUI.Place(k, HbUI.ML, HbUI.ML, Vector2.zero, new Vector2(kw, 38f));
+                kw += 16f;
+            }
+            actionText.text = action;
+            HbUI.Place(actionText.rectTransform, HbUI.ML, HbUI.ML, new Vector2(24f + kw, -6f), new Vector2(CardW - 48f - kw, 36f));
+        }
+
         static void ShowStep()
         {
             HbTutorialStep s = steps[index];

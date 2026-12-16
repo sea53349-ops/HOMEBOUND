@@ -92,7 +92,8 @@ public partial class GameManager
     readonly Dictionary<int, Material> scatterMats = new Dictionary<int, Material>();   // [행성 * 4 + 종류]
 
     // 행성별 잔돌 밀도 (㎡당 개수). 암석 행성은 들판이 가장 비어 보여서 가장 많이
-    static readonly float[] ScatterDensity = { 0.1f, 0.055f, 0.055f, 0.065f };
+    // 크리스탈 0.055 → 0.09: 보라 바닥 한 장이 평평하게 비어 보였다 (7차 아트 점검)
+    static readonly float[] ScatterDensity = { 0.1f, 0.055f, 0.09f, 0.065f };
 
     const float ScatterChunk = 40f;
 
@@ -191,7 +192,7 @@ public partial class GameManager
             bool plate = false;
             double roll = rng.NextDouble();
             if (p == 1 && roll < 0.2) { kind = 1; plate = true; }   // 깨진 얼음판 (가는 얼음 싹은 나뭇가지처럼 보였다)
-            else if (p == 2 && roll < 0.22) kind = 1;   // 흰 수정 싹
+            else if (p == 2 && roll < 0.38) kind = 1;   // 흰 수정 싹 (22% → 38%: 크리스탈 들판에 결정이 자라 보이게)
             else if (p == 0 && roll < 0.03) kind = 1;   // 회녹색 돌 싹 (발광 없음). 작고 어둡게: 청색 광물과 헷갈리지 않게
             else if (p == 3 && roll < 0.07) kind = 2;   // 불씨 돌
 
@@ -199,13 +200,16 @@ public partial class GameManager
             {
                 // 싹은 2~4개가 한 뿌리에서 바깥으로 기울어 자란다
                 int count = 2 + rng.Next(3);
+                // 크리스탈 행성: 다섯 무리에 하나는 무릎 높이의 큰 결정 무리 (4~6개, 1.8배)
+                float grow = p == 2 && rng.NextDouble() < 0.2 ? 1.8f : 1f;
+                if (grow > 1f) count += 2;
                 float yaw0 = (float)(rng.NextDouble() * 360.0);
                 for (int k = 0; k < count; k++)
                 {
                     float ang = yaw0 + k * 360f / count + (float)(rng.NextDouble() * 40.0 - 20.0);
                     float off = 0.06f + (float)rng.NextDouble() * 0.12f;
                     float sx = x + Mathf.Cos(ang * Mathf.Deg2Rad) * off, sz = z + Mathf.Sin(ang * Mathf.Deg2Rad) * off;
-                    float h = (p == 0 ? 0.1f : 0.2f) + (float)rng.NextDouble() * (p == 0 ? 0.16f : 0.35f);
+                    float h = ((p == 0 ? 0.1f : 0.2f) + (float)rng.NextDouble() * (p == 0 ? 0.16f : 0.35f)) * grow;
                     float w = h * (0.22f + (float)rng.NextDouble() * 0.12f);
                     float tilt = 12f + (float)rng.NextDouble() * 26f;
                     var rot = Quaternion.Euler(0f, -ang, 0f) * Quaternion.Euler(0f, 0f, -tilt);   // 바깥쪽으로 기운다
@@ -306,7 +310,7 @@ public partial class GameManager
             for (int k = 0; k < obstacles.Count; k++)
             {
                 var b = obstacles[k];
-                float rx = b.extents.x * BlockShrink + BlockProbeR, rz = b.extents.z * BlockShrink + BlockProbeR;
+                float rx = b.extents.x * ShrinkOf(b) + BlockProbeR, rz = b.extents.z * ShrinkOf(b) + BlockProbeR;
                 int x0 = ObstacleCell(g, b.center.x - rx), x1 = ObstacleCell(g, b.center.x + rx);
                 int z0 = ObstacleCell(g, b.center.z - rz), z1 = ObstacleCell(g, b.center.z + rz);
                 for (int cx = x0; cx <= x1; cx++)

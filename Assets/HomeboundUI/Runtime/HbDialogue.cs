@@ -32,7 +32,8 @@ namespace HbUiKit
 
         const float W = 600f, PortraitSize = 80f, PanelX = 92f, TextPad = 18f;
         // 창 바깥에 둘 때의 폭: 이보다 좁으면 본문이 한 줄에 열 글자도 안 들어가 숨긴다. 넓어도 DockMaxW까지만
-        const float DockMinW = 240f, DockMaxW = 480f;
+        // 300px보다 좁으면 창이 닫힐 때까지 기다린다: 240px 말풍선은 한 줄에 열 글자 남짓이라 대사가 서너 줄로 끊겨 강화 창 옆에 끼어 보였다 (7차 아트·디자인 점검)
+        const float DockMinW = 300f, DockMaxW = 480f;
         static float layoutRoom = -2f;   // 지금 배치의 기준 (-1 보통 자리, 0 숨김, 그 밖은 창 바깥 폭)
         static Vector2 basePos;          // 지금 배치의 말풍선 자리 (왼쪽 아래 기준)
 

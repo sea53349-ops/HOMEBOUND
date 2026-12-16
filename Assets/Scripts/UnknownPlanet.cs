@@ -808,6 +808,29 @@ public partial class GameManager
             }
         }
 
+        // 걷는 길 둘레의 작은 수정 무리·잔해 조각: 큰 탑 사이 바닥이 밋밋한 청록 한 장으로 보였다 (7차 아트 점검).
+        //   무릎~허리 높이라 길을 막지 않게 큰 것만 막는 원을 더한다. 신호탑·잔해·착륙 지점 곁은 비운다
+        var rngS = new System.Random(7313);
+        for (int i = 0; i < 90; i++)
+        {
+            float a = (float)rngS.NextDouble() * Mathf.PI * 2f;
+            float r = 8f + (float)rngS.NextDouble() * 150f;
+            float x = UnknownWalkCenter.x + Mathf.Sin(a) * r, z = UnknownWalkCenter.y + Mathf.Cos(a) * r;
+            bool nearKey = false;
+            foreach (var tp in UnknownTowerPos) if ((new Vector2(x - tp.x, z - tp.z)).sqrMagnitude < 9f * 9f) nearKey = true;
+            if ((new Vector2(x - UnknownWreckPos.x, z - UnknownWreckPos.z)).sqrMagnitude < 14f * 14f) nearKey = true;
+            if ((new Vector2(x - UnknownSpawnPos.x, z - UnknownSpawnPos.z)).sqrMagnitude < 7f * 7f) nearKey = true;
+            if ((new Vector2(x, z - 7f)).sqrMagnitude < 12f * 12f) nearKey = true;
+            if (nearKey) continue;
+            bool debris = debrisTpl != null && rngS.NextDouble() < 0.18;
+            float size = debris ? 0.8f + (float)rngS.NextDouble() * 1.2f : 0.6f + (float)rngS.NextDouble() * 1.8f;
+            GameObject tpl = debris ? debrisTpl : pylonTpl;
+            Transform t = tpl != null ? PlaceUnknownProp(tpl, x, z, size, (float)rngS.NextDouble() * 360f, 0.25f) : MakeFallbackCrystal(x, z, size, rngS);
+            if (t == null) continue;
+            if (!debris) GlowUnknownProp(t, new Color(0.25f, 0.85f, 0.8f) * 0.45f);
+            if (size > 1.4f) { var cg = UnknownGround(x, z); unknownBlockers.Add(new Vector3(cg.x, cg.z, size * 0.3f)); }
+        }
+
         // 떠다니는 빛 알갱이
         MakeUnknownMotes();
     }
@@ -918,7 +941,7 @@ public partial class GameManager
             sp.texture.wrapMode = TextureWrapMode.Repeat;
             sp.texture.anisoLevel = 8;
             mat.mainTexture = sp.texture;
-            mat.color = new Color(0.92f, 0.98f, 1f);
+            mat.color = new Color(0.8f, 0.88f, 0.92f);   // 예전 (0.92, 0.98, 1): 밝은 청록 한 장이 눈부셔 결이 안 보였다
         }
         else mat.color = new Color(0.42f, 0.55f, 0.56f);
         mat.SetFloat("_Glossiness", 0.12f);

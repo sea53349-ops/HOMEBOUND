@@ -232,13 +232,14 @@ public static partial class Balance
     public static readonly MiningToolDef[] MiningTools =
     {
         // 낡은 도구에서 시작해 마지막엔 드릴: 강화할수록 손에 든 것이 좋아지는 게 보이게
+        // 곡괭이 넷은 2026-12-16 VARCO(나노바나나3 컨셉 → 3D)로 새로 만들었다. 파일 안에서 이미 자루 +Y·양날 X로 세워 두었으므로 fixRot가 필요 없다
         // 6레벨마다 다음 도구 (사용자 지정 2026-12-15). 채굴 팔 회차 최대(RunLevelCap 8·16·20·24)와 맞물려 1회차 Lv6, 2회차 Lv12, 3회차 Lv18, 4회차(무한 모드) Lv24에 하나씩
         new MiningToolDef { minLevel = 0,  name = "낡은 곡괭이",      model = "Models/pickaxe_old.glb" },
-        new MiningToolDef { minLevel = 6,  name = "유압 곡괭이",      model = "Models/pickaxe_hydraulic.glb", fixRot = new Vector3(0, 90, 0) },   // 머리가 Z축으로 놓인 모델
-        new MiningToolDef { minLevel = 12, name = "플라즈마 곡괭이",  model = "Models/pickaxe_plasma.glb", fixRot = new Vector3(0, 180, 0) },   // 뾰족한 날이 반대쪽
-        new MiningToolDef { minLevel = 18, name = "항성핵 곡괭이",    model = "Models/pickaxe_starcore.glb", fixRot = new Vector3(0, 90, 0) },   // 머리가 Z축으로 놓인 모델
+        new MiningToolDef { minLevel = 6,  name = "유압 곡괭이",      model = "Models/pickaxe_hydraulic.glb" },
+        new MiningToolDef { minLevel = 12, name = "플라즈마 곡괭이",  model = "Models/pickaxe_plasma.glb" },
+        new MiningToolDef { minLevel = 18, name = "항성핵 곡괭이",    model = "Models/pickaxe_starcore.glb" },
         // 채굴 드릴(Lv24)은 의도적으로 3회차 본편(최대 Lv20)에서는 닿지 않는다: 엔딩 뒤 무한 모드 첫 회차(4회차, 최대 Lv24)의 보상이다
-        new MiningToolDef { minLevel = 24, name = "채굴 드릴",        model = "Models/mining_drill.glb", drill = true, fixRot = new Vector3(0, -8, 0) },   // 날 끝이 +Z(앞), 조준점 쪽으로 조금 돌린다
+        new MiningToolDef { minLevel = 24, name = "채굴 드릴",        model = "Models/mining_drill.glb", drill = true, fixRot = new Vector3(0, -98, 0) },   // 모델의 날 끝이 +X: -90으로 앞(+Z)을 보게 하고, 조준점 쪽으로 8도 더 돌린다
     };
     public static int MiningToolAt(int miningLevel)
     {

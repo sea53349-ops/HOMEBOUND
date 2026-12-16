@@ -195,6 +195,7 @@ public partial class GameManager
             LayoutHazardBanner();
             if (HazardBannerHitsCard()) on = false;   // 다른 큰 안내 카드와 겹치면 카드가 내려갈 때까지 띠를 쉰다
         }
+        if (!on) HbUiKit.HbWorldFx.TopReserve = 0f;
         if (on == hazardBannerOn) return;
         hazardBannerOn = on;
         // 바로 끄지 않고 서서히 (키트 공통 도우미)
@@ -276,6 +277,7 @@ public partial class GameManager
         Vector2 pos = new Vector2(0f, top - area.center.y - h * 0.5f);   // 띠 가운데 (부모 가운데 기준)
         SetHazardRect(hazardBg.rectTransform, pos, new Vector2(w, h));
         SetHazardRect(trt, pos, new Vector2(tw, h));
+        HbUiKit.HbWorldFx.TopReserve = area.yMax - (top - h) + gap;   // 떠오르는 강화 글자가 띠 뒤에 겹치지 않게
     }
 
     static void SetHazardRect(RectTransform rt, Vector2 pos, Vector2 size)
@@ -540,6 +542,15 @@ public partial class GameManager
     }
 
     // 큰 경고 띠 (처음 만난 재해·예전 UI): 초·안전 여부·겹침이 바뀔 때만 문자열을 새로 만든다
+    // 띠 첫 줄에 쓰는 짧은 안내: 남은 재해 매장지 수가 있으면 그것만, 아니면 안내의 첫 마디. 나머지는 둘째 줄(무슨 일이 일어나는지)이 말한다.
+    //   예전: '서리 매장지 2/2 남음 · 이동·채굴 -40% · 푸른 빛 기둥(서리 매장지)을 캐세요'가 한 줄에 다 들어가 두 줄로 넘쳤다
+    static string BannerTipShort(string tip)
+    {
+        if (string.IsNullOrEmpty(tip)) return tip;
+        int i = tip.IndexOf(" · ");
+        return i > 0 ? tip.Substring(0, i) : tip;
+    }
+
     string HazardBannerText(bool active, float t, bool safe)
     {
         int sec = Mathf.CeilToInt(Mathf.Max(0f, t));
@@ -549,10 +560,10 @@ public partial class GameManager
         bannerKey = key;
         if (!active)
             hazardBannerStr = "<color=#ffd76a><b>" + hazardNameNow + " 접근</b></color>  " + sec + "초  ·  "
-                              + hazardTipNow + "\n<size=" + hazardLine2Px + "><color=#ffd2c8>" + hazardEffectNow + "</color></size>";
+                              + BannerTipShort(hazardTipNow) + "\n<size=" + hazardLine2Px + "><color=#ffd2c8>" + hazardEffectNow + "</color></size>";
         else
             hazardBannerStr = "<color=#ff8a70><b>" + hazardNameNow + "</b></color>  " + sec + "초  ·  "
-                              + (safe ? "<color=#9be29b>안전 구역</color>" : hazardTipNow)
+                              + (safe ? "<color=#9be29b>안전 구역</color>" : BannerTipShort(hazardTipNow))
                               + "\n<size=" + hazardLine2Px + "><color=#ffd2c8>" + (safe ? hazardAvoidNow : hazardEffectNow) + "</color></size>";
         return hazardBannerStr;
     }

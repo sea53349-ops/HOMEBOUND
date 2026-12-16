@@ -371,6 +371,12 @@ public partial class GameManager
             HbTutorial.Start(HbTutSteps(), HbTutCardFinished, true, step);
         }
         else if (HbTutorial.Index < step) HbTutorial.Complete(HbTutorial.CurrentId);   // 체크 표시 뒤 다음 단계로 (한 번에 한 단계씩 따라간다)
+        // 마지막 단계(강화): 강화 창이 닫혀 있으면 창을 여는 법을 보여 준다. 예전에는 필드에서도 '↑↓로 골라 강화'만 떠 있었다 (7차 아트·디자인 점검)
+        if (HbTutorial.IsActive && HbTutorial.CurrentId == "upgrade")
+        {
+            if (upPanelOpen) HbTutorial.SetCurrent("Enter", "↑↓로 골라 강화를 하나 사세요");
+            else HbTutorial.SetCurrent(KeyLabel(KeyInteract, "F"), "기지 근처에서 강화 창을 여세요");
+        }
     }
 
     // 키트 카드가 닫혔을 때: 끝까지 해서 닫힌 것이면 할 일이 없고, T를 길게 눌러 건너뛴 것이면 세이브 값을 끝으로 돌린다
