@@ -64,6 +64,18 @@ public static partial class AutoPlayBuild
         GameState.MigrateEngineLevels(d3);
         ok &= Check("밸런스: 형식 3 세이브는 그대로", d3.levels[eng] == 5);
         ok &= Check("밸런스: 세이브 형식 3 이상", SaveData.CurrentVersion >= 3);
+        // 따라잡기 가격 (Balance.CatchUpCost): 2회차에 정제 Lv1(1회차 최대 8 아래)은 1회차 값, Lv8(2회차에 새로 열린 레벨)은 2회차 값
+        {
+            int rf = (int)Balance.Up.Refine, ev = (int)Balance.Up.BaseEvolve;
+            var g1 = new GameState(); g1.ResetData(); g1.Data.expedition = 1;
+            var g2 = new GameState(); g2.ResetData(); g2.Data.expedition = 2;
+            ok &= Check("밸런스: 따라잡기 - 2회차의 밀린 레벨은 1회차 회차 배율", g2.CostRunFor(rf, 1) == 1 && g2.IsCatchUpPrice(rf));
+            ok &= Check("밸런스: 따라잡기 - 2회차의 새 레벨은 2회차 회차 배율", g2.CostRunFor(rf, Balance.RunLevelCap(1)) == 2);
+            ok &= Check("밸런스: 따라잡기 - 밀린 레벨 값이 2회차 새 레벨 배율의 1/5보다 쌈",
+                g2.CostAt(rf, 1) * 5 < g1.CostAt(rf, 1) * GameState.CostExpScaleAt(2) / GameState.CostExpScaleAt(1));
+            ok &= Check("밸런스: 따라잡기 - 기지 강화는 빼고 이번 회차 값", g2.CostRunFor(ev, 0) == 2);
+            ok &= Check("밸런스: 따라잡기 - 1회차는 그대로", g1.CostRunFor(rf, 1) == 1 && !g1.IsCatchUpPrice(rf));
+        }
         return ok;
     }
 }

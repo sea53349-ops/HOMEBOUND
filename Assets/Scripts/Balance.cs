@@ -294,7 +294,11 @@ public static partial class Balance
     //   합계 44~53분(중앙 49), 강화 사이 최장 공백 132초, 3회차 60초 안 최다 구매 14번(예전 20번)
     //   ('정제 먼저'의 3회차를 10분 위로 올리면 그 2회차(11분)보다 길어져 순서가 깨진다)
     //   2026-12-16 결정: 마지막(용암) 단계가 의미 있는 것을 우선한다. 용암 단계 배율(FinalStageGoalRunMul)로 '정제 먼저'의 3회차가 2회차보다 최대 2.5분 길어지는 것을 받아들인다 (balance_sim forks 기준: 1회차 > 2회차, 3회차 <= 2회차 + 2.5분)
-    public static readonly double[] ExpeditionGoalMul = { 1, 14, 200, 800 };       // 단계 목표 광물량 배율 (1~4회차)
+    //   2026-12-16 따라잡기 가격(CatchUpCost): 구매 순서에 따라 2회차가 9~22분으로 벌어지고 일부는 1회차만큼 길던 문제.
+    //   앞 회차에 안 산 레벨을 그 회차 값으로 사게 하고 2회차 목표를 14 → 17로 올렸다. forks 20/20 통과,
+    //   1회차 21~28분, 2회차 7.6~14.9분, 3회차 6.0~10.3분, 합계 38.0~46.4분(중앙 43.7)
+    public const bool CatchUpCost = true;
+    public static readonly double[] ExpeditionGoalMul = { 1, 17, 200, 800 };       // 단계 목표 광물량 배율 (1~4회차)
     // 마지막(용암) 단계 목표에만 더 곱하는 회차별 배율 (1·2·3회차. 표를 넘은 회차는 1)
     //   2·3회차는 3단계 동안 강화 비용으로 캔 용암이 4단계 목표를 미리 채워 용암 단계가 1분도 안 걸렸다 (2회차 25%, 3회차 46%)
     public static readonly double[] FinalStageGoalRunMul = { 1, 2, 2 };

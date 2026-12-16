@@ -52,7 +52,8 @@
 import math, sys, json, statistics
 
 P = dict(
-    goal_mul=[1, 14, 200, 800],       # Balance.ExpeditionGoalMul (예전 1/18/120/1000)
+    goal_mul=[1, 17, 200, 800],       # Balance.ExpeditionGoalMul (예전 1/14/200/800, 그 전 1/18/120/1000)
+    catchup=1,                        # Balance.CatchUpCost: 앞 회차에 안 산 레벨은 그 회차 비용 배율로 (0 = 예전 규칙)
     final_run_mul=[1, 2, 2],          # Balance.FinalStageGoalRunMul (마지막 용암 단계만, 표를 넘은 회차는 1)
     cost_mul=[0.9, 30, 160, 450],     # Balance.ExpeditionCostMul (예전 1/30/160/450, 그 전 1/20/130/700)
     stage=[200, 1200, 1600, 1500],    # Balance.Stages[].oreAmount (예전 200/1200/3000/600)
@@ -195,13 +196,19 @@ def cost_curve(g, lv):
     f, u = P['high_from'], max(P['high_from'], P['high_until'])
     return g ** min(lv, f) * (g * P['high_cost']) ** max(0, min(lv, u) - f) * g ** max(0, lv - u)
 
+def cost_run(s, k, lv):   # Balance.CatchUpCost: 앞 회차 최대 레벨에 못 미친 레벨은 그 레벨이 속한 회차의 비용 배율로 산다 (따라잡기)
+    if not P.get('catchup') or k in ('Evolve', 'Drone'): return s.run
+    m = P['eng_cap_mul'] if k == 'Engine' else 1
+    r = max(1, UP[k][6])   # 늦게 열리는 기술은 열린 회차부터 센다
+    while r < s.run and lv >= run_cap(r) * m: r += 1
+    return r
 def cost(s, k):
     t, st, c0, g, mx, inf, me, rcm = UP[k]
     lv = s.lv[k]
     raw = cost_ore_raw(k, lv)
     o = cost_ore(s, k)
     mo = raw if P['ore_rule'] != 'table' else (raw if lv < 8 else 3)
-    c = c0 * ORE_MUL[mo] * cost_curve(g, lv) * P['cost_scale'] * cost_scale(s.run)
+    c = c0 * ORE_MUL[mo] * cost_curve(g, lv) * P['cost_scale'] * cost_scale(cost_run(s, k, lv))
     if rcm: c *= rcm[min(s.run, len(rcm)) - 1]
     if s.run == 1 and (raw >= 1 or (P['ore_rule'] == 'table' and lv >= 8)): c *= P['run1_gold']
     if o < raw: c *= max(1, P['conv']) ** (raw - o)   # 못 가는 행성의 광물 대신 아래 광물로: 변환 비율만큼 더 낸다 (Balance.ConvertRatio)

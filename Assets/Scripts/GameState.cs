@@ -634,9 +634,9 @@ public class GameState
         {
             double g = def.costGrowth > 0 ? def.costGrowth : def.infinite ? 1.55 : Balance.FixedCostGrowth;
             c = def.tierCost[0] * Balance.OreCostMul[Mathf.Clamp(want, 0, Balance.OreCostMul.Length - 1)]
-                * CostCurve(g, lv) * Balance.CostScale * CostExpScale;
+                * CostCurve(g, lv) * Balance.CostScale * CostExpScaleAt(CostRunFor(i, lv));
         }
-        else c = def.baseCost * CostCurve(def.growth, lv) * Balance.CostScale * CostExpScale;
+        else c = def.baseCost * CostCurve(def.growth, lv) * Balance.CostScale * CostExpScaleAt(CostRunFor(i, lv));
         if (def.runCostMul != null && def.runCostMul.Length > 0)
             c *= def.runCostMul[Mathf.Clamp(Data.expedition - 1, 0, def.runCostMul.Length - 1)];
         // 1회차에만: 노랑 이상 광석 몫의 강화는 더 비싸다 (2회차부터는 원래 비용)
@@ -644,6 +644,21 @@ public class GameState
         if (pay < want) c *= Math.Pow(Math.Max(1, Balance.ConvertRatio), want - pay);
         return Math.Max(1, Math.Round(c));   // 비용은 정수로
     }
+
+    // 따라잡기 가격 (Balance.CatchUpCost, 2026-12-16): lv레벨을 살 때 쓰는 회차 비용 배율의 회차.
+    //   앞 회차에 살 수 있었는데 안 산 레벨(그 회차 최대 레벨 아래)은 그 회차 값으로 산다. 이번 회차에 새로 열린 레벨만 이번 회차 값이다.
+    //   1회차에 정제 같은 강화를 미뤄 둔 사람이 2회차에 30배 값을 내느라 2회차가 1회차만큼 길어지던 것을 막는다.
+    //   기지/탐사선 강화와 드론은 뺀다(회차마다 따로 세는 단계라서). 늦게 열리는 기술은 열린 회차부터 센다
+    public int CostRunFor(int i, int lv)
+    {
+        int run = Math.Max(1, Data.expedition);
+        if (!Balance.CatchUpCost || i == (int)Balance.Up.BaseEvolve || i == (int)Balance.Up.Drone) return run;
+        int r = Math.Max(1, Balance.Upgrades[i].minExpedition);
+        while (r < run && lv >= Balance.RunLevelCapFor(i, r)) r++;
+        return Math.Min(r, run);
+    }
+    // 이 강화의 다음 레벨이 따라잡기 가격(앞 회차 값)인지 (강화 창 표시용)
+    public bool IsCatchUpPrice(int i) => CostRunFor(i, Data.levels[i]) < Math.Max(1, Data.expedition);
 
     // 다음 레벨이 이번 회차 목표를 넘는 무한 강화인지 (업그레이드 창 안내용)
     //   회차별 최대 레벨이 생겨 목표를 넘을 수 없다 (늘 false)

@@ -30,7 +30,7 @@ public partial class GameManager
     string ReturnCostNote()
     {
         int can = state.AffordableUpgrades;
-        string s = "귀환하면 창고 광물은 사라지고, 다음 탐사 강화 비용은 지금의 약 " + Balance.Ratio(state.NextRunCostRatio) + "배가 됩니다";
+        string s = "귀환하면 창고 광물은 사라지고, 다음 탐사에 새로 열리는 레벨은 지금의 약 " + Balance.Ratio(state.NextRunCostRatio) + "배 값입니다 (이번에 안 산 레벨은 지금 값 그대로)";
         if (can > 0) s += "  ·  지금 살 수 있는 강화 " + can + "개: 기지에서 올려 두세요";
         return s;
     }
@@ -39,7 +39,7 @@ public partial class GameManager
     string ReturnRowNote()
     {
         int can = state.AffordableUpgrades;
-        string s = "다음 탐사 비용 ×" + Balance.Ratio(state.NextRunCostRatio);
+        string s = "다음 탐사 새 레벨 비용 ×" + Balance.Ratio(state.NextRunCostRatio);
         return can > 0 ? s + " · 강화 " + can + "개 가능" : s;
     }
 
