@@ -282,19 +282,21 @@ public class GameState
     [NonSerialized] public bool HazardActive;
     public double StormYieldMul => ForkIs(Balance.ForkHazard, 3) && HazardActive ? Balance.ForkStormYieldMul : 1;
 
-    // 갈림길 '자동 전송': 화물칸이 가득 차면 실은 광물 일부를 정제 없이 기지 창고로 보낸다 (AddCargo). 알림은 Forks.cs가 이 수를 보고 띄운다
+    // 갈림길 '자동 전송': 화물칸이 가득 차면 실은 광물 일부를 기지 창고로 보낸다. 정제는 일부만 붙는다 (AddCargo). 알림은 Forks.cs가 이 수를 보고 띄운다
     public int AutoSendCount { get; private set; }
     public double AutoSentLast { get; private set; }
     double AutoSend()
     {
         double total = 0;
+        double mul = 1 + (RefineMultiplier - 1) * Balance.ForkAutoSendRefine;   // 정제 효과의 일부만 (Balance.ForkAutoSendRefine)
         for (int k = 0; k < Data.cargo.Length; k++)
         {
             double v = Math.Floor(Data.cargo[k] * Balance.ForkAutoSendShare);
             if (v <= 0) continue;
             Data.cargo[k] -= v;
-            Data.warehouse[k] += v;
-            total += v;
+            double got = Math.Floor(v * mul);
+            Data.warehouse[k] += got;
+            total += got;
         }
         if (total > 0) { AutoSendCount++; AutoSentLast = total; }
         return total;

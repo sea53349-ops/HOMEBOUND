@@ -72,7 +72,7 @@ public partial class GameManager
                     new HbChoiceCard("자동 전송",
                         ForkBody("화물칸이 차도 돌아가지 않고 계속 캐요.",
                             "· 가득 차면 실은 광물 " + Mathf.RoundToInt((float)(Balance.ForkAutoSendShare * 100)) + "%를 창고로 바로 전송",
-                            "대가 · 전송된 몫은 정제 없음"),
+                            "대가 · 전송된 몫은 정제 효과 절반"),
                         "가득 차면 " + Mathf.RoundToInt((float)(Balance.ForkAutoSendShare * 100)) + "% 자동 전송") };
             }
             case Balance.ForkDig:
@@ -166,7 +166,7 @@ public partial class GameManager
     {
         { "큰 화물칸", "화물 한도를 " + ForkPct(Balance.ForkCargoMul) + " 넓혔어요. 한 번 나가면 꽉 채워서 돌아와요." },
         { "궤도 수송", "이제 떠날 때 실은 화물도 정제해서 창고에 넣을게요. 기지에 안 들러도 돼요." },
-        { "자동 전송", "가득 차면 " + Mathf.RoundToInt((float)(Balance.ForkAutoSendShare * 100)) + "%는 제가 기지로 쏴 둘게요. 그 몫은 정제를 못 받아요." },
+        { "자동 전송", "가득 차면 " + Mathf.RoundToInt((float)(Balance.ForkAutoSendShare * 100)) + "%는 제가 기지로 쏴 둘게요. 그 몫은 정제가 절반만 붙어요." },
         { "깊은 채굴", "매장지 한 곳에서 " + ForkPct(Balance.ForkDepositMul) + " 더 뽑아낼게요. 큰 덩어리부터 노려요." },
         { "빠른 채굴", "채굴 시간을 " + ForkPct(Balance.ForkFastMineMul) + " 줄였어요. 작게 자주 캐며 돌아다녀요." },
         { "재생 채굴", "캔 자리가 " + ForkSec(Balance.DepositRegrowSeconds * Balance.ForkRegrowMul) + " 만에 다시 자라요. 가까운 광맥을 돌며 캐요." },

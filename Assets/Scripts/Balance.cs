@@ -411,11 +411,14 @@ public static partial class Balance
     //   나 '넓은 스캔': 스캔 범위 ×1.5
     public const float ForkFocusCooldownMul = 0.5f, ForkFocusRadiusMul = 0.8f, ForkFocusCrystalMul = 2f, ForkWideRadiusMul = 1.5f;
     // 세 번째 카드 (2회차부터, 무한 모드 포함): 배율이 아니라 다니는 방식을 바꾼다 (Forks.cs)
-    //   나르는 방식 3 '자동 전송': 화물칸이 가득 차면 실은 광물의 ForkAutoSendShare를 정제 없이 기지 창고로 보낸다 (GameState.AddCargo)
+    //   나르는 방식 3 '자동 전송': 화물칸이 가득 차면 실은 광물의 ForkAutoSendShare를 기지 창고로 보낸다. 정제 효과는 ForkAutoSendRefine만큼만 (GameState.AddCargo)
     //   캐는 방식 3 '재생 채굴': 캔 매장지가 ForkRegrowMul배 시간에 다시 자란다 (Prestige.ScheduleRegrow)
     //   스캔 방식 3 '메아리 스캔': 스캔이 끝나면 범위 밖에서 가장 가까운 매장지 ForkEchoCount곳을 더 드러낸다 (Forks.ForkScanEcho)
     public const int ForkThirdFromRun = 2, ForkEchoCount = 3;
     public const double ForkAutoSendShare = 0.5;
+    // 자동 전송분이 받는 정제 효과의 몫 (정제 ×2.0이면 ×1.5). 예전에는 0이라 나르는 방식 셋 중 가장 약했다 (회차 최대 17% 느림).
+    //   0.5로 다른 두 카드 평균의 5% 안 (balance_sim.py slots, 7차 5번)
+    public const double ForkAutoSendRefine = 0.5;
     public const float ForkRegrowMul = 0.5f;
     //   버는 방식 3 '만선 정제': 화물이 ForkFullShare 이상 찬 채로 직접 제출하면 ×ForkFullSubmitMul, 덜 찼으면 정제만 (GameState.Submit)
     //   재해 대응 3 '폭풍 채굴': 재해가 이어지는 동안 매장지 채굴량 ×ForkStormYieldMul, 대신 재해로 잃는 화물 ×ForkStormLossMul

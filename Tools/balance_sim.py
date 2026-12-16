@@ -95,6 +95,7 @@ P = dict(
     mining_inf=1,       # 1: 채굴 팔도 무한 강화 (무한 모드에서 회차 최대 +4를 따른다)
     fork_cargo=1.5, fork_deep=1.3, fork_fast=0.7, fork_submit=1.7, fork_auto=1.45,   # Balance.Fork*
     fork_share=0.5,     # Balance.ForkAutoSendShare
+    fork_auto_refine=0.5,   # Balance.ForkAutoSendRefine: 자동 전송분이 받는 정제 효과의 몫
     fork_full=2.0, fork_full_share=0.75,     # Balance.ForkFullSubmitMul, ForkFullShare (만선 정제)
     fork_storm=1.6, fork_storm_loss=1.5,     # Balance.ForkStormYieldMul, ForkStormLossMul (폭풍 채굴)
     fork_regrow=0.5,    # Balance.ForkRegrowMul
@@ -457,7 +458,7 @@ def simulate_run(s, limit=4 * 3600):
         g, w, how = max(opts, key=lambda o: o[0] / (dt + o[1]))
         if how == 'drone': drone_ready = t + dt + w + (30 if s.lv['Drone'] == 1 else 10)
         dt += w
-        s.wh[ore] += round(amt * g) + round(raw_auto)
+        s.wh[ore] += round(amt * g) + round(raw_auto * (1 + (rf - 1) * P['fork_auto_refine']))   # 자동 전송분: 정제 효과의 일부
         # 시추: 지금 행성 기지만 (새 규칙) / 모든 기지 (예전)
         if s.lv['Drill'] >= 1:
             k = dt / drill_int(s) * drill_amt(s)
