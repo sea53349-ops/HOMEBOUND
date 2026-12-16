@@ -11,7 +11,8 @@ public partial class GameManager
 {
     // ---------- 모드 전환 ----------
 
-    void EnterPlanet(int p)
+    // deferEnv: 잔돌·대기 입자·행성 효과(SpawnEnvDetail, 75~100ms)를 만들지 않는다. 행성 이동이 검은 화면 뒤에서 다음 프레임들에 나눠 만든다 (Travel.cs)
+    void EnterPlanet(int p, bool deferEnv = false)
     {
         var def = Balance.Planets[p];
         GameLog.Write("행성 진입: " + def.name + " (세이브 칸 " + GameState.Slot + ")");
@@ -47,7 +48,7 @@ public partial class GameManager
         scanActive = false;   // 이전 행성의 스캔 파동이 새 행성에 이어지지 않게
         ResetAreaBuff();
         ShowFeedback("착륙: " + def.name + " - " + def.desc);
-        SpawnEnvDetail(def, p);   // 잔돌 + 대기 파티클 (EnvDetail.cs): 광물·기지·탐사선 자리와 착륙 위치가 정해진 뒤
+        if (!deferEnv) SpawnEnvDetail(def, p);   // 잔돌 + 대기 파티클 (EnvDetail.cs): 광물·기지·탐사선 자리와 착륙 위치가 정해진 뒤
         // 조준용 메시 충돌체(기지·세워 둔 탐사선, 2~3만 면)를 여기서 굽는다: 착륙 뒤 첫 프레임(조준 판정)에서 구우면 30ms 넘게 멈춘다.
         // 이동 비행·새 게임은 이 함수가 검은 화면 뒤에서 불린다
         EnsureAimColliders(baseRoot);

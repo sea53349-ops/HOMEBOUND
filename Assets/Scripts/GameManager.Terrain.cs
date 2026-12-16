@@ -111,7 +111,26 @@ public partial class GameManager
     (Texture2D, Texture2D) GroundTextures(string path, Texture2D src)
     {
         if (groundTex.TryGetValue(path, out var cached)) return cached;
-        var px = src.GetPixels32();
+        var (mpx, dpx) = GroundPixels(path, src.GetPixels32());
+        var res = (MakeGroundTex(src.width, src.height, mpx), MakeGroundTex(src.width, src.height, dpx));
+        groundTex[path] = res;
+        return res;
+    }
+
+    static Texture2D MakeGroundTex(int w, int h, Color32[] px)
+    {
+        var t = new Texture2D(w, h, TextureFormat.RGBA32, true);
+        t.SetPixels32(px);
+        t.Apply(true, true);   // 읽기 전용으로 올려 CPU 사본을 버린다 (메모리 절약)
+        t.wrapMode = TextureWrapMode.Repeat;
+        t.filterMode = FilterMode.Trilinear;
+        t.anisoLevel = 16;
+        return t;
+    }
+
+    // 바탕·디테일 픽셀 계산 (유니티 API를 쓰지 않아 작업 스레드에서도 부를 수 있다: GroundPrewarm.cs). px는 바꿔 쓴다
+    static (Color32[], Color32[]) GroundPixels(string path, Color32[] px)
+    {
         // 크리스탈 행성: 땅이 광물과 같은 보라라서 광물이 묻혔다. 땅 채도를 35% 낮추고 조금 어둡게 해 광물이 튀어 보이게 한다.
         if (path.Contains("crystal"))
         {
@@ -122,13 +141,6 @@ public partial class GameManager
                 px[i] = new Color32((byte)(Mathf.Lerp(c.r, l, 0.7f) * 0.6f), (byte)(Mathf.Lerp(c.g, l, 0.7f) * 0.6f), (byte)(Mathf.Lerp(c.b, l, 0.7f) * 0.6f), c.a);
             }
         }
-
-        var main = new Texture2D(src.width, src.height, TextureFormat.RGBA32, true);
-        main.SetPixels32(px);
-        main.Apply(true, true);   // 읽기 전용으로 올려 CPU 사본을 버린다 (메모리 절약)
-        main.wrapMode = TextureWrapMode.Repeat;
-        main.filterMode = FilterMode.Trilinear;
-        main.anisoLevel = 16;
 
         double sum = 0;
         var lum = new float[px.Length];
@@ -145,14 +157,6 @@ public partial class GameManager
             byte v = (byte)Mathf.Clamp(Mathf.RoundToInt((0.5f + (lum[i] / mean - 1f) * 0.5f * 0.6f) * 255f), 0, 255);
             dpx[i] = new Color32(v, v, v, 255);
         }
-        var detail = new Texture2D(src.width, src.height, TextureFormat.RGBA32, true);
-        detail.SetPixels32(dpx);
-        detail.Apply(true, true);
-        detail.wrapMode = TextureWrapMode.Repeat;
-        detail.filterMode = FilterMode.Trilinear;
-        detail.anisoLevel = 16;
-
-        groundTex[path] = (main, detail);
-        return (main, detail);
+        return (px, dpx);
     }
 }

@@ -153,6 +153,7 @@ public partial class GameManager
         float cruiseTime = quickTrip ? TravelTimeRepeat : TravelTime;
         if (!endingLeg) Sfx.Play("takeoff");
         Sfx.StopAmbience();
+        if (planetOverride == null) { PrewarmGround(p); PrebakeAimMeshes(); }   // 목적지 지표 텍스처를 비행하는 동안 미리 만든다 (착륙 프레임 멈춤 방지, GroundPrewarm.cs)
 
         // 일반 행성 이동: 세워 둔 탐사선이 화염을 뿜으며 떠오르는 짧은 장면 (처음 가는 행성이면 조금 길게).
         // 엔딩 비행(이미 LiftoffSequence로 이륙했다)과 검은 화면에서 시작하는 비행은 건너뛴다. 끝 무렵 검게 닫힌다
@@ -401,8 +402,16 @@ public partial class GameManager
         RenderSettings.fog = oldFog;
         cam.farClipPlane = 900f;
 
-        EnterPlanet(p);   // 하늘·안개·땅을 다시 만든다
+        // 하늘·안개·땅을 다시 만든다. 잔돌·대기 입자·행성 효과는 한 프레임에 하나씩 (한 프레임에 몰면 100ms 넘게 멈췄다)
+        EnterPlanet(p, true);
         UpdateCamera();
+        var envDef = Balance.Planets[p];
+        yield return null;
+        SpawnGroundScatter(envDef, p);   // 60~85ms (2026-12-16 측정)
+        yield return null;
+        SpawnAmbientParticles(p);
+        yield return null;
+        SpawnPlanetFx(p);
         // 행성을 만든 프레임(0.2~0.5초)과 그 뒤 첫 그리기(텍스처·메시 올리기, 입자 미리 채우기)는 화면이 검은 동안 지나가게 두 프레임 기다린다.
         // 바로 페이드를 시작하면 멈춘 화면이 반쯤 밝아진 채로 보이고, 착륙 고리도 검은 화면 뒤에서 이미 반쯤 퍼진다
         yield return null;

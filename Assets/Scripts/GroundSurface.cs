@@ -85,28 +85,40 @@ public partial class GameManager
         Color32[] px;
         try { px = src.GetPixels32(); }
         catch { return null; }   // 읽을 수 없는 그림이면 요철 없이 그린다
+        var nm = GroundNormalPixels(px, ref w, ref h, k, GfxQuality() <= 0);
+        var tex = MakeGroundNormalTex(path, nm, w, h);
+        groundNormal[path] = tex;
+        return tex;
+    }
+
+    // 요철 지도 픽셀 계산 (유니티 API를 쓰지 않아 작업 스레드에서도 부를 수 있다: GroundPrewarm.cs). half = 2048²를 1024²로
+    static Color32[] GroundNormalPixels(Color32[] px, ref int w, ref int h, float k, bool half)
+    {
         var lum = new float[w * h];
         for (int i = 0; i < px.Length; i++) lum[i] = (0.299f * px[i].r + 0.587f * px[i].g + 0.114f * px[i].b) / 255f;
         // 그래픽 품질 낮음: 2048² 지표의 요철 지도는 절반(1024²)으로 만든다 (메모리 16MB·계산 시간 절약, 같은 UV로 읽으므로 무늬는 맞는다)
-        if (GfxQuality() <= 0 && w >= 2048 && (w & 1) == 0 && (h & 1) == 0)
+        if (half && w >= 2048 && (w & 1) == 0 && (h & 1) == 0)
         {
             int w2 = w / 2, h2 = h / 2;
-            var half = new float[w2 * h2];
+            var halfLum = new float[w2 * h2];
             for (int y = 0; y < h2; y++)
                 for (int x = 0; x < w2; x++)
-                    half[y * w2 + x] = (lum[2 * y * w + 2 * x] + lum[2 * y * w + 2 * x + 1] + lum[(2 * y + 1) * w + 2 * x] + lum[(2 * y + 1) * w + 2 * x + 1]) * 0.25f;
-            lum = half; w = w2; h = h2;
+                    halfLum[y * w2 + x] = (lum[2 * y * w + 2 * x] + lum[2 * y * w + 2 * x + 1] + lum[(2 * y + 1) * w + 2 * x] + lum[(2 * y + 1) * w + 2 * x + 1]) * 0.25f;
+            lum = halfLum; w = w2; h = h2;
             k *= 0.5f;   // 한 칸이 두 배 넓어져 같은 밝기 차가 절반 기울기: 요철 세기를 맞춘다
         }
         lum = BoxBlurWrap(lum, w, h);
-        var nm = NormalFromHeight(lum, w, h, k);
+        return NormalFromHeight(lum, w, h, k);
+    }
+
+    static Texture2D MakeGroundNormalTex(string path, Color32[] nm, int w, int h)
+    {
         var tex = new Texture2D(w, h, TextureFormat.RGBA32, true, true) { name = "GroundNormal_" + path };
         tex.SetPixels32(nm);
         tex.Apply(true, true);
         tex.wrapMode = TextureWrapMode.Repeat;
         tex.filterMode = FilterMode.Trilinear;
         tex.anisoLevel = 16;
-        groundNormal[path] = tex;
         return tex;
     }
 

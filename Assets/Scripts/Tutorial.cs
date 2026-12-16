@@ -202,6 +202,7 @@ public partial class GameManager
             if (aimColliderDone.Count > 4000) { aimColliderDone.RemoveWhere(x => x == null); }   // 지워진 기지·탐사선 항목 정리
             if (mf.GetComponent<Collider>() != null) continue;
             var mc = mf.gameObject.AddComponent<MeshCollider>();
+            mc.cookingOptions = AimCookingOptions;   // 비행 중 미리 구운 결과와 같은 옵션 (GroundPrewarm.cs)
             mc.sharedMesh = mf.sharedMesh;
         }
     }

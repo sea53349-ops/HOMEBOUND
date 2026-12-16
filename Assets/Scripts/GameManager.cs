@@ -395,6 +395,14 @@ public partial class GameManager : MonoBehaviour
         try { await sfxPreload; }   // 대개 이미 끝나 있다. 실패해도 효과음은 처음 날 때 읽으므로 로딩은 계속한다
         catch (System.Exception e) { Debug.LogWarning("효과음 미리 읽기 실패: " + e.Message); }
 
+        // 행성 지표 원본 그림(2048² PNG)도 로딩 화면에서 읽는다: 처음 가는 행성의 이륙 프레임에 읽으면 130~170ms 멈췄다 (GroundPrewarm.cs).
+        // 원본은 한 번 읽으면 끝까지 들고 있으므로(spriteCache) 첫 회차를 다 돌고 난 뒤의 메모리는 같다
+        for (int p = 0; p < Balance.Planets.Length; p++)
+        {
+            if (!string.IsNullOrEmpty(Balance.Planets[p].mapFile)) LoadSpriteCached(Balance.Planets[p].mapFile);
+            await Task.Yield();
+        }
+
         // 템플릿이 준비된 뒤 첫 행성에서 시작한다
         worldReady = true;
         StartTitleMusic();
