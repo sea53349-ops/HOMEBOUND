@@ -465,7 +465,7 @@ public static class Sfx
 
     // ---------------- 장면 음악: 엔딩 곡·미지의 행성 앰비언스 ----------------
     // 행성 배경음악(MusicFor)과 따로 도는 소스 하나. StreamingAssets/Audio/music/{file}.mp3 를 읽어 튼다.
-    //  - ending.mp3 (약 3분 7초): 미지의 행성 착륙(UnknownPlanet.cs)부터 탑·잔해·지구 귀환(Travel.cs)·노바 마지막 대사·크레딧까지
+    //  - ending.mp3 (약 2분 34초, 2026-12-16 VARCO Sound로 새로 만든 곡: 슬프게 시작해 따뜻하게 끝난다): 미지의 행성 착륙(UnknownPlanet.cs)부터 탑·잔해·지구 귀환(Travel.cs)·노바 마지막 대사·크레딧까지
     //    한 소스에서 끊기지 않고 이어진다 (중간에 크기만 ScoreTo/PlayScore로 바꾼다). 곡 끝까지 가지 않고 숨 고르는 자리에서
     //    앞쪽 숨 자리로 돌아가 반복한다 (EndingLoopEnd → EndingLoopStart). 타이틀로 가면 숨 자리에 맞춰 줄어든다(TitleMusic.cs)
     //  - unknown_amb.mp3: 예전 미지의 행성 앰비언스. 지금은 쓰지 않는다 (파일은 남겨 둔다)
@@ -475,7 +475,7 @@ public static class Sfx
     {
         switch (file)
         {
-            case "ending": return 0.34f;        // 행성 음악(0.16)보다 크게: 이 곡이 장면의 주인공이다
+            case "ending": return 0.30f;        // 행성 음악(0.16)보다 크게: 이 곡이 장면의 주인공이다 (새 곡이 평균 1.2dB 커서 0.34 → 0.30)
             case "unknown_amb": return 0.30f;   // (지금은 쓰지 않는다)
         }
         return 0.3f;
@@ -485,10 +485,11 @@ public static class Sfx
     static string scoreFile, scoreWant;   // 지금 소스에 걸린 곡 / 틀어야 할 곡 (null이면 끈다)
     static bool scoreLoading, scoreLoop;
     static float scoreGain, scoreTarget, scoreFadeIn = 3f, scoreFadeOut = 2f;
-    // 엔딩 곡 반복: EndingLoopEnd초(숨 자리 177초, -30.7dB)에 닿으면 EndingLoopStart초(숨 자리 28.5초, -31.7dB)로 돌아간다.
+    // 엔딩 곡 반복: EndingLoopEnd초(숨 자리 142초, -28.2dB)에 닿으면 EndingLoopStart초(숨 자리 45.25초, -30.6dB)로 돌아간다.
+    // 슬픈 첫머리(0~45초)는 한 번만 나오고, 그 뒤로는 따뜻해지는 뒷부분만 되풀이한다.
     // 둘 다 곡이 가장 조용한 골짜기라 이음이 들리지 않게 하려는 것이고, 넘어가는 순간만 ScoreLoopDip초 동안 살짝 낮췄다 올린다(딸깍 소리 방지).
     // 곡을 바꾸면 Tools/sound_levels.py로 숨 자리를 다시 재고 TitleMusic.cs EndingMusicBreaths와 함께 고친다 (Docs/사운드_크기표.md)
-    public static float EndingLoopStart = 28.5f, EndingLoopEnd = 177f;
+    public static float EndingLoopStart = 45.25f, EndingLoopEnd = 142f;
     public static float ScoreLoopDip = 0.25f, ScoreLoopDipLevel = 0.35f;
     static float scoreJumpAge = 99f;   // 마지막으로 반복 지점을 넘어간 뒤 흐른 시간
     static bool ScoreLoopRegion(string file, out float from, out float to)

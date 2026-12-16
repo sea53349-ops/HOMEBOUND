@@ -22,11 +22,11 @@ public partial class GameManager
     public static float EndingMusicMinOut = 2f;       // 숨 자리까지 이보다 가까우면 다음 자리(또는 규칙 2·3)
     public static float EndingMusicMaxOut = 9f;       // 숨 자리까지 이보다 멀면 기다리지 않는다
     public static float EndingMusicValley = 3f;
-    // 엔딩 곡(ending.mp3, 187.4초)이 숨을 고르는 자리(초): 1초 이동 평균 크기가 가장 낮은 곳. 곡 평균 -19dB에서
-    //  28.75초 -31.7dB, 67.0초 -26.0dB(63.5~67.5 골짜기), 131.25초 -31.1dB, 159.25초 -26.3dB, 177.25초 -30.7dB.
+    // 엔딩 곡(ending.mp3, 153.7초, 2026-12-16 새 곡)이 숨을 고르는 자리(초): 1초 이동 평균 크기가 가장 낮은 곳. 곡 평균 -17dB에서
+    //  13.25초 -28.4dB, 45.5초 -30.6dB, 77.0초 -22.2dB, 92.5초 -21.7dB, 110.0초 -28.5dB, 142.25초 -28.2dB.
     // 다음 마디가 커지기 조금 전에 다 줄어들게 골짜기 바닥보다 약간 앞을 쓴다. 곡을 바꾸면 Tools/sound_levels.py로 다시 잰다
-    // 엔딩 곡은 미지의 행성부터 크레딧까지 이어지며 177초 → 28.5초로 반복한다 (Sfx.EndingLoopEnd/Start, 같은 숨 자리 두 곳). 크레딧 길이 맞춤은 UnknownPlanet.cs CreditsFitToBreath
-    public static readonly float[] EndingMusicBreaths = { 28.5f, 66.5f, 131f, 159f, 177f };
+    // 엔딩 곡은 미지의 행성부터 크레딧까지 이어지며 142초 → 45.25초로 반복한다 (Sfx.EndingLoopEnd/Start, 같은 숨 자리 두 곳). 크레딧 길이 맞춤은 UnknownPlanet.cs CreditsFitToBreath
+    public static readonly float[] EndingMusicBreaths = { 13f, 45.25f, 76.75f, 92.25f, 109.75f, 142f };
     public static float TitleFadeInTime = 2.5f;       // 타이틀 곡이 커지는 시간 (장면 음악이 다 줄어든 뒤에 시작한다)
 
     // 곡 위치 songT에서 끝나는 줄임 시간과 맞춘 숨 자리(-1 = 못 맞춤)
